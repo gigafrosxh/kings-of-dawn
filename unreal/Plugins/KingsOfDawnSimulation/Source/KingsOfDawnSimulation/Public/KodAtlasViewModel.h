@@ -19,6 +19,8 @@ enum class EKodAtlasMapMode : uint8
 	Political,
 	LandAndSea,
 	Terrain,
+	/** Present-day Köppen-Geiger climate 1991–2020 (Beck et al. 2023), not historical. */
+	Climate,
 };
 
 /** A polity valid in the current year, with provenance. */
@@ -79,6 +81,15 @@ public:
 	/** Takes north-up, west-to-east GEBCO int16 metre samples from the shipped raster. */
 	bool SetTerrainRaster(const TArray<uint8>& LittleEndianSamples, int32 Width, int32 Height);
 	bool HasTerrainRaster() const { return TerrainWidth > 0 && TerrainHeight > 0 && TerrainHeights.Num() == TerrainWidth * TerrainHeight; }
+	/** Takes north-up, west-to-east Köppen-Geiger class ids (0 = sea, 1..30) from the shipped raster. */
+	bool SetClimateRaster(const TArray<uint8>& ClassIds, int32 Width, int32 Height);
+	bool HasClimateRaster() const { return ClimateWidth > 0 && ClimateHeight > 0 && ClimateClasses.Num() == ClimateWidth * ClimateHeight; }
+	/** Climate class at map UV (0 = sea); false when no raster or outside the map. */
+	bool GetClimateClassAtUV(const FVector2D& UV, int32& OutClass) const;
+	/** Köppen-Geiger symbol, German description and Beck et al. (2023) colour of class 1..30. */
+	static FString ClimateCode(int32 ClassId);
+	static FString ClimateName(int32 ClassId);
+	static FColor ClimateColor(int32 ClassId);
 
 	const TArray<FKodAtlasCell>& GetCells() const { return Cells; }
 	const FKodAtlasYear& GetYearInfo() const { return YearInfo; }
@@ -150,6 +161,10 @@ private:
 	TArray<int16> TerrainHeights;
 	int32 TerrainWidth = 0;
 	int32 TerrainHeight = 0;
+	TArray<uint8> ClimateClasses;
+	int32 ClimateWidth = 0;
+	int32 ClimateHeight = 0;
+	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;
 	TArray<FKodAtlasPolity> Polities;

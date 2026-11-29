@@ -104,6 +104,29 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("terrain mode"), TerrainVM->GetMapMode() == EKodAtlasMapMode::Terrain);
 		TestFalse(TEXT("no LOD in terrain mode"), TerrainVM->RenderDetail(Seam, Detail));
 	}
+	{
+		// Climate mode (Köppen-Geiger 1991–2020): needs a raster, renders class colours, no LOD.
+		TSharedRef<FKodAtlasViewModel> ClimateVM = MakeShared<FKodAtlasViewModel>(2026);
+		FKodAtlas ClimateAtlas;
+		ClimateAtlas.LoadFile(FKodAtlas::DefaultPath());
+		ClimateVM->Initialize(MoveTemp(ClimateAtlas), 476);
+		ClimateVM->SetMapMode(EKodAtlasMapMode::Climate);
+		TestTrue(TEXT("no climate mode without raster"), ClimateVM->GetMapMode() == EKodAtlasMapMode::Political);
+		TestFalse(TEXT("class id > 30 rejected"), ClimateVM->SetClimateRaster({31, 0}, 2, 1));
+		TestTrue(TEXT("climate raster"), ClimateVM->SetClimateRaster({15, 0}, 2, 1)); // west Cfb, east sea
+		TestTrue(TEXT("climate source credited"), ClimateVM->GetSources().ContainsByPredicate([](const FKodAtlasSource& S) { return S.Id == TEXT("K"); }));
+		ClimateVM->SetMapMode(EKodAtlasMapMode::Climate);
+		TestTrue(TEXT("climate mode"), ClimateVM->GetMapMode() == EKodAtlasMapMode::Climate);
+		int32 Class = -1;
+		TestTrue(TEXT("climate hover west"), ClimateVM->GetClimateClassAtUV(FVector2D(0.25, 0.5), Class) && Class == 15);
+		TestEqual(TEXT("Cfb code"), FKodAtlasViewModel::ClimateCode(15), FString(TEXT("Cfb")));
+		TArray<FColor> ClimatePixels;
+		int32 CW = 0, CH = 0;
+		ClimateVM->RenderMap(ClimatePixels, CW, CH);
+		TestEqual(TEXT("Cfb colour"), ClimatePixels[1024 * CW + 100], FKodAtlasViewModel::ClimateColor(15));
+		TestEqual(TEXT("sea colour"), ClimatePixels[1024 * CW + CW - 100], FColor(26, 46, 68));
+		TestFalse(TEXT("no LOD in climate mode"), ClimateVM->RenderDetail(Seam, Detail));
+	}
 
 	// Land/sea basemap (#87): known points, every year (also in the 2026 gap).
 	auto UV = [](double Lon, double Lat) { return FVector2D((Lon + 180.0) / 360.0, (90.0 - Lat) / 180.0); };

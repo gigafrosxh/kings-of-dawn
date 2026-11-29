@@ -60,16 +60,33 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	{
 		UE_LOG(LogKodSimulation, Warning, TEXT("Atlas view: GEBCO terrain raster missing at %s"), *TerrainPath);
 	}
+	TArray<uint8> ClimateBytes;
+	const FString ClimatePath = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Atlas"), TEXT("koppen_geiger_1991_2020_3600x1800_u8.raw"));
+	if (FFileHelper::LoadFileToArray(ClimateBytes, *ClimatePath))
+	{
+		if (!ViewModel->SetClimateRaster(ClimateBytes, 3600, 1800))
+		{
+			UE_LOG(LogKodSimulation, Error, TEXT("Atlas view: invalid Köppen-Geiger climate raster at %s"), *ClimatePath);
+		}
+	}
+	else
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("Atlas view: Köppen-Geiger climate raster missing at %s"), *ClimatePath);
+	}
 	ViewModel->SetHighlightPolity(HighlightPolity);
 	UpdateTexture();
 	ChangedHandle = ViewModel->OnChanged().AddUObject(this, &UKodAtlasViewSubsystem::UpdateTexture);
 
 	TSharedRef<SKodAtlasPanel> Panel = SNew(SKodAtlasPanel).ViewModel(ViewModel).MapBrush(&MapBrush);
-	// Packaged-game checks: -KodAtlasMode=terrain (GEBCO raster staged and loaded).
+	// Packaged-game checks: -KodAtlasMode=terrain|climate (GEBCO / Köppen raster staged and loaded).
 	FString MapModeArg;
 	if (FParse::Value(FCommandLine::Get(), TEXT("KodAtlasMode="), MapModeArg) && MapModeArg.Equals(TEXT("terrain"), ESearchCase::IgnoreCase))
 	{
 		ViewModel->SetMapMode(EKodAtlasMapMode::Terrain);
+	}
+	else if (MapModeArg.Equals(TEXT("climate"), ESearchCase::IgnoreCase))
+	{
+		ViewModel->SetMapMode(EKodAtlasMapMode::Climate);
 	}
 	// Packaged-game checks of zoom LOD: -KodAtlasZoom=8 -KodAtlasLon=12.5 -KodAtlasLat=41.9
 	double StartZoom = 1.0, Lon = 0.0, Lat = 0.0;
