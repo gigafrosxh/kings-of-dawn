@@ -8,17 +8,12 @@
 #include "KingsOfDawnSimulationLog.h"
 #include "KodAtlas.h"
 #include "KodAtlasViewModel.h"
+#include "KodMapTexture.h"
 #include "KodScreenshot.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "SKodAtlasPanel.h"
 #include "TimerManager.h"
-
-namespace
-{
-	/** Pixels per cell horizontally (cells are 2:1 in an equirectangular map). */
-	constexpr int32 PixelsPerCell = 12;
-}
 
 void UKodAtlasViewSubsystem::PlayerControllerChanged(APlayerController* NewPlayerController)
 {
@@ -31,7 +26,7 @@ void UKodAtlasViewSubsystem::PlayerControllerChanged(APlayerController* NewPlaye
 	}
 }
 
-bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year)
+bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 HighlightPolity)
 {
 	UGameViewportClient* Viewport = GetLocalPlayer() ? GetLocalPlayer()->ViewportClient : nullptr;
 	if (Viewport == nullptr || PC == nullptr)
@@ -50,6 +45,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year)
 	{
 		return false;
 	}
+	ViewModel->SetHighlightPolity(HighlightPolity);
 	UpdateTexture();
 	ChangedHandle = ViewModel->OnChanged().AddUObject(this, &UKodAtlasViewSubsystem::UpdateTexture);
 
@@ -82,28 +78,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year)
 
 void UKodAtlasViewSubsystem::UpdateTexture()
 {
-	if (!ViewModel.IsValid())
+	if (ViewModel.IsValid())
 	{
-		return;
+		KodUpdateMapTexture(*ViewModel, MapTexture, MapBrush);
 	}
-	TArray<FColor> Pixels;
-	int32 W = 0, H = 0;
-	ViewModel->RenderPixels(PixelsPerCell, Pixels, W, H);
-	if (!MapTexture || MapTexture->GetSizeX() != W || MapTexture->GetSizeY() != H)
-	{
-		MapTexture = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8, TEXT("KodAtlasMap"));
-		MapTexture->Filter = TF_Nearest;
-		MapTexture->SRGB = true;
-		MapTexture->NeverStream = true;
-		MapBrush.SetResourceObject(MapTexture);
-		MapBrush.ImageSize = FVector2D(W, H);
-		MapBrush.DrawAs = ESlateBrushDrawType::Image;
-	}
-	FTexture2DMipMap& Mip = MapTexture->GetPlatformData()->Mips[0];
-	void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
-	FMemory::Memcpy(Data, Pixels.GetData(), Pixels.Num() * sizeof(FColor));
-	Mip.BulkData.Unlock();
-	MapTexture->UpdateResource();
 }
 
 void UKodAtlasViewSubsystem::Hide()

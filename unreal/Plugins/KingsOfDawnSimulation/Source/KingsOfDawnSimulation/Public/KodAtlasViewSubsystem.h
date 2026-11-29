@@ -20,8 +20,9 @@ public:
 	virtual void PlayerControllerChanged(APlayerController* NewPlayerController) override;
 	virtual void Deinitialize() override;
 
-	/** Loads the shipped atlas (Content/Atlas) and shows the map at `Year`. */
-	bool Show(APlayerController* PC, int32 Year);
+	/** Loads the shipped atlas (Content/Atlas) and shows the map at `Year`,
+	 *  highlighting `HighlightPolity` (atlas polity id, 0 = none). */
+	bool Show(APlayerController* PC, int32 Year, uint32 HighlightPolity = 0);
 	void Hide();
 
 	TSharedPtr<FKodAtlasViewModel> GetViewModel() const { return ViewModel; }

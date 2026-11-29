@@ -2,11 +2,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Styling/SlateBrush.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "KodScenarioScreenSubsystem.generated.h"
 
+class FKodAtlasViewModel;
 class FKodScenarioViewModel;
 class SWidget;
+class UTexture2D;
 
 UCLASS()
 class KINGSOFDAWNSIMULATION_API UKodScenarioScreenSubsystem : public ULocalPlayerSubsystem
@@ -23,12 +26,25 @@ public:
 	/** Writes a PNG of the game window including UI (development/test aid). */
 	bool CaptureWindow(const FString& Path) const;
 
+	TSharedPtr<FKodScenarioViewModel> GetViewModel() const { return ViewModel; }
+	TSharedPtr<FKodAtlasViewModel> GetMapViewModel() const { return MapViewModel; }
+
+	/** Map click: selects the scenario polity that rules `CellId` in the chosen year (#79). */
+	void SelectCell(int32 CellId);
+
 private:
 	void Show(APlayerController* PC);
 	void Hide();
 	void HandleStarted();
+	void SyncMap();
+	void UpdateMapTexture();
 
 	TSharedPtr<FKodScenarioViewModel> ViewModel;
+	TSharedPtr<FKodAtlasViewModel> MapViewModel;
+	FSlateBrush MapBrush;
+	UPROPERTY() TObjectPtr<UTexture2D> MapTexture;
+	FDelegateHandle ScenarioChanged;
+	FDelegateHandle MapChanged;
 	TSharedPtr<SWidget> Panel;
 	TWeakObjectPtr<APlayerController> Controller;
 };

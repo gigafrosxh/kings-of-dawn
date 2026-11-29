@@ -1,46 +1,29 @@
-//! Bridge to the F-01 scenario selection ([`AtlasSource`], #11).
+//! Bridge to the F-01 scenario selection ([`AtlasSource`], #11, #79).
 //!
-//! F-01 expects one [`PolityRecord`] per polity. A polity may have several
-//! assertions (e.g. renamed); they are merged only when they are contiguous,
-//! so the scenario selection never shows a polity in years without data.
+//! F-01 expects one [`PolityRecord`] per id with a single validity interval.
+//! A polity's assertions are merged while they are contiguous (e.g. renamed:
+//! latest name, weakest quality). When the source leaves a gap, every further
+//! contiguous run becomes its own record with a derived id
+//! (`polity + run * RUN_ID_STRIDE`), so the selection never shows a polity in
+//! years without data. [`ScenarioView::atlas_polity`] maps back.
+//!
+//! Only polities with de facto territory are offered; composite entities that
+//! exist only on the de jure layer (e.g. "(British Empire)") are not countries
+//! one can start as.
 
-use std::fmt;
+use std::collections::BTreeSet;
 
 use kod_scenario::atlas::{
     AtlasSource, CoverageGap, DatasetVersion, PolityId, PolityRecord, content_checksum,
 };
 
 use crate::atlas::Atlas;
+use crate::model::Layer;
 
-/// Why an atlas cannot be offered to the scenario selection.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ScenarioViewError {
-    /// The polity's assertions leave a gap; merging would invent years.
-    NonContiguous {
-        /// Affected polity.
-        polity: PolityId,
-        /// End of the earlier assertion.
-        gap_from: i32,
-        /// Start of the next assertion.
-        gap_to: i32,
-    },
-}
+/// Offset between the ids of separate runs of one polity.
+pub const RUN_ID_STRIDE: u32 = 0x0100_0000;
 
-impl fmt::Display for ScenarioViewError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NonContiguous {
-                polity,
-                gap_from,
-                gap_to,
-            } => {
-                write!(f, "{polity} has no assertion in [{gap_from}, {gap_to})")
-            }
-        }
-    }
-}
-
-/// F-01 view of an [`Atlas`]: one record per polity.
+/// F-01 view of an [`Atlas`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScenarioView {
     dataset_id: String,
@@ -50,45 +33,58 @@ pub struct ScenarioView {
 }
 
 impl ScenarioView {
-    /// Builds the view. Contiguous assertions of a polity are merged: the
-    /// record spans all of them, carries the most recent name and the weakest
-    /// data quality.
-    pub fn new(atlas: &Atlas) -> Result<Self, Vec<ScenarioViewError>> {
+    /// Builds the view (see module docs).
+    pub fn new(atlas: &Atlas) -> Self {
+        let rulers: BTreeSet<PolityId> = atlas
+            .borders()
+            .iter()
+            .filter(|b| b.layer == Layer::DeFacto)
+            .map(|b| b.polity)
+            .collect();
         let mut polities: Vec<PolityRecord> = Vec::new();
-        let mut errors = Vec::new();
+        let mut run = 0u32;
         // Assertions are sorted by (polity, interval) and never overlap.
-        for a in atlas.polities() {
+        for a in atlas
+            .polities()
+            .iter()
+            .filter(|a| rulers.contains(&a.polity))
+        {
             match polities.last_mut() {
-                Some(rec) if rec.id == a.polity => {
-                    if rec.valid_to != a.interval.from() {
-                        errors.push(ScenarioViewError::NonContiguous {
-                            polity: a.polity,
-                            gap_from: rec.valid_to,
-                            gap_to: a.interval.from(),
-                        });
-                    }
+                Some(rec)
+                    if Self::atlas_polity(rec.id) == a.polity
+                        && rec.valid_to == a.interval.from() =>
+                {
                     rec.valid_to = a.interval.to();
                     rec.name = a.name.clone();
                     rec.quality = rec.quality.min(a.quality);
                 }
-                _ => polities.push(PolityRecord {
-                    id: a.polity,
-                    name: a.name.clone(),
-                    valid_from: a.interval.from(),
-                    valid_to: a.interval.to(),
-                    quality: a.quality,
-                }),
+                last => {
+                    run = match last {
+                        Some(rec) if Self::atlas_polity(rec.id) == a.polity => run + 1,
+                        _ => 0,
+                    };
+                    polities.push(PolityRecord {
+                        id: PolityId::new(a.polity.get() + run * RUN_ID_STRIDE),
+                        name: a.name.clone(),
+                        valid_from: a.interval.from(),
+                        valid_to: a.interval.to(),
+                        quality: a.quality,
+                    });
+                }
             }
         }
-        if !errors.is_empty() {
-            return Err(errors);
-        }
-        Ok(Self {
+        polities.sort_by_key(|p| p.id);
+        Self {
             dataset_id: atlas.dataset_id().to_string(),
             dataset_version: atlas.dataset_version().to_string(),
             polities,
             gaps: atlas.gaps().to_vec(),
-        })
+        }
+    }
+
+    /// Atlas polity behind a scenario record id.
+    pub const fn atlas_polity(id: PolityId) -> PolityId {
+        PolityId::new(id.get() % RUN_ID_STRIDE)
     }
 }
 

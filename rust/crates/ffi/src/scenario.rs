@@ -9,12 +9,14 @@ use std::fmt::Write as _;
 
 use kod_core::time::Era;
 use kod_core::{ActorId, CommandEnvelope, CommandOutcome, SaveFile, SimDate, Simulation};
-use kod_scenario::atlas::{AtlasSnapshot, DataQuality, FixtureAtlas, PolityId};
+use kod_scenario::atlas::{AtlasSnapshot, DataQuality, DatasetVersion, FixtureAtlas, PolityId};
 use kod_scenario::resolver::{DataStatus, ScenarioMode};
 use kod_scenario::year::{label_de, to_display};
 use kod_scenario::{BookmarkId, ScenarioSetup, SetupCommand, SetupQuery, SetupState};
 
+use super::atlas::KodAtlas;
 use super::{KodStatus, check_abi, copy_out, guard, set_error, write_out};
+use kod_atlas::scenario::{RUN_ID_STRIDE, ScenarioView};
 
 /// Opaque scenario-setup handle.
 pub struct KodScenario {
@@ -57,8 +59,39 @@ fn new_handle(sim: Simulation<ScenarioSetup>) -> *mut KodScenario {
     }))
 }
 
-/// Creates a setup against the M0 fixture atlas. `current_year` is the
-/// host's calendar year (upper bound of the year picker).
+/// Offset between scenario ids of separate data runs of one atlas polity
+/// (`scenario_id % KOD_SCENARIO_RUN_ID_STRIDE` = atlas polity id, #79).
+pub const KOD_SCENARIO_RUN_ID_STRIDE: u32 = 0x0100_0000;
+const _: () = assert!(KOD_SCENARIO_RUN_ID_STRIDE == RUN_ID_STRIDE);
+
+fn create_with(
+    current_year: i32,
+    atlas: Result<AtlasSnapshot, String>,
+    out: *mut *mut KodScenario,
+) -> KodStatus {
+    if out.is_null() {
+        set_error("null output pointer");
+        return KodStatus::NullPointer;
+    }
+    if !(1..=9999).contains(&current_year) {
+        set_error("current_year out of range");
+        return KodStatus::InvalidArgument;
+    }
+    let atlas = match atlas {
+        Ok(a) => a,
+        Err(e) => {
+            set_error(e);
+            return KodStatus::InvalidSave;
+        }
+    };
+    let date = SimDate::new_year(current_year).expect("range checked");
+    let sim = Simulation::new(0, date, SetupState::new(atlas, current_year));
+    // SAFETY: checked non-null.
+    unsafe { write_out(out, new_handle(sim)) }
+}
+
+/// Creates a setup against the synthetic M0 fixture atlas (tests only).
+/// `current_year` is the host's calendar year (upper bound of the year picker).
 ///
 /// # Safety
 /// `out` valid for writes.
@@ -72,25 +105,33 @@ pub unsafe extern "C" fn kod_scenario_create(
         if let Err(s) = check_abi(abi_version) {
             return s;
         }
-        if out.is_null() {
-            set_error("null output pointer");
+        create_with(current_year, AtlasSnapshot::capture(&FixtureAtlas), out)
+    })
+}
+
+/// Creates a setup against a loaded historical atlas (`kod_atlas_open`, #79).
+/// The atlas handle is only read during this call.
+///
+/// # Safety
+/// `atlas` live atlas handle; `out` valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_scenario_create_with_atlas(
+    abi_version: u32,
+    current_year: i32,
+    atlas: *const KodAtlas,
+    out: *mut *mut KodScenario,
+) -> KodStatus {
+    guard(|| {
+        if let Err(s) = check_abi(abi_version) {
+            return s;
+        }
+        if atlas.is_null() {
+            set_error("null atlas handle");
             return KodStatus::NullPointer;
         }
-        if !(1..=9999).contains(&current_year) {
-            set_error("current_year out of range");
-            return KodStatus::InvalidArgument;
-        }
-        let atlas = match AtlasSnapshot::capture(&FixtureAtlas) {
-            Ok(a) => a,
-            Err(e) => {
-                set_error(e);
-                return KodStatus::InvalidSave;
-            }
-        };
-        let date = SimDate::new_year(current_year).expect("range checked");
-        let sim = Simulation::new(0, date, SetupState::new(atlas, current_year));
-        // SAFETY: checked non-null.
-        unsafe { write_out(out, new_handle(sim)) }
+        // SAFETY: caller guarantees a live atlas handle.
+        let view = ScenarioView::new(unsafe { &(*atlas).atlas });
+        create_with(current_year, AtlasSnapshot::capture(&view), out)
     })
 }
 
@@ -490,8 +531,36 @@ pub unsafe extern "C" fn kod_scenario_save(
     unsafe { with_setup(h, |s| copy_out(&SaveFile::write(&s.sim), buf, cap, out_len)) }
 }
 
-/// Restores a setup. The save keeps its own dataset; if the runtime fixture
-/// differs, loading fails with `INVALID_SAVE` instead of switching sources.
+fn load_with(
+    data: *const u8,
+    len: usize,
+    available: DatasetVersion,
+    out: *mut *mut KodScenario,
+) -> KodStatus {
+    if data.is_null() || out.is_null() {
+        set_error("null pointer");
+        return KodStatus::NullPointer;
+    }
+    // SAFETY: caller guarantees `len` bytes.
+    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+    let sim = match SaveFile::load::<ScenarioSetup>(bytes) {
+        Ok(sim) => sim,
+        Err(e) => {
+            set_error(e.to_string());
+            return KodStatus::InvalidSave;
+        }
+    };
+    if let Err(e) = kod_scenario::check_dataset(sim.state(), &available) {
+        set_error(e);
+        return KodStatus::InvalidSave;
+    }
+    // SAFETY: checked non-null.
+    unsafe { write_out(out, new_handle(sim)) }
+}
+
+/// Restores a setup saved against the M0 fixture (tests only). The save keeps
+/// its own dataset; if the runtime dataset differs, loading fails with
+/// `INVALID_SAVE` instead of switching sources.
 ///
 /// # Safety
 /// `data` valid for `len`; `out` valid for writes.
@@ -506,25 +575,43 @@ pub unsafe extern "C" fn kod_scenario_load(
         if let Err(s) = check_abi(abi_version) {
             return s;
         }
-        if data.is_null() || out.is_null() {
-            set_error("null pointer");
+        load_with(
+            data,
+            len,
+            kod_scenario::atlas::AtlasSource::dataset(&FixtureAtlas),
+            out,
+        )
+    })
+}
+
+/// Restores a setup saved against the loaded historical atlas (#79). Saves of
+/// another dataset (e.g. the v0.1 fixture) fail with `INVALID_SAVE`.
+///
+/// # Safety
+/// `data` valid for `len`; `atlas` live atlas handle; `out` valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_scenario_load_with_atlas(
+    abi_version: u32,
+    data: *const u8,
+    len: usize,
+    atlas: *const KodAtlas,
+    out: *mut *mut KodScenario,
+) -> KodStatus {
+    guard(|| {
+        if let Err(s) = check_abi(abi_version) {
+            return s;
+        }
+        if atlas.is_null() {
+            set_error("null atlas handle");
             return KodStatus::NullPointer;
         }
-        // SAFETY: caller guarantees `len` bytes.
-        let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-        let sim = match SaveFile::load::<ScenarioSetup>(bytes) {
-            Ok(sim) => sim,
-            Err(e) => {
-                set_error(e.to_string());
-                return KodStatus::InvalidSave;
-            }
-        };
-        let available = kod_scenario::atlas::AtlasSource::dataset(&FixtureAtlas);
-        if let Err(e) = kod_scenario::check_dataset(sim.state(), &available) {
-            set_error(e);
-            return KodStatus::InvalidSave;
-        }
-        // SAFETY: checked non-null.
-        unsafe { write_out(out, new_handle(sim)) }
+        // SAFETY: caller guarantees a live atlas handle.
+        let view = ScenarioView::new(unsafe { &(*atlas).atlas });
+        load_with(
+            data,
+            len,
+            kod_scenario::atlas::AtlasSource::dataset(&view),
+            out,
+        )
     })
 }

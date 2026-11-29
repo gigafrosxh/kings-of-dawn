@@ -1,5 +1,7 @@
 #include "KodScenarioViewModel.h"
 
+#include "KodAtlas.h"
+
 #include "Dom/JsonObject.h"
 #include "KingsOfDawnSimulationLog.h"
 #include "KodSimulationHandle.h"
@@ -59,6 +61,18 @@ FKodScenarioViewModel::FKodScenarioViewModel(int32 CurrentYear)
 	if (kod_scenario_create(KOD_ABI_VERSION, CurrentYear, &Handle) != KOD_STATUS_OK)
 	{
 		UE_LOG(LogKodSimulation, Error, TEXT("kod_scenario_create failed: %s"), *FKodSimulationHandle::LastError());
+		Handle = nullptr;
+		return;
+	}
+	Refresh();
+}
+
+FKodScenarioViewModel::FKodScenarioViewModel(int32 CurrentYear, const FKodAtlas& InAtlas)
+	: Atlas(&InAtlas)
+{
+	if (kod_scenario_create_with_atlas(KOD_ABI_VERSION, CurrentYear, InAtlas.GetHandle(), &Handle) != KOD_STATUS_OK)
+	{
+		UE_LOG(LogKodSimulation, Error, TEXT("kod_scenario_create_with_atlas failed: %s"), *FKodSimulationHandle::LastError());
 		Handle = nullptr;
 		return;
 	}
@@ -175,7 +189,10 @@ bool FKodScenarioViewModel::Save(TArray<uint8>& OutBytes) const
 bool FKodScenarioViewModel::Load(const TArray<uint8>& Bytes)
 {
 	KodScenario* Loaded = nullptr;
-	if (kod_scenario_load(KOD_ABI_VERSION, Bytes.GetData(), static_cast<size_t>(Bytes.Num()), &Loaded) != KOD_STATUS_OK)
+	const KodStatus Status = Atlas
+		? kod_scenario_load_with_atlas(KOD_ABI_VERSION, Bytes.GetData(), static_cast<size_t>(Bytes.Num()), Atlas->GetHandle(), &Loaded)
+		: kod_scenario_load(KOD_ABI_VERSION, Bytes.GetData(), static_cast<size_t>(Bytes.Num()), &Loaded);
+	if (Status != KOD_STATUS_OK)
 	{
 		LastError = FText::FromString(FKodSimulationHandle::LastError());
 		Changed.Broadcast();

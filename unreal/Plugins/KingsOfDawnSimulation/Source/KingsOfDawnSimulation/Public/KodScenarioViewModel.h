@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 struct KodScenario;
+class FKodAtlas;
 
 /** One polity offered for the selected year. */
 struct KINGSOFDAWNSIMULATION_API FKodPolityItem
@@ -54,7 +55,10 @@ class KINGSOFDAWNSIMULATION_API FKodScenarioViewModel : public TSharedFromThis<F
 public:
 	DECLARE_MULTICAST_DELEGATE(FOnChanged);
 
+	/** Setup against the synthetic M0 fixture (tests). */
 	explicit FKodScenarioViewModel(int32 CurrentYear);
+	/** Setup against the shipped historical atlas (#79). `Atlas` must outlive this view model. */
+	FKodScenarioViewModel(int32 CurrentYear, const FKodAtlas& Atlas);
 	~FKodScenarioViewModel();
 	FKodScenarioViewModel(const FKodScenarioViewModel&) = delete;
 	FKodScenarioViewModel& operator=(const FKodScenarioViewModel&) = delete;
@@ -88,6 +92,7 @@ private:
 	void Refresh();
 
 	KodScenario* Handle = nullptr;
+	const FKodAtlas* Atlas = nullptr;
 	FKodScenarioView View;
 	FText LastError;
 	FOnChanged Changed;

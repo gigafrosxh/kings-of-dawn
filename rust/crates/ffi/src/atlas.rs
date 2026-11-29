@@ -16,7 +16,7 @@ use super::{KodHash128, KodStatus, check_abi, copy_out, guard, set_error, write_
 
 /// Opaque atlas handle (immutable after loading; may be shared read-only).
 pub struct KodAtlas {
-    atlas: Atlas,
+    pub(crate) atlas: Atlas,
 }
 
 /// Coverage: at least one de facto border, no declared gap.
