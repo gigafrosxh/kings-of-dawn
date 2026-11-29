@@ -32,6 +32,7 @@ fi
 
 scripts/build-ffi.sh
 scripts/build-atlas.sh "$cache"
+scripts/stage-gebco-terrain.sh "$(dirname "$cache")/gebco-2026"
 rm -rf unreal/Saved/StagedBuilds
 "$ue/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun \
   -project="$PWD/unreal/KingsOfDawn.uproject" -platform=Mac -clientconfig="$config" \

@@ -13,6 +13,13 @@ enum class EKodAtlasLayer : uint8
 	/** Anspruch: de jure claims (composite entities such as empires). */
 	DeJure,
 };
+/** Rendering mode; only modes backed by shipped data are selectable. */
+enum class EKodAtlasMapMode : uint8
+{
+	Political,
+	LandAndSea,
+	Terrain,
+};
 
 /** A polity valid in the current year, with provenance. */
 struct KINGSOFDAWNSIMULATION_API FKodAtlasPolity
@@ -67,6 +74,11 @@ public:
 
 	EKodAtlasLayer GetLayer() const { return Layer; }
 	void SetLayer(EKodAtlasLayer NewLayer);
+	EKodAtlasMapMode GetMapMode() const { return MapMode; }
+	void SetMapMode(EKodAtlasMapMode NewMode);
+	/** Takes north-up, west-to-east GEBCO int16 metre samples from the shipped raster. */
+	bool SetTerrainRaster(const TArray<uint8>& LittleEndianSamples, int32 Width, int32 Height);
+	bool HasTerrainRaster() const { return TerrainWidth > 0 && TerrainHeight > 0 && TerrainHeights.Num() == TerrainWidth * TerrainHeight; }
 
 	const TArray<FKodAtlasCell>& GetCells() const { return Cells; }
 	const FKodAtlasYear& GetYearInfo() const { return YearInfo; }
@@ -74,13 +86,20 @@ public:
 	const TArray<FKodAtlasSource>& GetSources() const { return Sources; }
 	const FString& GetGapReason() const { return GapReason; }
 	const FKodAtlasPolity* FindPolity(uint32 Id) const;
+	/** Name search in the active political layer and current year. */
+	TArray<uint32> SearchPolities(const FString& Query, int32 MaxResults = 8) const;
+	/** Selects a polity using the same selection state as a map click. */
+	bool SelectPolity(uint32 Id);
+	uint32 GetSelectedPolity() const { return SelectedPolity; }
+	/** Bounds of a polity in the active layer, with longitude wrapped at the antimeridian. */
+	bool GetPolityBounds(uint32 Id, FVector2D& OutCenterUV, FVector2D& OutExtentUV) const;
 
 	/** Selects a cell (id = row * Cols + col, row 0 = south); INDEX_NONE clears. */
 	void SelectCell(int32 CellId);
 	int32 GetSelectedCell() const { return SelectedCell; }
 
-	/** Selects the point at map UV (0..1, v = 0 north): pixel-accurate polity, plus its grid cell.
-	 *  Returns the de facto polity there (0 = none). */
+	/** Selects the point at map UV (0..1, v = 0 north): active-layer polity, plus its grid cell.
+	 *  Returns the active-layer polity there (0 = none). */
 	uint32 SelectAtUV(const FVector2D& UV);
 	/** De facto / de jure polity at map UV (pixel-accurate, #86). */
 	uint32 PolityAtUV(const FVector2D& UV, bool bDeJure = false) const;
@@ -91,6 +110,8 @@ public:
 	bool HasLand() const { return Land.Num() > 0; }
 	/** Land at map UV (always true without basemap). */
 	bool IsLandAtUV(const FVector2D& UV) const;
+	/** GEBCO elevation at map UV, in metres; false when no raster or outside the map. */
+	bool GetTerrainElevationAtUV(const FVector2D& UV, int32& OutMetres) const;
 
 	/** Reference years of the F-02 acceptance: 100 BC, AD 1, 101 ... 2001, 2024, current year. */
 	TArray<int32> ReferenceYears() const;
@@ -100,9 +121,18 @@ public:
 	/** Stable, muted colour of a polity id. */
 	static FColor PolityColor(uint32 PolityId);
 	/** Map image ImageWidth x ImageHeight from the atlas polygons (#86) on the land/sea basemap
-	 *  (#87): sea, coastlines, neutral land, polity colours with border lines, highlight and
-	 *  selection in gold. */
+	 *  (#87); geography mode omits polity fills but retains sea, coastlines and neutral land. */
 	void RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const;
+
+	/** Zoom LOD (F-03): largest virtual world width and cut side for detail renders. */
+	static constexpr uint32 MaxDetailFullWidth = 4096 * 32;
+	static constexpr uint32 MaxDetailSide = 2048;
+	/** Cut of the world (UV, v = 0 at 90° N) for a view `PixelsX` screen pixels wide, at one
+	 *  image pixel per screen pixel. Width 0 when the base image is already as sharp. */
+	static FKodAtlasWindow DetailWindow(double MinU, double MinV, double SpanU, double SpanV, int32 PixelsX);
+	/** Renders `Window` straight from the polygons in the current mode, layer and marks;
+	 *  false for terrain mode, an empty window or a render error. */
+	bool RenderDetail(const FKodAtlasWindow& Window, TArray<FColor>& OutPixels) const;
 
 	DECLARE_MULTICAST_DELEGATE(FOnChanged);
 	FOnChanged& OnChanged() { return Changed; }
@@ -116,6 +146,10 @@ private:
 	int32 Year = 0;
 	int32 MaxYear = 0;
 	EKodAtlasLayer Layer = EKodAtlasLayer::DeFacto;
+	EKodAtlasMapMode MapMode = EKodAtlasMapMode::Political;
+	TArray<int16> TerrainHeights;
+	int32 TerrainWidth = 0;
+	int32 TerrainHeight = 0;
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;
 	TArray<FKodAtlasPolity> Polities;

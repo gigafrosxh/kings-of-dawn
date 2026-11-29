@@ -73,6 +73,38 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("layers differ"), Pixels != DeJure);
 	VM->SetLayer(EKodAtlasLayer::DeFacto);
 
+	// Zoom LOD (F-03): no detail while the base image is sharp enough; a zoomed view gets a
+	// cut of a finer virtual world image that wraps over the antimeridian.
+	TestEqual(TEXT("no LOD at zoom 1"), FKodAtlasViewModel::DetailWindow(0.0, 0.0, 1.0, 1.0, 1600).Width, 0u);
+	const FKodAtlasWindow Seam = FKodAtlasViewModel::DetailWindow(-1.0 / 64.0, 0.4, 0.05, 0.05, 1600);
+	TestEqual(TEXT("LOD world width"), Seam.FullWidth, 32000u);
+	TestEqual(TEXT("LOD 2:1"), Seam.FullHeight, 16000u);
+	TestEqual(TEXT("LOD starts west of the seam"), Seam.X0, 31500u);
+	TestTrue(TEXT("LOD wraps"), Seam.X0 + Seam.Width > Seam.FullWidth && Seam.Width <= FKodAtlasViewModel::MaxDetailSide);
+	TArray<FColor> Detail;
+	TestTrue(TEXT("LOD render"), VM->RenderDetail(Seam, Detail));
+	TestEqual(TEXT("LOD pixels"), Detail.Num(), static_cast<int32>(Seam.Width * Seam.Height));
+	{
+		// Same colour as the base image well inside a territory/land area (10° E, 23° N).
+		const FKodAtlasWindow Sahara{8192, 4096, (180 + 10) * 8192 / 360 - 32, (90 - 23) * 4096 / 180 - 32, 64, 64};
+		TArray<FColor> Cut;
+		TestTrue(TEXT("LOD Sahara"), VM->RenderDetail(Sahara, Cut));
+		const int32 BaseIndex = ((90 - 23) * 2048 / 180) * 4096 + (180 + 10) * 4096 / 360;
+		TestEqual(TEXT("LOD matches base colour"), Cut[32 * 64 + 32], Pixels[BaseIndex]);
+	}
+	{
+		// Terrain mode needs a raster; a 2 x 1 test raster on a separate view model suffices.
+		TSharedRef<FKodAtlasViewModel> TerrainVM = MakeShared<FKodAtlasViewModel>(2026);
+		FKodAtlas TerrainAtlas;
+		TerrainAtlas.LoadFile(FKodAtlas::DefaultPath());
+		TerrainVM->Initialize(MoveTemp(TerrainAtlas), 476);
+		const TArray<uint8> Samples = {0x10, 0x00, 0xF0, 0xFF};
+		TestTrue(TEXT("test raster"), TerrainVM->SetTerrainRaster(Samples, 2, 1));
+		TerrainVM->SetMapMode(EKodAtlasMapMode::Terrain);
+		TestTrue(TEXT("terrain mode"), TerrainVM->GetMapMode() == EKodAtlasMapMode::Terrain);
+		TestFalse(TEXT("no LOD in terrain mode"), TerrainVM->RenderDetail(Seam, Detail));
+	}
+
 	// Land/sea basemap (#87): known points, every year (also in the 2026 gap).
 	auto UV = [](double Lon, double Lat) { return FVector2D((Lon + 180.0) / 360.0, (90.0 - Lat) / 180.0); };
 	TestTrue(TEXT("basemap present"), VM->HasLand());

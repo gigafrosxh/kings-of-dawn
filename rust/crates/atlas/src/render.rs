@@ -15,6 +15,84 @@ use crate::model::{BorderVersion, Layer};
 
 /// Largest supported image side (pixels).
 pub const MAX_SIDE: u32 = 16_384;
+/// Largest side of the virtual world image a [`Window`] is cut from (zoom LOD).
+pub const MAX_FULL_SIDE: u32 = 1 << 20;
+
+/// A `w` × `h` cut of a virtual `full_w` × `full_h` world image, starting at
+/// pixel (`x0`, `y0`). The cut wraps around the antimeridian when
+/// `x0 + w > full_w`; it never wraps over the poles. Its pixels are exactly
+/// those of the full image (zoom LOD, F-03).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window {
+    /// Width of the virtual world image.
+    pub full_w: u32,
+    /// Height of the virtual world image.
+    pub full_h: u32,
+    /// First column of the cut (0..full_w).
+    pub x0: u32,
+    /// First row of the cut (row 0 = 90° N).
+    pub y0: u32,
+    /// Width of the cut.
+    pub w: u32,
+    /// Height of the cut.
+    pub h: u32,
+}
+
+impl Window {
+    /// The whole `width` × `height` image.
+    pub fn whole(width: u32, height: u32) -> Self {
+        Self {
+            full_w: width,
+            full_h: height,
+            x0: 0,
+            y0: 0,
+            w: width,
+            h: height,
+        }
+    }
+
+    /// Sizes within limits, the cut inside the world (columns may wrap).
+    pub fn is_valid(&self) -> bool {
+        (1..=MAX_SIDE).contains(&self.w)
+            && (1..=MAX_SIDE).contains(&self.h)
+            && (1..=MAX_FULL_SIDE).contains(&self.full_w)
+            && (1..=MAX_FULL_SIDE).contains(&self.full_h)
+            && self.w <= self.full_w
+            && self.x0 < self.full_w
+            && u64::from(self.y0) + u64::from(self.h) <= u64::from(self.full_h)
+    }
+
+    fn len(&self) -> usize {
+        self.w as usize * self.h as usize
+    }
+
+    /// Maps the full-image span `[c0, c1)` of `row` to output index ranges.
+    fn spans(&self, row: usize, c0: usize, c1: usize, mut out: impl FnMut(usize, usize)) {
+        let (y0, x0, w, fw) = (
+            self.y0 as usize,
+            self.x0 as usize,
+            self.w as usize,
+            self.full_w as usize,
+        );
+        if row < y0 || row >= y0 + self.h as usize {
+            return;
+        }
+        let base = (row - y0) * w;
+        // Segment east of x0, then (when wrapping) the segment from column 0.
+        let end_a = (x0 + w).min(fw);
+        let (a0, a1) = (c0.max(x0), c1.min(end_a));
+        if a1 > a0 {
+            out(base + a0 - x0, base + a1 - x0);
+        }
+        if x0 + w > fw {
+            let end_b = x0 + w - fw;
+            let (b0, b1) = (c0, c1.min(end_b));
+            if b1 > b0 {
+                out(base + b0 + fw - x0, base + b1 + fw - x0);
+            }
+        }
+    }
+}
 
 /// Pixel x of the first pixel whose centre is `>= lon` (may be outside 0..w).
 fn first_col_at_or_after(lon: i64, w: i64) -> i64 {
@@ -42,14 +120,25 @@ fn bbox(poly: &Polygon) -> (Point, Point) {
 
 /// Calls `fill(row, col_start, col_end_exclusive)` for every span of pixels
 /// whose centre lies inside `poly`.
-fn scan_polygon(poly: &Polygon, w: i64, h: i64, mut fill: impl FnMut(usize, usize, usize)) {
+/// Only rows `row_min..=row_max` are scanned.
+fn scan_polygon(
+    poly: &Polygon,
+    w: i64,
+    h: i64,
+    (row_min, row_max): (i64, i64),
+    mut fill: impl FnMut(usize, usize, usize),
+) {
     let (lo, hi) = bbox(poly);
     // Rows whose centre latitude lies within the bbox.
     let lat_to_row_min = |lat: i64| {
         ((i64::from(MAX_LAT) - lat) * h - i64::from(MAX_LAT)).div_euclid(2 * i64::from(MAX_LAT))
     };
-    let y0 = lat_to_row_min(i64::from(hi.lat)).clamp(0, h - 1);
-    let y1 = (lat_to_row_min(i64::from(lo.lat)) + 1).clamp(0, h - 1);
+    let y0 = lat_to_row_min(i64::from(hi.lat))
+        .clamp(0, h - 1)
+        .max(row_min);
+    let y1 = (lat_to_row_min(i64::from(lo.lat)) + 1)
+        .clamp(0, h - 1)
+        .min(row_max);
     let mut xs: Vec<i64> = Vec::new();
     for y in y0..=y1 {
         let lat = row_lat(y, h);
@@ -87,19 +176,30 @@ pub fn render_ids<'a>(
     width: u32,
     height: u32,
 ) -> Vec<u32> {
-    let (w, h) = (i64::from(width), i64::from(height));
-    let mut ids = vec![0u32; (width as usize) * (height as usize)];
+    render_ids_window(borders, Window::whole(width, height))
+}
+
+/// [`render_ids`] for a cut of the world image; the window must be valid.
+pub fn render_ids_window<'a>(
+    borders: impl IntoIterator<Item = &'a BorderVersion>,
+    win: Window,
+) -> Vec<u32> {
+    let (w, h) = (i64::from(win.full_w), i64::from(win.full_h));
+    let rows = (i64::from(win.y0), i64::from(win.y0) + i64::from(win.h) - 1);
+    let mut ids = vec![0u32; win.len()];
     let mut sorted: Vec<&BorderVersion> = borders.into_iter().collect();
     sorted.sort_by_key(|b| (b.polity, b.id));
     for b in sorted {
         let id = b.polity.get();
         for poly in &b.geometry.0 {
-            scan_polygon(poly, w, h, |row, c0, c1| {
-                for px in &mut ids[row * width as usize + c0..row * width as usize + c1] {
-                    if *px == 0 {
-                        *px = id;
+            scan_polygon(poly, w, h, rows, |row, c0, c1| {
+                win.spans(row, c0, c1, |o0, o1| {
+                    for px in &mut ids[o0..o1] {
+                        if *px == 0 {
+                            *px = id;
+                        }
                     }
-                }
+                });
             });
         }
     }
@@ -113,14 +213,17 @@ pub fn render_layer(
     width: u32,
     height: u32,
 ) -> Option<Vec<u32>> {
-    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
-        return None;
-    }
-    Some(render_ids(
-        state.borders.iter().copied().filter(|b| b.layer == layer),
-        width,
-        height,
-    ))
+    render_layer_window(state, layer, Window::whole(width, height))
+}
+
+/// [`render_layer`] for a cut of the world image. `None` when the window is invalid.
+pub fn render_layer_window(state: &YearState<'_>, layer: Layer, win: Window) -> Option<Vec<u32>> {
+    win.is_valid().then(|| {
+        render_ids_window(
+            state.borders.iter().copied().filter(|b| b.layer == layer),
+            win,
+        )
+    })
 }
 
 /// Renders a plain mask (1 inside any polygon, 0 outside), e.g. a land layer.
@@ -129,14 +232,23 @@ pub fn render_mask<'a>(
     width: u32,
     height: u32,
 ) -> Option<Vec<u8>> {
-    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
+    render_mask_window(polygons, Window::whole(width, height))
+}
+
+/// [`render_mask`] for a cut of the world image. `None` when the window is invalid.
+pub fn render_mask_window<'a>(
+    polygons: impl IntoIterator<Item = &'a MultiPolygon>,
+    win: Window,
+) -> Option<Vec<u8>> {
+    if !win.is_valid() {
         return None;
     }
-    let (w, h) = (i64::from(width), i64::from(height));
-    let mut mask = vec![0u8; (width as usize) * (height as usize)];
+    let (w, h) = (i64::from(win.full_w), i64::from(win.full_h));
+    let rows = (i64::from(win.y0), i64::from(win.y0) + i64::from(win.h) - 1);
+    let mut mask = vec![0u8; win.len()];
     for poly in polygons.into_iter().flat_map(|m| m.0.iter()) {
-        scan_polygon(poly, w, h, |row, c0, c1| {
-            mask[row * width as usize + c0..row * width as usize + c1].fill(1);
+        scan_polygon(poly, w, h, rows, |row, c0, c1| {
+            win.spans(row, c0, c1, |o0, o1| mask[o0..o1].fill(1));
         });
     }
     Some(mask)
@@ -187,6 +299,133 @@ mod tests {
         assert!(mask.iter().all(|&m| m == 1));
         assert!(render_mask(&[] as &[MultiPolygon], 0, 10).is_none());
         assert!(render_mask(&[] as &[MultiPolygon], MAX_SIDE + 1, 10).is_none());
+    }
+
+    /// Crop of a full render, wrapping columns like [`Window`].
+    fn crop(full: &[u8], win: Window) -> Vec<u8> {
+        let mut out = Vec::new();
+        for y in win.y0..win.y0 + win.h {
+            for i in 0..win.w {
+                let x = (win.x0 + i) % win.full_w;
+                out.push(full[(y * win.full_w + x) as usize]);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn windows_match_the_full_image() {
+        // Island crossing the antimeridian plus a holed square.
+        let mut holed = rect(10, -10, 40, 30);
+        holed.holes.push(rect(20, 0, 25, 5).exterior);
+        let shapes = [
+            MultiPolygon(vec![rect(170, -20, 180, 15), rect(-180, -20, -165, 15)]),
+            MultiPolygon(vec![holed]),
+        ];
+        let (fw, fh) = (1440, 720);
+        let full = render_mask(&shapes, fw, fh).unwrap();
+        for win in [
+            Window {
+                full_w: fw,
+                full_h: fh,
+                x0: 0,
+                y0: 0,
+                w: fw,
+                h: fh,
+            },
+            Window {
+                full_w: fw,
+                full_h: fh,
+                x0: 700,
+                y0: 200,
+                w: 300,
+                h: 150,
+            },
+            Window {
+                full_w: fw,
+                full_h: fh,
+                x0: 1300,
+                y0: 250,
+                w: 300,
+                h: 200,
+            },
+            Window {
+                full_w: fw,
+                full_h: fh,
+                x0: 1439,
+                y0: 719,
+                w: 2,
+                h: 1,
+            },
+        ] {
+            assert_eq!(
+                render_mask_window(&shapes, win).unwrap(),
+                crop(&full, win),
+                "{win:?}"
+            );
+        }
+        let wrap = Window {
+            full_w: fw,
+            full_h: fh,
+            x0: 1300,
+            y0: 250,
+            w: 300,
+            h: 200,
+        };
+        assert!(
+            crop(&full, wrap).contains(&1),
+            "island visible across the seam"
+        );
+    }
+
+    #[test]
+    fn invalid_windows_are_rejected() {
+        let shapes: [MultiPolygon; 0] = [];
+        let bad = [
+            Window {
+                full_w: 100,
+                full_h: 50,
+                x0: 100,
+                y0: 0,
+                w: 10,
+                h: 10,
+            },
+            Window {
+                full_w: 100,
+                full_h: 50,
+                x0: 0,
+                y0: 45,
+                w: 10,
+                h: 10,
+            },
+            Window {
+                full_w: 100,
+                full_h: 50,
+                x0: 0,
+                y0: 0,
+                w: 101,
+                h: 10,
+            },
+            Window {
+                full_w: MAX_FULL_SIDE + 1,
+                full_h: 50,
+                x0: 0,
+                y0: 0,
+                w: 10,
+                h: 10,
+            },
+            Window {
+                full_w: 100,
+                full_h: 50,
+                x0: 0,
+                y0: 0,
+                w: 0,
+                h: 10,
+            },
+        ];
+        for win in bad {
+            assert!(render_mask_window(&shapes, win).is_none(), "{win:?}");
+        }
     }
 
     #[test]

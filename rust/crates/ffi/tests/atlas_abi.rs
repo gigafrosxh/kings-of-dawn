@@ -369,5 +369,106 @@ fn high_resolution_render_and_land() {
         KodStatus::Ok
     );
     assert!(mask.iter().all(|&m| m == 0));
+
+    // Zoom LOD: a window of the 4x image equals the matching pixels of a full
+    // render at that size (antimeridian wrap: kod_atlas::render unit tests).
+    let (fw, fh) = (w * 4, hh * 4);
+    let (x0, y0, ww, wh) = (fw / 2 - 40, 4 * 2 * 60, 200u32, 160u32);
+    let mut win = vec![0u32; (ww * wh) as usize];
+    let mut wn = 0usize;
+    assert_eq!(
+        unsafe {
+            kod_atlas_render_window(
+                h,
+                500,
+                KOD_ATLAS_LAYER_DE_FACTO,
+                fw,
+                fh,
+                x0,
+                y0,
+                ww,
+                wh,
+                std::ptr::null_mut(),
+                0,
+                &mut wn,
+            )
+        },
+        KodStatus::BufferTooSmall
+    );
+    assert_eq!(wn, win.len());
+    assert_eq!(
+        unsafe {
+            kod_atlas_render_window(
+                h,
+                500,
+                KOD_ATLAS_LAYER_DE_FACTO,
+                fw,
+                fh,
+                x0,
+                y0,
+                ww,
+                wh,
+                win.as_mut_ptr(),
+                wn,
+                &mut wn,
+            )
+        },
+        KodStatus::Ok
+    );
+    let mut big = vec![0u32; (fw * fh) as usize];
+    let mut bn = big.len();
+    assert_eq!(
+        unsafe {
+            kod_atlas_render(
+                h,
+                500,
+                KOD_ATLAS_LAYER_DE_FACTO,
+                fw,
+                fh,
+                big.as_mut_ptr(),
+                bn,
+                &mut bn,
+            )
+        },
+        KodStatus::Ok
+    );
+    for y in 0..wh {
+        for i in 0..ww {
+            let x = (x0 + i) % fw;
+            assert_eq!(
+                win[(y * ww + i) as usize],
+                big[((y0 + y) * fw + x) as usize]
+            );
+        }
+    }
+    assert!(win.contains(&1), "Testreich visible in the cut");
+    assert_eq!(
+        unsafe {
+            kod_atlas_render_window(
+                h,
+                500,
+                KOD_ATLAS_LAYER_DE_FACTO,
+                fw,
+                fh,
+                fw,
+                0,
+                ww,
+                wh,
+                win.as_mut_ptr(),
+                wn,
+                &mut wn,
+            )
+        },
+        KodStatus::InvalidArgument
+    );
+    let mut lw = vec![9u8; (ww * wh) as usize];
+    let mut ln = lw.len();
+    assert_eq!(
+        unsafe {
+            kod_atlas_render_land_window(h, fw, fh, x0, y0, ww, wh, lw.as_mut_ptr(), ln, &mut ln)
+        },
+        KodStatus::Ok
+    );
+    assert!(lw.iter().all(|&m| m == 0));
     unsafe { kod_atlas_destroy(h) };
 }

@@ -497,6 +497,47 @@ enum KodStatus kod_atlas_render(const struct KodAtlas *h,
                                 size_t *out_count);
 
 /**
+ * Zoom LOD (F-03): a `width` × `height` cut of the [`kod_atlas_render`]
+ * image a virtual `full_width` × `full_height` world image would give,
+ * starting at pixel (`x0`, `y0`). Columns wrap around the antimeridian when
+ * `x0 + width > full_width`; rows never wrap. `full_*` up to 2^20, the cut up
+ * to 16384 per side. Pixels are identical to the full image. Two-call pattern.
+ *
+ * # Safety
+ * `h` live handle; `ids` null or valid for `cap` entries; `out_count` valid.
+ */
+enum KodStatus kod_atlas_render_window(const struct KodAtlas *h,
+                                       int32_t year,
+                                       uint32_t layer,
+                                       uint32_t full_width,
+                                       uint32_t full_height,
+                                       uint32_t x0,
+                                       uint32_t y0,
+                                       uint32_t width,
+                                       uint32_t height,
+                                       uint32_t *ids,
+                                       size_t cap,
+                                       size_t *out_count);
+
+/**
+ * Land mask cut for zoom LOD, same window rules as [`kod_atlas_render_window`]
+ * and same values as [`kod_atlas_render_land`]. Two-call pattern.
+ *
+ * # Safety
+ * `h` live handle; `mask` null or valid for `cap` bytes; `out_count` valid.
+ */
+enum KodStatus kod_atlas_render_land_window(const struct KodAtlas *h,
+                                            uint32_t full_width,
+                                            uint32_t full_height,
+                                            uint32_t x0,
+                                            uint32_t y0,
+                                            uint32_t width,
+                                            uint32_t height,
+                                            uint8_t *mask,
+                                            size_t cap,
+                                            size_t *out_count);
+
+/**
  * Land mask of the basemap (#87): `width` × `height` bytes, 1 = land,
  * 0 = sea, same layout as [`kod_atlas_render`]. All zero when the atlas has
  * no basemap. Two-call pattern.

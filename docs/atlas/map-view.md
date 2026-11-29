@@ -32,10 +32,26 @@ Die Kartenansicht zeigt den ausgelieferten Atlas (`Content/Atlas/cliopatria.koda
   - Ein Klick wählt pixelgenau den Staat und zeigt Herrscher, Anspruch und Quelle.
   - In der Szenariowahl wählt der Klick das Land.
 
+## Gelände (F-03)
+
+- **Zoom-LOD (F-03):** Ab der Zoomstufe, in der das 4096 × 2048-Grundbild gröber als der Bildschirm wird, rendert die Karte den sichtbaren Ausschnitt nach kurzer Ruhe (0,12 s) neu aus den Polygonen (`kod_atlas_render_window`, virtuelle Weltbreite bis 131072 px, Ausschnitt bis 2048 px). Der Ausschnitt ist pixelgleich mit einem Vollbild dieser Auflösung und läuft über den Antimeridian. Politisch und Land/Meer; Gelände bleibt beim GEBCO-Raster.
+- Der Modus **Gelände** zeigt GEBCO_2026 mit einer abgestuften Höhenfarbskala und leichter Reliefschattierung. Hover zeigt die Höhe in Metern.
+- Das ausgelieferte Raster ist 4096 × 2048, nordorientiert, west-nach-ost, signed int16 in Metern. Es entsteht durch flächengewichtete Mittelung des globalen 15-Bogensekunden-Rasters.
+- Reproduktion: `python3 -m pip install -r scripts/requirements-gebco.txt`, danach `scripts/build-gebco-terrain.sh /pfad/zu/GEBCO_2026.zip`. Die Quelldatei ist 4 GB groß und wird nicht ins Repo kopiert. Das reduzierte Raster (16 MB) wird ebenfalls nicht committet: es liegt im Datencache unter `gebco-2026/` (Standard `../data-cache/gebco-2026`), `scripts/stage-gebco-terrain.sh` prüft seine SHA-256 gegen `data/sources/manifest.json` (`shipped_asset`) und kopiert es nach `unreal/Content/Atlas/`; `scripts/package-mac.sh` ruft das vor dem Packen auf. Fehlt das Raster im Editor, bleibt der Geländemodus ohne Höhen und meldet das im Hover.
+- Datencredit: GEBCO Bathymetric Compilation Group 2026, *The GEBCO_2026 Grid*, DOI [10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa](https://doi.org/10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa). Die Quelle ist Public Domain; die GEBCO-Attribution erscheint in den Kartenquellen. Nutzungsbedingungen: <https://www.gebco.net/data-products/gridded-bathymetry/terms-of-use> – kein Anschein offizieller Billigung durch GEBCO/IHO/IOC, das Raster ist als gemittelte Ableitung gekennzeichnet und nicht für Navigation geeignet.
+
 ## Grenzen dieser Version
 
-- Noch kein Gelände, keine Städte und keine Namensbeschriftung auf der Karte (F-03, #13).
+- Noch keine Städte und keine Namensbeschriftung auf der Karte (F-03, #13).
 - Unsichere Grenzen sind in der hochaufgelösten Ansicht noch nicht schraffiert.
 - Der 3D-Prototyp aus #60 (`MapPrototypeMode`) bleibt als Rendering-Benchmark erhalten.
+
+## F-03 in Arbeit
+
+- Die Staatssuche ist auf Jahr und gewählte Herrschafts- oder Anspruchsebene begrenzt. Ein Suchtreffer nutzt dieselbe Auswahl wie ein Kartenklick und rahmt die Staatsfläche ein; am Antimeridian wird das kürzere Längengradintervall verwendet.
+- Verschieben und Zoom um den Mauszeiger laufen horizontal über den Antimeridian weiter.
+- `Land & Meer` nutzt Landmaske und Küstenlinien von Natural Earth. Dieser Modus zeigt keine Höhen.
+- `Gelände` zeigt GEBCO_2026 für Land und Meeresboden (4096 × 2048, Höhen in Metern) mit Quellenangabe. Der Wechsel des Kartenmodus ändert nur die Darstellung.
+- Bevölkerung, Wirtschaft, Ressourcen, Versorgung, Kultur, Religion, Klima und Militär erscheinen erst, sobald belegte Wertequellen vorliegen. Die Simulation enthält dafür noch keine autoritativen Daten.
 
 ![Kartenansicht 1066 n. Chr.](../screenshots/f02-atlas-1066-hires.png)

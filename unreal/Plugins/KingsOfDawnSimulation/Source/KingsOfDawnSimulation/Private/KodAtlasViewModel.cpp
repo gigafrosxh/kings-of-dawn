@@ -6,6 +6,34 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
+namespace
+{
+	FColor TerrainColor(int16 Height)
+	{
+		struct FStop { int32 Height; FColor Color; };
+		static const FStop Stops[] = {
+			{-11000, FColor(3, 8, 20)}, {-6000, FColor(6, 20, 42)}, {-2000, FColor(9, 43, 65)},
+			{-200, FColor(24, 76, 91)}, {0, FColor(46, 105, 91)}, {250, FColor(77, 126, 82)},
+			{900, FColor(126, 137, 91)}, {1800, FColor(157, 133, 111)},
+			{3200, FColor(190, 178, 150)}, {5000, FColor(231, 226, 211)},
+		};
+		for (int32 i = 1; i < UE_ARRAY_COUNT(Stops); ++i)
+		{
+			if (Height <= Stops[i].Height)
+			{
+				const float Alpha = FMath::GetMappedRangeValueClamped(
+					FVector2D(Stops[i - 1].Height, Stops[i].Height), FVector2D(0.f, 1.f), static_cast<float>(Height));
+				const FColor A = Stops[i - 1].Color, B = Stops[i].Color;
+				return FColor(
+					static_cast<uint8>(FMath::Lerp(A.R, B.R, Alpha)),
+					static_cast<uint8>(FMath::Lerp(A.G, B.G, Alpha)),
+					static_cast<uint8>(FMath::Lerp(A.B, B.B, Alpha)), 255);
+			}
+		}
+		return Stops[UE_ARRAY_COUNT(Stops) - 1].Color;
+	}
+}
+
 FKodAtlasViewModel::FKodAtlasViewModel(int32 CurrentYear)
 	: Year(CurrentYear)
 	, MaxYear(CurrentYear)
@@ -35,8 +63,56 @@ void FKodAtlasViewModel::SetLayer(EKodAtlasLayer NewLayer)
 	if (Layer != NewLayer)
 	{
 		Layer = NewLayer;
+		if (bHasSelectedPoint)
+		{
+			const FVector2D UV((SelectedLonLat.X + 180.0) / 360.0, (90.0 - SelectedLonLat.Y) / 180.0);
+			SelectedPolity = PolityAtUV(UV, Layer == EKodAtlasLayer::DeJure);
+		}
+		else if (SelectedPolity != 0)
+		{
+			const FString ActiveLayer = Layer == EKodAtlasLayer::DeJure ? TEXT("de_jure") : TEXT("de_facto");
+			if (!Polities.ContainsByPredicate([this, &ActiveLayer](const FKodAtlasPolity& P) { return P.Id == SelectedPolity && P.Layer == ActiveLayer; }))
+			{
+				SelectedPolity = 0;
+			}
+		}
 		Changed.Broadcast();
 	}
+}
+
+void FKodAtlasViewModel::SetMapMode(EKodAtlasMapMode NewMode)
+{
+	if (MapMode != NewMode)
+	{
+		if (NewMode == EKodAtlasMapMode::Terrain && !HasTerrainRaster())
+		{
+			return;
+		}
+		MapMode = NewMode;
+		Changed.Broadcast();
+	}
+}
+
+bool FKodAtlasViewModel::SetTerrainRaster(const TArray<uint8>& Bytes, int32 Width, int32 Height)
+{
+	if (Width <= 0 || Height <= 0 || static_cast<int64>(Bytes.Num()) != static_cast<int64>(Width) * Height * 2)
+	{
+		return false;
+	}
+	TerrainWidth = Width;
+	TerrainHeight = Height;
+	TerrainHeights.SetNumUninitialized(Width * Height);
+	for (int32 i = 0; i < TerrainHeights.Num(); ++i)
+	{
+		const uint16 Bits = static_cast<uint16>(Bytes[i * 2]) | (static_cast<uint16>(Bytes[i * 2 + 1]) << 8);
+		const int32 SignedValue = Bits >= 0x8000 ? static_cast<int32>(Bits) - 0x10000 : static_cast<int32>(Bits);
+		TerrainHeights[i] = static_cast<int16>(SignedValue);
+	}
+	Sources.RemoveAll([](const FKodAtlasSource& Source) { return Source.Id == TEXT("J"); });
+	Sources.Add({TEXT("J"), TEXT("GEBCO"), TEXT("2026"),
+		TEXT("GEBCO Bathymetric Compilation Group 2026. GEBCO_2026 Grid, 15 arc-second global terrain model. DOI: 10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa.")});
+	Changed.Broadcast();
+	return true;
 }
 
 void FKodAtlasViewModel::SetHighlightPolity(uint32 AtlasPolityId)
@@ -62,6 +138,108 @@ void FKodAtlasViewModel::SelectCell(int32 CellId)
 const FKodAtlasPolity* FKodAtlasViewModel::FindPolity(uint32 Id) const
 {
 	return Id == 0 ? nullptr : Polities.FindByPredicate([Id](const FKodAtlasPolity& P) { return P.Id == Id; });
+}
+
+TArray<uint32> FKodAtlasViewModel::SearchPolities(const FString& Query, int32 MaxResults) const
+{
+	TArray<uint32> Results;
+	const FString Needle = Query.TrimStartAndEnd();
+	if (Needle.IsEmpty() || MaxResults <= 0 || MapMode != EKodAtlasMapMode::Political)
+	{
+		return Results;
+	}
+
+	const FString ActiveLayer = Layer == EKodAtlasLayer::DeJure ? TEXT("de_jure") : TEXT("de_facto");
+	TArray<const FKodAtlasPolity*> Matches;
+	for (const FKodAtlasPolity& Polity : Polities)
+	{
+		if (Polity.Layer == ActiveLayer && Polity.Name.Contains(Needle, ESearchCase::IgnoreCase))
+		{
+			Matches.Add(&Polity);
+		}
+	}
+	Matches.Sort([&Needle](const FKodAtlasPolity& A, const FKodAtlasPolity& B)
+	{
+		auto Rank = [&Needle](const FString& Name)
+		{
+			if (Name.Equals(Needle, ESearchCase::IgnoreCase)) return 0;
+			if (Name.StartsWith(Needle, ESearchCase::IgnoreCase)) return 1;
+			return 2;
+		};
+		const int32 RankA = Rank(A.Name), RankB = Rank(B.Name);
+		return RankA == RankB ? A.Name < B.Name : RankA < RankB;
+	});
+	for (int32 I = 0; I < FMath::Min(MaxResults, Matches.Num()); ++I)
+	{
+		Results.Add(Matches[I]->Id);
+	}
+	return Results;
+}
+
+bool FKodAtlasViewModel::SelectPolity(uint32 Id)
+{
+	const FString ActiveLayer = Layer == EKodAtlasLayer::DeJure ? TEXT("de_jure") : TEXT("de_facto");
+	if (MapMode != EKodAtlasMapMode::Political || !Polities.ContainsByPredicate([Id, &ActiveLayer](const FKodAtlasPolity& P) { return P.Id == Id && P.Layer == ActiveLayer; }))
+	{
+		return false;
+	}
+	SelectedPolity = Id;
+	SelectedCell = INDEX_NONE;
+	bHasSelectedPoint = false;
+	Changed.Broadcast();
+	return true;
+}
+
+bool FKodAtlasViewModel::GetPolityBounds(uint32 Id, FVector2D& OutCenterUV, FVector2D& OutExtentUV) const
+{
+	const TArray<uint32>& Ids = Layer == EKodAtlasLayer::DeJure ? IdsDeJure : IdsDeFacto;
+	if (MapMode != EKodAtlasMapMode::Political || Ids.Num() != static_cast<int32>(ImageWidth * ImageHeight) || Id == 0)
+	{
+		return false;
+	}
+
+	TArray<uint8> UsedColumns;
+	UsedColumns.Init(static_cast<uint8>(0), static_cast<int32>(ImageWidth));
+	int32 MinY = static_cast<int32>(ImageHeight), MaxY = -1;
+	for (int32 I = 0; I < Ids.Num(); ++I)
+	{
+		if (Ids[I] == Id)
+		{
+			const int32 X = I % static_cast<int32>(ImageWidth);
+			const int32 Y = I / static_cast<int32>(ImageWidth);
+			UsedColumns[X] = 1;
+			MinY = FMath::Min(MinY, Y);
+			MaxY = FMath::Max(MaxY, Y);
+		}
+	}
+	if (MaxY < MinY)
+	{
+		return false;
+	}
+
+	TArray<int32> Columns;
+	for (int32 X = 0; X < UsedColumns.Num(); ++X)
+	{
+		if (UsedColumns[X]) Columns.Add(X);
+	}
+	int32 LargestGap = -1;
+	int32 GapAfter = 0;
+	for (int32 I = 0; I < Columns.Num(); ++I)
+	{
+		const int32 Next = I + 1 < Columns.Num() ? Columns[I + 1] : Columns[0] + static_cast<int32>(ImageWidth);
+		const int32 Gap = Next - Columns[I];
+		if (Gap > LargestGap)
+		{
+			LargestGap = Gap;
+			GapAfter = I;
+		}
+	}
+	const int32 Start = Columns[(GapAfter + 1) % Columns.Num()];
+	const int32 WrappedSpan = static_cast<int32>(ImageWidth) - LargestGap + 1;
+	const int32 CenterX = (Start + WrappedSpan / 2) % static_cast<int32>(ImageWidth);
+	OutCenterUV = FVector2D((CenterX + 0.5) / ImageWidth, (MinY + MaxY + 1.0) / (2.0 * ImageHeight));
+	OutExtentUV = FVector2D(static_cast<double>(WrappedSpan) / ImageWidth, static_cast<double>(MaxY - MinY + 1) / ImageHeight);
+	return true;
 }
 
 TArray<int32> FKodAtlasViewModel::ReferenceYears() const
@@ -136,6 +314,11 @@ bool FKodAtlasViewModel::Refresh()
 		const TSharedPtr<FJsonObject>& O = V->AsObject();
 		Sources.Add({O->GetStringField(TEXT("id")), O->GetStringField(TEXT("name")), O->GetStringField(TEXT("version")), O->GetStringField(TEXT("attribution"))});
 	}
+	if (HasTerrainRaster())
+	{
+		Sources.Add({TEXT("J"), TEXT("GEBCO"), TEXT("2026"),
+			TEXT("GEBCO Bathymetric Compilation Group 2026. GEBCO_2026 Grid, 15 arc-second global terrain model. DOI: 10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa.")});
+	}
 	if (!Cells.IsValidIndex(SelectedCell))
 	{
 		SelectedCell = INDEX_NONE;
@@ -177,6 +360,21 @@ bool FKodAtlasViewModel::IsLandAtUV(const FVector2D& UV) const
 	return Land.Num() == 0 || (Land.IsValidIndex(I) && Land[I] != 0);
 }
 
+bool FKodAtlasViewModel::GetTerrainElevationAtUV(const FVector2D& UV, int32& OutMetres) const
+{
+	const int32 Pixel = PixelIndex(UV);
+	if (Pixel == INDEX_NONE || !HasTerrainRaster())
+	{
+		return false;
+	}
+	const int32 SourceX = Pixel % static_cast<int32>(ImageWidth);
+	const int32 SourceY = Pixel / static_cast<int32>(ImageWidth);
+	const int32 X = FMath::Min(TerrainWidth - 1, SourceX * TerrainWidth / static_cast<int32>(ImageWidth));
+	const int32 Y = FMath::Min(TerrainHeight - 1, SourceY * TerrainHeight / static_cast<int32>(ImageHeight));
+	OutMetres = TerrainHeights[Y * TerrainWidth + X];
+	return true;
+}
+
 uint32 FKodAtlasViewModel::SelectAtUV(const FVector2D& UV)
 {
 	if (PixelIndex(UV) == INDEX_NONE)
@@ -189,7 +387,7 @@ uint32 FKodAtlasViewModel::SelectAtUV(const FVector2D& UV)
 	}
 	SelectedLonLat = FVector2D(UV.X * 360.0 - 180.0, 90.0 - UV.Y * 180.0);
 	bHasSelectedPoint = true;
-	SelectedPolity = PolityAtUV(UV);
+	SelectedPolity = PolityAtUV(UV, Layer == EKodAtlasLayer::DeJure);
 	const int32 Col = FMath::Clamp(FMath::FloorToInt32(UV.X * Cols), 0, static_cast<int32>(Cols) - 1);
 	const int32 Row = FMath::Clamp(static_cast<int32>(Rows) - 1 - FMath::FloorToInt32(UV.Y * Rows), 0, static_cast<int32>(Rows) - 1);
 	SelectedCell = Row * static_cast<int32>(Cols) + Col;
@@ -213,15 +411,15 @@ bool FKodAtlasViewModel::RenderIds()
 	return bOk;
 }
 
-void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const
+namespace
 {
-	OutWidth = static_cast<int32>(ImageWidth);
-	OutHeight = static_cast<int32>(ImageHeight);
-	const int32 W = OutWidth, H = OutHeight;
+/** Political / land-and-sea colouring of an id image and land mask of the same
+ *  size (full map or zoom LOD cut); null Ids = no polity fills, null Land = all land. */
+void ColorizeMap(const uint32* Ids, const uint8* Land, int32 W, int32 H, uint32 HighlightPolity, uint32 SelectedPolity, TArray<FColor>& OutPixels)
+{
 	OutPixels.SetNumUninitialized(W * H);
-	const TArray<uint32>& Ids = Layer == EKodAtlasLayer::DeFacto ? IdsDeFacto : IdsDeJure;
-	const bool bIds = Ids.Num() == W * H;
-	const bool bLand = Land.Num() == W * H;
+	const bool bIds = Ids != nullptr;
+	const bool bLand = Land != nullptr;
 	const FColor Sea(26, 46, 68), SeaNearCoast(34, 60, 84), Coast(58, 50, 38), Neutral(168, 158, 128);
 	const FColor Gold(235, 190, 90);
 	auto IsLand = [&](int32 I) { return !bLand || Land[I] != 0; };
@@ -254,7 +452,7 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 					if (Id != LastId)
 					{
 						FColor* Cached = Colors.Find(Id);
-						LastColor = Cached ? *Cached : Colors.Add(Id, PolityColor(Id));
+						LastColor = Cached ? *Cached : Colors.Add(Id, FKodAtlasViewModel::PolityColor(Id));
 						LastId = Id;
 					}
 					C = LastColor;
@@ -274,4 +472,88 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 			OutPixels[I] = C;
 		}
 	}
+}
+}
+
+void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const
+{
+	OutWidth = static_cast<int32>(ImageWidth);
+	OutHeight = static_cast<int32>(ImageHeight);
+	const int32 W = OutWidth, H = OutHeight;
+	OutPixels.SetNumUninitialized(W * H);
+	if (MapMode == EKodAtlasMapMode::Terrain && HasTerrainRaster())
+	{
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			const int32 TY = FMath::Min(TerrainHeight - 1, Y * TerrainHeight / H);
+			for (int32 X = 0; X < W; ++X)
+			{
+				const int32 TX = FMath::Min(TerrainWidth - 1, X * TerrainWidth / W);
+				const int32 I = TY * TerrainWidth + TX;
+				FColor C = TerrainColor(TerrainHeights[I]);
+				const int32 West = TX > 0 ? I - 1 : I;
+				const int32 East = TX + 1 < TerrainWidth ? I + 1 : I;
+				const int32 North = TY > 0 ? I - TerrainWidth : I;
+				const int32 South = TY + 1 < TerrainHeight ? I + TerrainWidth : I;
+				const float Slope = static_cast<float>(TerrainHeights[West] - TerrainHeights[East]
+					+ TerrainHeights[South] - TerrainHeights[North]);
+				const float Shade = FMath::Clamp(0.9f + Slope * 0.00012f, 0.68f, 1.16f);
+				C.R = static_cast<uint8>(FMath::Clamp(C.R * Shade, 0.f, 255.f));
+				C.G = static_cast<uint8>(FMath::Clamp(C.G * Shade, 0.f, 255.f));
+				C.B = static_cast<uint8>(FMath::Clamp(C.B * Shade, 0.f, 255.f));
+				OutPixels[Y * W + X] = C;
+			}
+		}
+		return;
+	}
+	const TArray<uint32>& Ids = Layer == EKodAtlasLayer::DeFacto ? IdsDeFacto : IdsDeJure;
+	ColorizeMap(MapMode == EKodAtlasMapMode::Political && Ids.Num() == W * H ? Ids.GetData() : nullptr,
+		Land.Num() == W * H ? Land.GetData() : nullptr, W, H, HighlightPolity, SelectedPolity, OutPixels);
+}
+
+FKodAtlasWindow FKodAtlasViewModel::DetailWindow(double MinU, double MinV, double SpanU, double SpanV, int32 PixelsX)
+{
+	FKodAtlasWindow Win;
+	if (SpanU <= 0.0 || SpanV <= 0.0 || PixelsX <= 0)
+	{
+		return Win;
+	}
+	PixelsX = FMath::Min(PixelsX, static_cast<int32>(MaxDetailSide) - 2);
+	// Virtual world width giving one image pixel per screen pixel, 2:1 like the map.
+	const double Full = FMath::Clamp(PixelsX / SpanU, static_cast<double>(ImageWidth), static_cast<double>(MaxDetailFullWidth));
+	Win.FullWidth = static_cast<uint32>(FMath::RoundToInt64(Full / 2.0)) * 2;
+	Win.FullHeight = Win.FullWidth / 2;
+	if (Win.FullWidth <= ImageWidth)
+	{
+		Win.Width = Win.Height = 0; // base image is already sharp enough
+		return Win;
+	}
+	double U = FMath::Fmod(MinU, 1.0);
+	if (U < 0.0) U += 1.0;
+	const double V = FMath::Clamp(MinV, 0.0, 1.0);
+	Win.X0 = FMath::Min<uint32>(Win.FullWidth - 1, static_cast<uint32>(FMath::FloorToInt64(U * Win.FullWidth)));
+	Win.Y0 = FMath::Min<uint32>(Win.FullHeight - 1, static_cast<uint32>(FMath::FloorToInt64(V * Win.FullHeight)));
+	Win.Width = FMath::Min(FMath::Min(Win.FullWidth, MaxDetailSide), static_cast<uint32>(FMath::CeilToInt64(SpanU * Win.FullWidth)) + 2);
+	Win.Height = FMath::Min(FMath::Min(Win.FullHeight - Win.Y0, MaxDetailSide), static_cast<uint32>(FMath::CeilToInt64(FMath::Min(SpanV, 1.0) * Win.FullHeight)) + 2);
+	return Win;
+}
+
+bool FKodAtlasViewModel::RenderDetail(const FKodAtlasWindow& Win, TArray<FColor>& OutPixels) const
+{
+	if (!IsReady() || Win.Width == 0 || Win.Height == 0 || MapMode == EKodAtlasMapMode::Terrain)
+	{
+		return false; // terrain raster has no finer source than the base image
+	}
+	TArray<uint32> Ids;
+	TArray<uint8> LandCut;
+	if (MapMode == EKodAtlasMapMode::Political
+		&& Atlas.RenderWindow(Year, Layer == EKodAtlasLayer::DeJure, Win, Ids) != EKodStatus::Ok)
+	{
+		return false;
+	}
+	const bool bLand = HasLand() && Atlas.RenderLandWindow(Win, LandCut) == EKodStatus::Ok;
+	const int32 W = static_cast<int32>(Win.Width), H = static_cast<int32>(Win.Height);
+	ColorizeMap(Ids.Num() == W * H ? Ids.GetData() : nullptr, bLand ? LandCut.GetData() : nullptr, W, H,
+		HighlightPolity, SelectedPolity, OutPixels);
+	return true;
 }
