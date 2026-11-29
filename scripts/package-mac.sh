@@ -45,7 +45,7 @@ rm -f "$out"/KingsOfDawn-v"$version"-macos-arm64-* "$out/SHA256SUMS.txt"
 # --- release assets (hook: every asset added here goes into SHA256SUMS.txt) ---
 assets=()
 if [ -x scripts/make-dmg.sh ]; then
-  scripts/make-dmg.sh "$app" "$version" "$lower" "$out"
+  scripts/make-dmg.sh "$app" "$version" "$config" "$out"
   assets+=("KingsOfDawn-v$version-macos-arm64-$lower.dmg")
 else
   echo "scripts/make-dmg.sh not found: writing a ZIP (not a release asset)" >&2
