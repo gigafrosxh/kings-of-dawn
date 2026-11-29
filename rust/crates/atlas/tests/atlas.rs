@@ -309,3 +309,112 @@ fn non_commercial_manifest_invalidates_atlas() {
             .all(|e| matches!(e, AtlasError::NotCommercial(_)))
     );
 }
+
+mod raster {
+    use super::*;
+    use kod_atlas::raster::{CellGrid, rasterize};
+
+    /// 36 x 18 grid: 10° cells, centres at x5°.
+    fn grid() -> CellGrid {
+        CellGrid::new(36, 18).unwrap()
+    }
+
+    fn cell(lon: i32, lat: i32) -> usize {
+        grid().cell_at(Point::new(lon * M, lat * M)).unwrap() as usize
+    }
+
+    #[test]
+    fn de_facto_and_de_jure_layers() {
+        let a = sample();
+        let r = rasterize(&a.state_at(250), grid());
+        assert_eq!(r.cells.len(), 36 * 18);
+        // Polity 1 de facto: square 0..10 contains the centre (5, 5) only.
+        let c = &r.cells[cell(5, 5)];
+        assert_eq!(c.de_facto, Some(PolityId::new(1)));
+        assert_eq!(c.de_facto_border, Some(BorderId::new(10)));
+        assert_eq!(c.de_jure, vec![PolityId::new(1)]);
+        // De jure square 0..30 reaches (25, 25) without de facto control.
+        let c = &r.cells[cell(25, 25)];
+        assert_eq!(c.de_facto, None);
+        assert_eq!(c.de_jure, vec![PolityId::new(1)]);
+        assert!(r.report.de_facto_conflicts.is_empty());
+        assert!(!r.report.year_gap);
+        let owned = r.cells.iter().filter(|c| c.de_facto.is_some()).count();
+        assert_eq!(owned, 1);
+    }
+
+    #[test]
+    fn gap_year_is_flagged() {
+        let a = sample();
+        assert!(rasterize(&a.state_at(650), grid()).report.year_gap);
+        assert!(
+            rasterize(&a.state_at(350), grid()).report.year_gap,
+            "undeclared coverage is flagged too"
+        );
+    }
+
+    #[test]
+    fn overlapping_de_facto_is_reported_not_hidden() {
+        let mut b2 = border(21, 2, Layer::DeFacto, 0, 100, square(0, 0, 20));
+        b2.certainty = Certainty::Uncertain;
+        let a = build(
+            vec![polity(1, "A", 0, 100), polity(2, "B", 0, 100)],
+            vec![border(11, 1, Layer::DeFacto, 0, 100, square(0, 0, 10)), b2],
+            vec![],
+        )
+        .unwrap();
+        let r = rasterize(&a.state_at(50), grid());
+        let c = &r.cells[cell(5, 5)];
+        assert_eq!(
+            c.de_facto,
+            Some(PolityId::new(1)),
+            "lowest polity id wins deterministically"
+        );
+        assert!(c.uncertain);
+        assert_eq!(
+            r.report.de_facto_conflicts,
+            vec![(
+                cell(5, 5) as u32,
+                vec![BorderId::new(11), BorderId::new(21)]
+            )]
+        );
+    }
+
+    #[test]
+    fn holes_are_excluded() {
+        let p = |x: i32, y: i32| Point::new(x * M, y * M);
+        let ring = |x0: i32, y0: i32, s: i32| {
+            Ring(vec![
+                p(x0, y0),
+                p(x0 + s, y0),
+                p(x0 + s, y0 + s),
+                p(x0, y0 + s),
+                p(x0, y0),
+            ])
+        };
+        let geom = MultiPolygon(vec![Polygon {
+            exterior: ring(0, 0, 30),
+            holes: vec![ring(10, 10, 10)],
+        }]);
+        let a = build(
+            vec![polity(1, "A", 0, 100)],
+            vec![border(1, 1, Layer::DeFacto, 0, 100, geom)],
+            vec![],
+        )
+        .unwrap();
+        let r = rasterize(&a.state_at(0), grid());
+        assert_eq!(r.cells[cell(15, 15)].de_facto, None, "enclave");
+        assert_eq!(r.cells[cell(5, 5)].de_facto, Some(PolityId::new(1)));
+        assert_eq!(r.cells.iter().filter(|c| c.de_facto.is_some()).count(), 8);
+    }
+
+    #[test]
+    fn raster_is_deterministic() {
+        let a = sample();
+        let g = CellGrid::new(360, 180).unwrap();
+        assert_eq!(
+            rasterize(&a.state_at(500), g),
+            rasterize(&a.state_at(500), g)
+        );
+    }
+}

@@ -29,3 +29,11 @@ F-02 verlangt zeitabhängige Grenzen mit Herkunftsnachweis, getrennte Ebenen fü
 - Der Import (Schritt 2) muss Koordinaten runden und ungültige Geometrien reparieren oder ausschließen, statt sie zu übernehmen. Jede Korrektur wird protokolliert.
 - Die Selbstüberschneidungsprüfung ist O(n²) je Ring, mit Bounding-Box-Vorfilter. Mit den echten Cliopatria-Daten wird gemessen; bei Bedarf folgt ein Sweep-Verfahren.
 - `AtlasSource` (F-01) verlangt einen Datensatz je Staat. Die Anbindung folgt in Schritt 5 und fasst mehrere Zusicherungen eines Staats zusammen.
+
+## Nachtrag: Rasterung auf SpatialCell (Schritt 2 der Umsetzung, Issue #12)
+
+- **Gitter:** `CellGrid` ist ein äquirektangulares Gitter über Länge `[-180°, 180°)` und Breite `[-90°, 90°)`. Die Zell-ID ist zeilenweise wie im Karten-Prototyp (#9/#60): `id = row * cols + col`. Spalte 0 liegt bei -180°, Zeile 0 bei -90° (Süden). Zellgrößen müssen ganze Mikrograd ergeben.
+- **Zuordnung:** Eine Zelle gehört zu einer Grenzversion, wenn ihr Mittelpunkt strikt im Territorium liegt (Löcher ausgenommen).
+- **Ebenen:** de facto ergibt höchstens einen Herrscher je Zelle. de jure ergibt eine sortierte Liste von Anspruchstellern, Ansprüche dürfen sich überlappen. `uncertain` wird gesetzt, sobald eine beteiligte Grenze unsicher ist (schraffierte Darstellung).
+- **Keine stille Auflösung:** Überlappende de-facto-Grenzen werden im `RasterReport` mit allen Grenz-IDs gemeldet. Für ein deterministisches Ergebnis gewinnt die niedrigste Staats-ID. Jahre mit Lücke oder ohne Daten werden als `year_gap` markiert.
+- **Herkunft:** Jede Zelle führt die Grenz-ID, die ihren de-facto-Herrscher gesetzt hat. Über `Atlas::provenance` führt sie zur Quelle zurück.
