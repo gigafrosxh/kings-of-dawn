@@ -21,7 +21,7 @@
 void UKodScenarioScreenSubsystem::PlayerControllerChanged(APlayerController* NewPlayerController)
 {
 	Super::PlayerControllerChanged(NewPlayerController);
-	if (NewPlayerController == nullptr || Panel.IsValid() || FParse::Param(FCommandLine::Get(), TEXT("KodFfiSmoke")) || FParse::Param(FCommandLine::Get(), TEXT("KodNoScenarioScreen")))
+	if (NewPlayerController == nullptr || Panel.IsValid() || FParse::Param(FCommandLine::Get(), TEXT("KodFfiSmoke")) || FParse::Param(FCommandLine::Get(), TEXT("KodAtlasSmoke")) || FParse::Param(FCommandLine::Get(), TEXT("KodNoScenarioScreen")))
 	{
 		return;
 	}

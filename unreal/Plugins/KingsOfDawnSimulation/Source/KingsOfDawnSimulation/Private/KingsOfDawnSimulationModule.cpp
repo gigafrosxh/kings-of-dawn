@@ -1,4 +1,5 @@
 #include "KingsOfDawnSimulationLog.h"
+#include "KodAtlas.h"
 #include "KodSimulationHandle.h"
 #include "KodSimulationWorker.h"
 #include "Misc/CommandLine.h"
@@ -41,6 +42,28 @@ namespace
 		UE_LOG(LogKodSimulation, Display, TEXT("KodFfiSmoke: %s hash=%s loaded=%s"), bPass ? TEXT("PASS") : TEXT("FAIL"), *HashLive, *HashLoaded);
 		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 1);
 	}
+
+	/**
+	 * Packaged-build atlas check (`-KodAtlasSmoke`): loads the shipped atlas
+	 * (Content/Atlas, staged as UFS), rasterises 476 on the 100x100 map grid
+	 * and exits with status 0 (pass) or 1 (fail).
+	 */
+	void RunAtlasSmoke()
+	{
+		FKodAtlas Atlas;
+		const FString Path = FKodAtlas::DefaultPath();
+		bool bPass = Atlas.LoadFile(Path) == EKodStatus::Ok;
+		uint32 Assertions = 0, Borders = 0, Sources = 0;
+		FString Checksum;
+		FKodAtlasYear Year;
+		TArray<FKodAtlasCell> Cells;
+		bPass = bPass && Atlas.Info(Assertions, Borders, Sources, Checksum) == EKodStatus::Ok;
+		bPass = bPass && Atlas.Raster(476, 100, 100, Cells, Year) == EKodStatus::Ok;
+		bPass = bPass && Year.Coverage == EKodAtlasCoverage::Covered && Year.OwnedCells > 0 && Cells.Num() == 10000;
+		UE_LOG(LogKodSimulation, Display, TEXT("KodAtlasSmoke: %s path=%s checksum=%s assertions=%u borders=%u sources=%u year=476 polities=%u owned=%u conflicts=%u"),
+			bPass ? TEXT("PASS") : TEXT("FAIL"), *Path, *Checksum, Assertions, Borders, Sources, Year.Polities, Year.OwnedCells, Year.ConflictCells);
+		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 1);
+	}
 }
 
 class FKingsOfDawnSimulationModule final : public IModuleInterface
@@ -56,6 +79,10 @@ public:
 		if (FParse::Param(FCommandLine::Get(), TEXT("KodFfiSmoke")))
 		{
 			FCoreDelegates::OnPostEngineInit.AddStatic(&RunPackagedSmoke);
+		}
+		if (FParse::Param(FCommandLine::Get(), TEXT("KodAtlasSmoke")))
+		{
+			FCoreDelegates::OnPostEngineInit.AddStatic(&RunAtlasSmoke);
 		}
 	}
 };

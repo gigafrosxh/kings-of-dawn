@@ -25,3 +25,6 @@ unreal/Plugins/*/Intermediate/
 # Unreal generated packaging state
 unreal/Build/
 unreal/Config/DefaultInput.ini
+
+# Generated atlas data (built by scripts/build-atlas.sh from the cached source archive)
+unreal/Content/Atlas/*.koda
