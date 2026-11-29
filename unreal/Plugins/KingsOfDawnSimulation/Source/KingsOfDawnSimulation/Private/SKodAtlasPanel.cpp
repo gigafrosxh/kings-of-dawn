@@ -334,6 +334,20 @@ void SKodAtlasPanel::Construct(const FArguments& InArgs)
 								}
 								return;
 							}
+							if (VM->GetMapMode() == EKodAtlasMapMode::Climate)
+							{
+								int32 Class = 0;
+								if (VM->GetClimateClassAtUV(UV, Class) && Class > 0)
+								{
+									HoverLine->SetText(FText::Format(LOCTEXT("MapHoverClimate", "{0} · {1} · heutiges Klima 1991–2020"),
+										FText::FromString(FKodAtlasViewModel::ClimateCode(Class)), FText::FromString(FKodAtlasViewModel::ClimateName(Class))));
+								}
+								else
+								{
+									HoverLine->SetText(LOCTEXT("MapHoverClimateSea", "Meer"));
+								}
+								return;
+							}
 							if (VM->GetMapMode() == EKodAtlasMapMode::LandAndSea)
 							{
 								HoverLine->SetText(VM->IsLandAtUV(UV) ? LOCTEXT("MapHoverLandOnly", "Land · Natural Earth") : LOCTEXT("MapHoverSeaOnly", "Meer · Natural Earth"));
@@ -450,6 +464,7 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 		FText::FromString(FKodAtlasViewModel::YearLabel(VM.GetYear())),
 		Src ? FText::FromString(FString::Printf(TEXT("%s %s"), *Src->Name, *Src->Version)) : LOCTEXT("NoSource", "–"),
 		VM.GetMapMode() == EKodAtlasMapMode::Terrain ? LOCTEXT("TerrainMode", "Gelände (GEBCO)")
+			: VM.GetMapMode() == EKodAtlasMapMode::Climate ? LOCTEXT("ClimateMode", "Klima heute (1991–2020)")
 			: (VM.GetMapMode() == EKodAtlasMapMode::LandAndSea ? LOCTEXT("LandSeaMode", "Land und Meer")
 				: (VM.GetLayer() == EKodAtlasLayer::DeFacto ? LOCTEXT("DeFacto", "Herrschaft (de facto)") : LOCTEXT("DeJure", "Anspruch (de jure)"))),
 		Coverage,
@@ -596,6 +611,10 @@ void SKodAtlasPanel::Rebuild()
 	{
 		Modes->AddSlot(2, 0)[MakeButton(LOCTEXT("ModeTerrain", "Gelände"), [Weak]() { if (auto P = Weak.Pin()) P->SetMapMode(EKodAtlasMapMode::Terrain); }, VM.GetMapMode() == EKodAtlasMapMode::Terrain)];
 	}
+	if (VM.HasClimateRaster())
+	{
+		Modes->AddSlot(0, 1)[MakeButton(LOCTEXT("ModeClimate", "Klima"), [Weak]() { if (auto P = Weak.Pin()) P->SetMapMode(EKodAtlasMapMode::Climate); }, VM.GetMapMode() == EKodAtlasMapMode::Climate)];
+	}
 	Side->AddSlot().AutoHeight()[Section(LOCTEXT("MapMode", "Kartenmodus"), Modes)];
 
 	// Ebene.
@@ -648,6 +667,18 @@ void SKodAtlasPanel::Rebuild()
 			.Text(LOCTEXT("NoElevationData", "Keine Geländehöhen in dieser Version."))
 			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
 	}
+	else if (VM.GetMapMode() == EKodAtlasMapMode::Climate)
+	{
+		// Main Köppen groups with a representative class colour; hover names the exact class.
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateA", "A · tropisch"), FSlateColor(FLinearColor(FKodAtlasViewModel::ClimateColor(3))))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateB", "B · trocken"), FSlateColor(FLinearColor(FKodAtlasViewModel::ClimateColor(4))))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateC", "C · gemäßigt"), FSlateColor(FLinearColor(FKodAtlasViewModel::ClimateColor(15))))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateD", "D · kalt"), FSlateColor(FLinearColor(FKodAtlasViewModel::ClimateColor(26))))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateE", "E · polar"), FSlateColor(FLinearColor(FKodAtlasViewModel::ClimateColor(29))))];
+		Legend->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
+			.Text(LOCTEXT("ClimateNote", "Heutiges Klima (1991–2020), keine historische Rekonstruktion. Hover zeigt die Köppen-Geiger-Klasse."))
+			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
+	}
 	else
 	{
 		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainDeep", "Tiefsee (< −2.000 m)"), FSlateColor(FLinearColor(FColor(9, 43, 65))))];
@@ -688,6 +719,10 @@ void SKodAtlasPanel::Rebuild()
 			const FKodAtlasSource* TerrainSource = VM.GetSources().FindByPredicate([](const FKodAtlasSource& Source) { return Source.Id == TEXT("J"); });
 			const FText Source = TerrainSource ? FText::FromString(FString::Printf(TEXT("%s %s"), *TerrainSource->Name, *TerrainSource->Version)) : LOCTEXT("TerrainSourceUnknown", "Höhenmodell");
 			StatusLine->SetText(FText::Format(LOCTEXT("StatusTerrain", "GELÄNDE · {0}"), Source));
+		}
+		else if (VM.GetMapMode() == EKodAtlasMapMode::Climate)
+		{
+			StatusLine->SetText(LOCTEXT("StatusClimate", "KLIMA HEUTE (1991–2020) · Köppen-Geiger, Beck et al. 2023 · CC BY 4.0"));
 		}
 		else
 		{

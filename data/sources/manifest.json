@@ -252,6 +252,42 @@
         "sha256": "d488297ed6b9b32308d9baada8daca294f9e9ed3001bce7fbd818c2148caaa4a",
         "format": "int16 little-endian, 4096 x 2048, north-up, metres"
       }
+    },
+    {
+      "id": "K",
+      "name": "Köppen-Geiger classification maps 1991–2020 (Beck et al. 2023), figshare v2",
+      "url": "https://doi.org/10.6084/m9.figshare.21789074.v2",
+      "doi": "10.6084/m9.figshare.21789074.v2",
+      "version": "figshare v2 (2026-01-14)",
+      "attribution": "Beck, H. E., McVicar, T. R., Vergopolan, N., Berg, A., Lutsko, N. J., Dufour, A., Zeng, Z., Jiang, X., van Dijk, A. I. J. M., Miralles, D. G. (2023). High-resolution (1 km) Köppen-Geiger maps for 1901–2099 based on constrained CMIP6 projections. Scientific Data 10, 724, doi:10.1038/s41597-023-02549-6. Data: doi:10.6084/m9.figshare.21789074.v2. Im Spiel die 0,1°-Karte 1991–2020 unverändert als Klassenraster.",
+      "retrieved": "2026-11-29",
+      "coverage": "global land, Köppen-Geiger classes for 1991–2020 (present-day climate); no pre-modern periods",
+      "files": [
+        {
+          "name": "koppen_geiger_tif.zip",
+          "size": "130618411 bytes",
+          "sha256": "bb84453d4541f1a0bc5a804ead83f483c19ce70f16a5197f6d3a7b6a63e65562",
+          "contents": "used: 1991_2020/koppen_geiger_0p1.tif, legend.txt (md5 of zip 7fc2f5a15d4f5fe0ce59c9a9b502aa09 per figshare API)"
+        }
+      ],
+      "license": "CC-BY-4.0",
+      "commercial_use": true,
+      "share_alike": false,
+      "obligations": [
+        "attribute Beck et al. (2023), Scientific Data 10, 724, doi:10.1038/s41597-023-02549-6, with the dataset DOI and the CC BY 4.0 licence",
+        "label the climate mode as present-day climate (1991–2020), not historical climate"
+      ],
+      "decision": "bundle",
+      "conditions": [
+        "ship only the 1991–2020 0.1° class raster with the source credit in map credits and game data notices",
+        "note: the GloH2O landing page links CC BY-NC while its text and the figshare record state CC BY 4.0; the figshare record (licence of the downloaded files) is authoritative"
+      ],
+      "shipped_asset": {
+        "name": "koppen_geiger_1991_2020_3600x1800_u8.raw",
+        "sha256": "533e3f2f20ac758ce87014aeb3151e7552432f1146e4bb3022cff9012fb6b047",
+        "format": "uint8 class ids 0..30 (0 = sea), 3600 x 1800, north-up, row 0 at 90° N, column 0 at 180° W"
+      },
+      "notes": "Built by scripts/build-koppen-climate.sh into the data cache (koppen-geiger-v2/), staged by scripts/stage-data-asset.sh K during packaging; neither archive nor raster is committed."
     }
   ]
 }

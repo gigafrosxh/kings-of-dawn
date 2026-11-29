@@ -8,6 +8,47 @@
 
 namespace
 {
+	struct FClimateClass
+	{
+		const TCHAR* Code;
+		const TCHAR* Name;
+		FColor Color;
+	};
+	// legend.txt of Beck et al. (2023): ids 1..30 with the publication colours.
+	const FClimateClass KoppenClasses[] = {
+		{TEXT("Af"), TEXT("Tropisch, Regenwald"), FColor(0, 0, 255)},
+		{TEXT("Am"), TEXT("Tropisch, Monsun"), FColor(0, 120, 255)},
+		{TEXT("Aw"), TEXT("Tropisch, Savanne"), FColor(70, 170, 250)},
+		{TEXT("BWh"), TEXT("Trocken, Wüste, heiß"), FColor(255, 0, 0)},
+		{TEXT("BWk"), TEXT("Trocken, Wüste, kalt"), FColor(255, 150, 150)},
+		{TEXT("BSh"), TEXT("Trocken, Steppe, heiß"), FColor(245, 165, 0)},
+		{TEXT("BSk"), TEXT("Trocken, Steppe, kalt"), FColor(255, 220, 100)},
+		{TEXT("Csa"), TEXT("Gemäßigt, trockener Sommer, heißer Sommer"), FColor(255, 255, 0)},
+		{TEXT("Csb"), TEXT("Gemäßigt, trockener Sommer, warmer Sommer"), FColor(200, 200, 0)},
+		{TEXT("Csc"), TEXT("Gemäßigt, trockener Sommer, kühler Sommer"), FColor(150, 150, 0)},
+		{TEXT("Cwa"), TEXT("Gemäßigt, trockener Winter, heißer Sommer"), FColor(150, 255, 150)},
+		{TEXT("Cwb"), TEXT("Gemäßigt, trockener Winter, warmer Sommer"), FColor(100, 200, 100)},
+		{TEXT("Cwc"), TEXT("Gemäßigt, trockener Winter, kühler Sommer"), FColor(50, 150, 50)},
+		{TEXT("Cfa"), TEXT("Gemäßigt, ohne Trockenzeit, heißer Sommer"), FColor(200, 255, 80)},
+		{TEXT("Cfb"), TEXT("Gemäßigt, ohne Trockenzeit, warmer Sommer"), FColor(100, 255, 80)},
+		{TEXT("Cfc"), TEXT("Gemäßigt, ohne Trockenzeit, kühler Sommer"), FColor(50, 200, 0)},
+		{TEXT("Dsa"), TEXT("Kalt, trockener Sommer, heißer Sommer"), FColor(255, 0, 255)},
+		{TEXT("Dsb"), TEXT("Kalt, trockener Sommer, warmer Sommer"), FColor(200, 0, 200)},
+		{TEXT("Dsc"), TEXT("Kalt, trockener Sommer, kühler Sommer"), FColor(150, 50, 150)},
+		{TEXT("Dsd"), TEXT("Kalt, trockener Sommer, sehr kalter Winter"), FColor(150, 100, 150)},
+		{TEXT("Dwa"), TEXT("Kalt, trockener Winter, heißer Sommer"), FColor(170, 175, 255)},
+		{TEXT("Dwb"), TEXT("Kalt, trockener Winter, warmer Sommer"), FColor(90, 120, 220)},
+		{TEXT("Dwc"), TEXT("Kalt, trockener Winter, kühler Sommer"), FColor(75, 80, 180)},
+		{TEXT("Dwd"), TEXT("Kalt, trockener Winter, sehr kalter Winter"), FColor(50, 0, 135)},
+		{TEXT("Dfa"), TEXT("Kalt, ohne Trockenzeit, heißer Sommer"), FColor(0, 255, 255)},
+		{TEXT("Dfb"), TEXT("Kalt, ohne Trockenzeit, warmer Sommer"), FColor(55, 200, 255)},
+		{TEXT("Dfc"), TEXT("Kalt, ohne Trockenzeit, kühler Sommer"), FColor(0, 125, 125)},
+		{TEXT("Dfd"), TEXT("Kalt, ohne Trockenzeit, sehr kalter Winter"), FColor(0, 70, 95)},
+		{TEXT("ET"), TEXT("Polar, Tundra"), FColor(178, 178, 178)},
+		{TEXT("EF"), TEXT("Polar, Eis"), FColor(102, 102, 102)},
+	};
+	constexpr int32 NumClimateClasses = UE_ARRAY_COUNT(KoppenClasses);
+
 	FColor TerrainColor(int16 Height)
 	{
 		struct FStop { int32 Height; FColor Color; };
@@ -84,7 +125,8 @@ void FKodAtlasViewModel::SetMapMode(EKodAtlasMapMode NewMode)
 {
 	if (MapMode != NewMode)
 	{
-		if (NewMode == EKodAtlasMapMode::Terrain && !HasTerrainRaster())
+		if ((NewMode == EKodAtlasMapMode::Terrain && !HasTerrainRaster())
+			|| (NewMode == EKodAtlasMapMode::Climate && !HasClimateRaster()))
 		{
 			return;
 		}
@@ -108,10 +150,65 @@ bool FKodAtlasViewModel::SetTerrainRaster(const TArray<uint8>& Bytes, int32 Widt
 		const int32 SignedValue = Bits >= 0x8000 ? static_cast<int32>(Bits) - 0x10000 : static_cast<int32>(Bits);
 		TerrainHeights[i] = static_cast<int16>(SignedValue);
 	}
-	Sources.RemoveAll([](const FKodAtlasSource& Source) { return Source.Id == TEXT("J"); });
-	Sources.Add({TEXT("J"), TEXT("GEBCO"), TEXT("2026"),
-		TEXT("GEBCO Bathymetric Compilation Group 2026. GEBCO_2026 Grid, 15 arc-second global terrain model. DOI: 10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa.")});
+	AddRasterSources();
 	Changed.Broadcast();
+	return true;
+}
+
+bool FKodAtlasViewModel::SetClimateRaster(const TArray<uint8>& ClassIds, int32 Width, int32 Height)
+{
+	if (Width <= 0 || Height <= 0 || static_cast<int64>(ClassIds.Num()) != static_cast<int64>(Width) * Height
+		|| ClassIds.ContainsByPredicate([](uint8 C) { return C > NumClimateClasses; }))
+	{
+		return false;
+	}
+	ClimateClasses = ClassIds;
+	ClimateWidth = Width;
+	ClimateHeight = Height;
+	AddRasterSources();
+	Changed.Broadcast();
+	return true;
+}
+
+void FKodAtlasViewModel::AddRasterSources()
+{
+	Sources.RemoveAll([](const FKodAtlasSource& Source) { return Source.Id == TEXT("J") || Source.Id == TEXT("K"); });
+	if (HasTerrainRaster())
+	{
+		Sources.Add({TEXT("J"), TEXT("GEBCO"), TEXT("2026"),
+			TEXT("GEBCO Bathymetric Compilation Group 2026. GEBCO_2026 Grid, 15 arc-second global terrain model. DOI: 10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa.")});
+	}
+	if (HasClimateRaster())
+	{
+		Sources.Add({TEXT("K"), TEXT("Köppen-Geiger (Beck et al. 2023)"), TEXT("1991–2020"),
+			TEXT("Beck, H. E. et al. (2023): High-resolution (1 km) Köppen-Geiger maps for 1901–2099 based on constrained CMIP6 projections. Scientific Data 10, 724, doi:10.1038/s41597-023-02549-6. Daten: doi:10.6084/m9.figshare.21789074.v2, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Verwendet: 0,1°-Karte 1991–2020 (heutiges Klima, keine historische Rekonstruktion).")});
+	}
+}
+
+FString FKodAtlasViewModel::ClimateCode(int32 ClassId)
+{
+	return ClassId >= 1 && ClassId <= NumClimateClasses ? FString(KoppenClasses[ClassId - 1].Code) : FString();
+}
+
+FString FKodAtlasViewModel::ClimateName(int32 ClassId)
+{
+	return ClassId >= 1 && ClassId <= NumClimateClasses ? FString(KoppenClasses[ClassId - 1].Name) : FString();
+}
+
+FColor FKodAtlasViewModel::ClimateColor(int32 ClassId)
+{
+	return ClassId >= 1 && ClassId <= NumClimateClasses ? KoppenClasses[ClassId - 1].Color : FColor(26, 46, 68);
+}
+
+bool FKodAtlasViewModel::GetClimateClassAtUV(const FVector2D& UV, int32& OutClass) const
+{
+	if (!HasClimateRaster() || UV.X < 0.0 || UV.X >= 1.0 || UV.Y < 0.0 || UV.Y >= 1.0)
+	{
+		return false;
+	}
+	const int32 X = FMath::Clamp(FMath::FloorToInt32(UV.X * ClimateWidth), 0, ClimateWidth - 1);
+	const int32 Y = FMath::Clamp(FMath::FloorToInt32(UV.Y * ClimateHeight), 0, ClimateHeight - 1);
+	OutClass = ClimateClasses[Y * ClimateWidth + X];
 	return true;
 }
 
@@ -314,11 +411,7 @@ bool FKodAtlasViewModel::Refresh()
 		const TSharedPtr<FJsonObject>& O = V->AsObject();
 		Sources.Add({O->GetStringField(TEXT("id")), O->GetStringField(TEXT("name")), O->GetStringField(TEXT("version")), O->GetStringField(TEXT("attribution"))});
 	}
-	if (HasTerrainRaster())
-	{
-		Sources.Add({TEXT("J"), TEXT("GEBCO"), TEXT("2026"),
-			TEXT("GEBCO Bathymetric Compilation Group 2026. GEBCO_2026 Grid, 15 arc-second global terrain model. DOI: 10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa.")});
-	}
+	AddRasterSources();
 	if (!Cells.IsValidIndex(SelectedCell))
 	{
 		SelectedCell = INDEX_NONE;
@@ -481,6 +574,38 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 	OutHeight = static_cast<int32>(ImageHeight);
 	const int32 W = OutWidth, H = OutHeight;
 	OutPixels.SetNumUninitialized(W * H);
+	if (MapMode == EKodAtlasMapMode::Climate && HasClimateRaster())
+	{
+		// Nearest class per pixel; sea next to land slightly lighter like the political map.
+		const FColor Sea(26, 46, 68), SeaNearCoast(34, 60, 84);
+		auto ClassAt = [&](int32 X, int32 Y)
+		{
+			const int32 CX = FMath::Min(ClimateWidth - 1, static_cast<int32>(static_cast<int64>(X) * ClimateWidth / W));
+			const int32 CY = FMath::Min(ClimateHeight - 1, static_cast<int32>(static_cast<int64>(Y) * ClimateHeight / H));
+			return ClimateClasses[CY * ClimateWidth + CX];
+		};
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			for (int32 X = 0; X < W; ++X)
+			{
+				const uint8 C = ClassAt(X, Y);
+				FColor Out;
+				if (C == 0)
+				{
+					const bool bNearLand = (X > 0 && ClassAt(X - 1, Y) != 0) || (X + 1 < W && ClassAt(X + 1, Y) != 0)
+						|| (Y > 0 && ClassAt(X, Y - 1) != 0) || (Y + 1 < H && ClassAt(X, Y + 1) != 0);
+					Out = bNearLand ? SeaNearCoast : Sea;
+				}
+				else
+				{
+					Out = KoppenClasses[C - 1].Color;
+				}
+				Out.A = 255;
+				OutPixels[Y * W + X] = Out;
+			}
+		}
+		return;
+	}
 	if (MapMode == EKodAtlasMapMode::Terrain && HasTerrainRaster())
 	{
 		for (int32 Y = 0; Y < H; ++Y)
@@ -540,9 +665,9 @@ FKodAtlasWindow FKodAtlasViewModel::DetailWindow(double MinU, double MinV, doubl
 
 bool FKodAtlasViewModel::RenderDetail(const FKodAtlasWindow& Win, TArray<FColor>& OutPixels) const
 {
-	if (!IsReady() || Win.Width == 0 || Win.Height == 0 || MapMode == EKodAtlasMapMode::Terrain)
+	if (!IsReady() || Win.Width == 0 || Win.Height == 0 || (MapMode == EKodAtlasMapMode::Terrain || MapMode == EKodAtlasMapMode::Climate))
 	{
-		return false; // terrain raster has no finer source than the base image
+		return false; // terrain and climate rasters have no finer source than the base image
 	}
 	TArray<uint32> Ids;
 	TArray<uint8> LandCut;
