@@ -100,6 +100,8 @@ public:
 	TArray<FText> GetDetailTexts() const;
 	/** Visible selection lines, for tests. */
 	TArray<FText> GetSelectionTexts() const;
+	/** Sets the map zoom and centre (world UV), e.g. from command-line checks. */
+	void SetMapView(double Zoom, const FVector2D& CenterUV);
 
 private:
 	void Rebuild();

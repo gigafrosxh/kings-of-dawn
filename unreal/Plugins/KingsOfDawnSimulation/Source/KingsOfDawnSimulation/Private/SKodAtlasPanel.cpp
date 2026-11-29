@@ -487,6 +487,14 @@ TArray<FText> SKodAtlasPanel::GetSelectionTexts() const
 	return Lines;
 }
 
+void SKodAtlasPanel::SetMapView(double InZoom, const FVector2D& CenterUV)
+{
+	if (MapWidget.IsValid())
+	{
+		MapWidget->SetView(InZoom, CenterUV);
+	}
+}
+
 void SKodAtlasPanel::Rebuild()
 {
 	if (MapWidget.IsValid())

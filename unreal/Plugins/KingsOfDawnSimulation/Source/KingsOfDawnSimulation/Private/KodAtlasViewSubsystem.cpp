@@ -65,6 +65,20 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	ChangedHandle = ViewModel->OnChanged().AddUObject(this, &UKodAtlasViewSubsystem::UpdateTexture);
 
 	TSharedRef<SKodAtlasPanel> Panel = SNew(SKodAtlasPanel).ViewModel(ViewModel).MapBrush(&MapBrush);
+	// Packaged-game checks: -KodAtlasMode=terrain (GEBCO raster staged and loaded).
+	FString MapModeArg;
+	if (FParse::Value(FCommandLine::Get(), TEXT("KodAtlasMode="), MapModeArg) && MapModeArg.Equals(TEXT("terrain"), ESearchCase::IgnoreCase))
+	{
+		ViewModel->SetMapMode(EKodAtlasMapMode::Terrain);
+	}
+	// Packaged-game checks of zoom LOD: -KodAtlasZoom=8 -KodAtlasLon=12.5 -KodAtlasLat=41.9
+	double StartZoom = 1.0, Lon = 0.0, Lat = 0.0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("KodAtlasZoom="), StartZoom))
+	{
+		FParse::Value(FCommandLine::Get(), TEXT("KodAtlasLon="), Lon);
+		FParse::Value(FCommandLine::Get(), TEXT("KodAtlasLat="), Lat);
+		Panel->SetMapView(StartZoom, FVector2D((Lon + 180.0) / 360.0, (90.0 - Lat) / 180.0));
+	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);
 	PC->SetShowMouseCursor(true);
