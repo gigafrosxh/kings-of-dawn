@@ -5,9 +5,12 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Styling/SlateBrush.h"
 #include "Widgets/SLeafWidget.h"
+#include "KodAtlas.h"
+#include "UObject/StrongObjectPtr.h"
 
 class FKodAtlasViewModel;
 class SVerticalBox;
+class UTexture2D;
 struct FSlateBrush;
 
 /** Map click: UV of the clicked point on the whole world map (0..1, v = 0 at 90° N). */
@@ -23,6 +26,8 @@ class KINGSOFDAWNSIMULATION_API SKodAtlasMap : public SLeafWidget
 public:
 	SLATE_BEGIN_ARGS(SKodAtlasMap) {}
 		SLATE_ARGUMENT(const FSlateBrush*, Brush)
+		/** Source of zoom LOD detail renders (F-03); none = base image only. */
+		SLATE_ARGUMENT(TSharedPtr<FKodAtlasViewModel>, ViewModel)
 		SLATE_EVENT(FOnKodAtlasMapClicked, OnMapClicked)
 		SLATE_EVENT(FOnKodAtlasMapHovered, OnMapHovered)
 	SLATE_END_ARGS()
@@ -46,8 +51,15 @@ public:
 	static int32 CellAtLocal(const FVector2D& LocalSize, const FVector2D& Local, int32 Cols, int32 Rows);
 	/** Zooms to a polity's polygon bounds, keeping antimeridian-spanning states visible. */
 	void FocusRegion(const FVector2D& CenterUV, const FVector2D& ExtentUV);
+	/** Zoom LOD (F-03): drops the detail image (map content changed) and requests a new one. */
+	void InvalidateDetail();
+	/** Renders the detail image for the current view now; false when the base image suffices. */
+	bool UpdateDetailNow();
+	bool HasDetail() const { return bDetailValid; }
+	const FKodAtlasWindow& GetDetailWindow() const { return DetailWin; }
 
 private:
+	void RequestDetail();
 	/** Visible part of the world in UV for a widget size and zoom (map fills the widget). */
 	static FVector2D Span(const FVector2D& LocalSize, double Zoom);
 	void ClampView(const FVector2D& LocalSize);
@@ -62,6 +74,13 @@ private:
 	FVector2D PressCenter = FVector2D::ZeroVector;
 	FOnKodAtlasMapClicked OnMapClicked;
 	FOnKodAtlasMapHovered OnMapHovered;
+	TWeakPtr<FKodAtlasViewModel> ViewModel;
+	mutable float LastScale = 1.f;
+	TStrongObjectPtr<UTexture2D> DetailTexture;
+	FSlateBrush DetailBrush;
+	FKodAtlasWindow DetailWin;
+	bool bDetailValid = false;
+	TSharedPtr<class FActiveTimerHandle> DetailTimer;
 };
 
 class KINGSOFDAWNSIMULATION_API SKodAtlasPanel : public SCompoundWidget

@@ -124,6 +124,16 @@ public:
 	 *  (#87); geography mode omits polity fills but retains sea, coastlines and neutral land. */
 	void RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const;
 
+	/** Zoom LOD (F-03): largest virtual world width and cut side for detail renders. */
+	static constexpr uint32 MaxDetailFullWidth = 4096 * 32;
+	static constexpr uint32 MaxDetailSide = 2048;
+	/** Cut of the world (UV, v = 0 at 90° N) for a view `PixelsX` screen pixels wide, at one
+	 *  image pixel per screen pixel. Width 0 when the base image is already as sharp. */
+	static FKodAtlasWindow DetailWindow(double MinU, double MinV, double SpanU, double SpanV, int32 PixelsX);
+	/** Renders `Window` straight from the polygons in the current mode, layer and marks;
+	 *  false for terrain mode, an empty window or a render error. */
+	bool RenderDetail(const FKodAtlasWindow& Window, TArray<FColor>& OutPixels) const;
+
 	DECLARE_MULTICAST_DELEGATE(FOnChanged);
 	FOnChanged& OnChanged() { return Changed; }
 

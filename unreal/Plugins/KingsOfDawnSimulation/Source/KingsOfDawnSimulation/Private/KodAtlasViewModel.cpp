@@ -411,40 +411,15 @@ bool FKodAtlasViewModel::RenderIds()
 	return bOk;
 }
 
-void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const
+namespace
 {
-	OutWidth = static_cast<int32>(ImageWidth);
-	OutHeight = static_cast<int32>(ImageHeight);
-	const int32 W = OutWidth, H = OutHeight;
+/** Political / land-and-sea colouring of an id image and land mask of the same
+ *  size (full map or zoom LOD cut); null Ids = no polity fills, null Land = all land. */
+void ColorizeMap(const uint32* Ids, const uint8* Land, int32 W, int32 H, uint32 HighlightPolity, uint32 SelectedPolity, TArray<FColor>& OutPixels)
+{
 	OutPixels.SetNumUninitialized(W * H);
-	if (MapMode == EKodAtlasMapMode::Terrain && HasTerrainRaster())
-	{
-		for (int32 Y = 0; Y < H; ++Y)
-		{
-			const int32 TY = FMath::Min(TerrainHeight - 1, Y * TerrainHeight / H);
-			for (int32 X = 0; X < W; ++X)
-			{
-				const int32 TX = FMath::Min(TerrainWidth - 1, X * TerrainWidth / W);
-				const int32 I = TY * TerrainWidth + TX;
-				FColor C = TerrainColor(TerrainHeights[I]);
-				const int32 West = TX > 0 ? I - 1 : I;
-				const int32 East = TX + 1 < TerrainWidth ? I + 1 : I;
-				const int32 North = TY > 0 ? I - TerrainWidth : I;
-				const int32 South = TY + 1 < TerrainHeight ? I + TerrainWidth : I;
-				const float Slope = static_cast<float>(TerrainHeights[West] - TerrainHeights[East]
-					+ TerrainHeights[South] - TerrainHeights[North]);
-				const float Shade = FMath::Clamp(0.9f + Slope * 0.00012f, 0.68f, 1.16f);
-				C.R = static_cast<uint8>(FMath::Clamp(C.R * Shade, 0.f, 255.f));
-				C.G = static_cast<uint8>(FMath::Clamp(C.G * Shade, 0.f, 255.f));
-				C.B = static_cast<uint8>(FMath::Clamp(C.B * Shade, 0.f, 255.f));
-				OutPixels[Y * W + X] = C;
-			}
-		}
-		return;
-	}
-	const TArray<uint32>& Ids = Layer == EKodAtlasLayer::DeFacto ? IdsDeFacto : IdsDeJure;
-	const bool bIds = MapMode == EKodAtlasMapMode::Political && Ids.Num() == W * H;
-	const bool bLand = Land.Num() == W * H;
+	const bool bIds = Ids != nullptr;
+	const bool bLand = Land != nullptr;
 	const FColor Sea(26, 46, 68), SeaNearCoast(34, 60, 84), Coast(58, 50, 38), Neutral(168, 158, 128);
 	const FColor Gold(235, 190, 90);
 	auto IsLand = [&](int32 I) { return !bLand || Land[I] != 0; };
@@ -477,7 +452,7 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 					if (Id != LastId)
 					{
 						FColor* Cached = Colors.Find(Id);
-						LastColor = Cached ? *Cached : Colors.Add(Id, PolityColor(Id));
+						LastColor = Cached ? *Cached : Colors.Add(Id, FKodAtlasViewModel::PolityColor(Id));
 						LastId = Id;
 					}
 					C = LastColor;
@@ -497,4 +472,88 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 			OutPixels[I] = C;
 		}
 	}
+}
+}
+
+void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const
+{
+	OutWidth = static_cast<int32>(ImageWidth);
+	OutHeight = static_cast<int32>(ImageHeight);
+	const int32 W = OutWidth, H = OutHeight;
+	OutPixels.SetNumUninitialized(W * H);
+	if (MapMode == EKodAtlasMapMode::Terrain && HasTerrainRaster())
+	{
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			const int32 TY = FMath::Min(TerrainHeight - 1, Y * TerrainHeight / H);
+			for (int32 X = 0; X < W; ++X)
+			{
+				const int32 TX = FMath::Min(TerrainWidth - 1, X * TerrainWidth / W);
+				const int32 I = TY * TerrainWidth + TX;
+				FColor C = TerrainColor(TerrainHeights[I]);
+				const int32 West = TX > 0 ? I - 1 : I;
+				const int32 East = TX + 1 < TerrainWidth ? I + 1 : I;
+				const int32 North = TY > 0 ? I - TerrainWidth : I;
+				const int32 South = TY + 1 < TerrainHeight ? I + TerrainWidth : I;
+				const float Slope = static_cast<float>(TerrainHeights[West] - TerrainHeights[East]
+					+ TerrainHeights[South] - TerrainHeights[North]);
+				const float Shade = FMath::Clamp(0.9f + Slope * 0.00012f, 0.68f, 1.16f);
+				C.R = static_cast<uint8>(FMath::Clamp(C.R * Shade, 0.f, 255.f));
+				C.G = static_cast<uint8>(FMath::Clamp(C.G * Shade, 0.f, 255.f));
+				C.B = static_cast<uint8>(FMath::Clamp(C.B * Shade, 0.f, 255.f));
+				OutPixels[Y * W + X] = C;
+			}
+		}
+		return;
+	}
+	const TArray<uint32>& Ids = Layer == EKodAtlasLayer::DeFacto ? IdsDeFacto : IdsDeJure;
+	ColorizeMap(MapMode == EKodAtlasMapMode::Political && Ids.Num() == W * H ? Ids.GetData() : nullptr,
+		Land.Num() == W * H ? Land.GetData() : nullptr, W, H, HighlightPolity, SelectedPolity, OutPixels);
+}
+
+FKodAtlasWindow FKodAtlasViewModel::DetailWindow(double MinU, double MinV, double SpanU, double SpanV, int32 PixelsX)
+{
+	FKodAtlasWindow Win;
+	if (SpanU <= 0.0 || SpanV <= 0.0 || PixelsX <= 0)
+	{
+		return Win;
+	}
+	PixelsX = FMath::Min(PixelsX, static_cast<int32>(MaxDetailSide) - 2);
+	// Virtual world width giving one image pixel per screen pixel, 2:1 like the map.
+	const double Full = FMath::Clamp(PixelsX / SpanU, static_cast<double>(ImageWidth), static_cast<double>(MaxDetailFullWidth));
+	Win.FullWidth = static_cast<uint32>(FMath::RoundToInt64(Full / 2.0)) * 2;
+	Win.FullHeight = Win.FullWidth / 2;
+	if (Win.FullWidth <= ImageWidth)
+	{
+		Win.Width = Win.Height = 0; // base image is already sharp enough
+		return Win;
+	}
+	double U = FMath::Fmod(MinU, 1.0);
+	if (U < 0.0) U += 1.0;
+	const double V = FMath::Clamp(MinV, 0.0, 1.0);
+	Win.X0 = FMath::Min<uint32>(Win.FullWidth - 1, static_cast<uint32>(FMath::FloorToInt64(U * Win.FullWidth)));
+	Win.Y0 = FMath::Min<uint32>(Win.FullHeight - 1, static_cast<uint32>(FMath::FloorToInt64(V * Win.FullHeight)));
+	Win.Width = FMath::Min(FMath::Min(Win.FullWidth, MaxDetailSide), static_cast<uint32>(FMath::CeilToInt64(SpanU * Win.FullWidth)) + 2);
+	Win.Height = FMath::Min(FMath::Min(Win.FullHeight - Win.Y0, MaxDetailSide), static_cast<uint32>(FMath::CeilToInt64(FMath::Min(SpanV, 1.0) * Win.FullHeight)) + 2);
+	return Win;
+}
+
+bool FKodAtlasViewModel::RenderDetail(const FKodAtlasWindow& Win, TArray<FColor>& OutPixels) const
+{
+	if (!IsReady() || Win.Width == 0 || Win.Height == 0 || MapMode == EKodAtlasMapMode::Terrain)
+	{
+		return false; // terrain raster has no finer source than the base image
+	}
+	TArray<uint32> Ids;
+	TArray<uint8> LandCut;
+	if (MapMode == EKodAtlasMapMode::Political
+		&& Atlas.RenderWindow(Year, Layer == EKodAtlasLayer::DeJure, Win, Ids) != EKodStatus::Ok)
+	{
+		return false;
+	}
+	const bool bLand = HasLand() && Atlas.RenderLandWindow(Win, LandCut) == EKodStatus::Ok;
+	const int32 W = static_cast<int32>(Win.Width), H = static_cast<int32>(Win.Height);
+	ColorizeMap(Ids.Num() == W * H ? Ids.GetData() : nullptr, bLand ? LandCut.GetData() : nullptr, W, H,
+		HighlightPolity, SelectedPolity, OutPixels);
+	return true;
 }

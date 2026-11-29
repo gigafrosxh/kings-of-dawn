@@ -1,6 +1,8 @@
 #include "SKodAtlasPanel.h"
 
 #include "KodAtlasViewModel.h"
+#include "KodMapTexture.h"
+#include "Engine/Texture2D.h"
 #include "KodStyle.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/Input/SButton.h"
@@ -20,8 +22,54 @@
 void SKodAtlasMap::Construct(const FArguments& InArgs)
 {
 	Brush = InArgs._Brush;
+	ViewModel = InArgs._ViewModel;
 	OnMapClicked = InArgs._OnMapClicked;
 	OnMapHovered = InArgs._OnMapHovered;
+	SetClipping(EWidgetClipping::ClipToBounds);
+}
+
+void SKodAtlasMap::InvalidateDetail()
+{
+	bDetailValid = false;
+	RequestDetail();
+}
+
+void SKodAtlasMap::RequestDetail()
+{
+	if (DetailTimer.IsValid() || !ViewModel.IsValid())
+	{
+		return;
+	}
+	// Re-render once the view rests briefly (wheel steps, drags).
+	DetailTimer = RegisterActiveTimer(0.12f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float)
+	{
+		DetailTimer.Reset();
+		UpdateDetailNow();
+		return EActiveTimerReturnType::Stop;
+	}));
+}
+
+bool SKodAtlasMap::UpdateDetailNow()
+{
+	const TSharedPtr<FKodAtlasViewModel> VM = ViewModel.Pin();
+	if (!VM.IsValid())
+	{
+		return false;
+	}
+	const FVector2D Extent = Span(LastSize, Zoom);
+	const FKodAtlasWindow Win = FKodAtlasViewModel::DetailWindow(Center.X - Extent.X * 0.5, Center.Y - Extent.Y * 0.5,
+		Extent.X, Extent.Y, FMath::CeilToInt32(LastSize.X * LastScale));
+	TArray<FColor> Pixels;
+	if (Win.Width == 0 || !VM->RenderDetail(Win, Pixels))
+	{
+		bDetailValid = false;
+		return false;
+	}
+	DetailTexture.Reset(KodUploadTexture(Pixels, static_cast<int32>(Win.Width), static_cast<int32>(Win.Height),
+		DetailTexture.Get(), DetailBrush, TEXT("KodAtlasMapDetail")));
+	DetailWin = Win;
+	bDetailValid = true;
+	return true;
 }
 
 FVector2D SKodAtlasMap::Span(const FVector2D& Size, double InZoom)
@@ -39,6 +87,7 @@ void SKodAtlasMap::SetView(double InZoom, const FVector2D& InCenter)
 	Zoom = InZoom;
 	Center = InCenter;
 	ClampView(LastSize);
+	RequestDetail();
 }
 
 void SKodAtlasMap::ClampView(const FVector2D& Size)
@@ -79,10 +128,12 @@ int32 SKodAtlasMap::CellAtLocal(const FVector2D& Size, const FVector2D& Local, i
 int32 SKodAtlasMap::OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&, FSlateWindowElementList& Out, int32 LayerId, const FWidgetStyle&, bool) const
 {
 	const FVector2D Size = Geometry.GetLocalSize();
+	LastScale = Geometry.Scale;
 	if (Size != LastSize)
 	{
 		LastSize = Size;
 		const_cast<SKodAtlasMap*>(this)->ClampView(Size);
+		const_cast<SKodAtlasMap*>(this)->RequestDetail();
 	}
 	FSlateDrawElement::MakeBox(Out, LayerId, Geometry.ToPaintGeometry(), KodStyle::White(), ESlateDrawEffect::None, FLinearColor(0.10f, 0.18f, 0.27f, 1.f));
 	if (Brush)
@@ -116,8 +167,25 @@ int32 SKodAtlasMap::OnPaint(const FPaintArgs&, const FGeometry& Geometry, const 
 		{
 			DrawSegment(0.f, 1.f, static_cast<float>(MinX), static_cast<float>(MaxX));
 		}
+		if (bDetailValid && DetailTexture.IsValid())
+		{
+			// Zoom LOD: sharper cut drawn at its own world position (stale cuts stay correct).
+			const double FW = DetailWin.FullWidth, FH = DetailWin.FullHeight;
+			const double U0 = DetailWin.X0 / FW, V0 = DetailWin.Y0 / FH;
+			const FVector2D CutSize(DetailWin.Width / FW / Extent.X * Size.X, DetailWin.Height / FH / Extent.Y * Size.Y);
+			const double Y = (V0 - MinY) / Extent.Y * Size.Y;
+			for (const double Shift : {-1.0, 0.0, 1.0})
+			{
+				const double X = (U0 + Shift - MinX) / Extent.X * Size.X;
+				if (X < Size.X && X + CutSize.X > 0.0)
+				{
+					const FGeometry Cut = Geometry.MakeChild(CutSize, FSlateLayoutTransform(FVector2D(X, Y)));
+					FSlateDrawElement::MakeBox(Out, LayerId + 2, Cut.ToPaintGeometry(), &DetailBrush, ESlateDrawEffect::None, FLinearColor::White);
+				}
+			}
+		}
 	}
-	return LayerId + 1;
+	return LayerId + 2;
 }
 
 FReply SKodAtlasMap::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
@@ -150,6 +218,7 @@ FReply SKodAtlasMap::OnMouseMove(const FGeometry& Geometry, const FPointerEvent&
 	const FVector2D Size = Geometry.GetLocalSize();
 	Center = PressCenter - FVector2D(Delta.X / Size.X, Delta.Y / Size.Y) * Span(Size, Zoom);
 	ClampView(Size);
+	RequestDetail();
 	return FReply::Handled();
 }
 
@@ -189,6 +258,7 @@ FReply SKodAtlasMap::OnMouseWheel(const FGeometry& Geometry, const FPointerEvent
 		Center.Y += Before.Y - After.Y;
 		ClampView(Size);
 	}
+	RequestDetail();
 	return FReply::Handled();
 }
 
@@ -233,6 +303,7 @@ void SKodAtlasPanel::Construct(const FArguments& InArgs)
 				[
 					SAssignNew(MapWidget, SKodAtlasMap)
 					.Brush(MapBrush)
+					.ViewModel(ViewModel)
 					.OnMapClicked_Lambda([WeakVM](FVector2D UV)
 					{
 						if (TSharedPtr<FKodAtlasViewModel> VM = WeakVM.Pin())
@@ -418,6 +489,10 @@ TArray<FText> SKodAtlasPanel::GetSelectionTexts() const
 
 void SKodAtlasPanel::Rebuild()
 {
+	if (MapWidget.IsValid())
+	{
+		MapWidget->InvalidateDetail();
+	}
 	if (!Side.IsValid() || !ViewModel.IsValid())
 	{
 		return;

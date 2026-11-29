@@ -34,6 +34,7 @@ Die Kartenansicht zeigt den ausgelieferten Atlas (`Content/Atlas/cliopatria.koda
 
 ## Gelände (F-03)
 
+- **Zoom-LOD (F-03):** Ab der Zoomstufe, in der das 4096 × 2048-Grundbild gröber als der Bildschirm wird, rendert die Karte den sichtbaren Ausschnitt nach kurzer Ruhe (0,12 s) neu aus den Polygonen (`kod_atlas_render_window`, virtuelle Weltbreite bis 131072 px, Ausschnitt bis 2048 px). Der Ausschnitt ist pixelgleich mit einem Vollbild dieser Auflösung und läuft über den Antimeridian. Politisch und Land/Meer; Gelände bleibt beim GEBCO-Raster.
 - Der Modus **Gelände** zeigt GEBCO_2026 mit einer abgestuften Höhenfarbskala und leichter Reliefschattierung. Hover zeigt die Höhe in Metern.
 - Das ausgelieferte Raster ist 4096 × 2048, nordorientiert, west-nach-ost, signed int16 in Metern. Es entsteht durch flächengewichtete Mittelung des globalen 15-Bogensekunden-Rasters.
 - Reproduktion: `python3 -m pip install -r scripts/requirements-gebco.txt`, danach `scripts/build-gebco-terrain.sh /pfad/zu/GEBCO_2026.zip`. Die Quelldatei ist 4 GB groß und wird nicht ins Repo kopiert. Das reduzierte Raster (16 MB) wird ebenfalls nicht committet: es liegt im Datencache unter `gebco-2026/` (Standard `../data-cache/gebco-2026`), `scripts/stage-gebco-terrain.sh` prüft seine SHA-256 gegen `data/sources/manifest.json` (`shipped_asset`) und kopiert es nach `unreal/Content/Atlas/`; `scripts/package-mac.sh` ruft das vor dem Packen auf. Fehlt das Raster im Editor, bleibt der Geländemodus ohne Höhen und meldet das im Hover.

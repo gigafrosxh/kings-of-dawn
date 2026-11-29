@@ -139,6 +139,32 @@ EKodStatus FKodAtlas::Render(int32 Year, bool bDeJure, uint32 Width, uint32 Heig
 	return AtlasStatus(Status);
 }
 
+EKodStatus FKodAtlas::RenderWindow(int32 Year, bool bDeJure, const FKodAtlasWindow& W, TArray<uint32>& OutIds) const
+{
+	size_t Count = 0;
+	OutIds.SetNumUninitialized(static_cast<int32>(W.Width * W.Height));
+	const KodStatus Status = kod_atlas_render_window(Atlas, Year, bDeJure ? KOD_ATLAS_LAYER_DE_JURE : KOD_ATLAS_LAYER_DE_FACTO,
+		W.FullWidth, W.FullHeight, W.X0, W.Y0, W.Width, W.Height, OutIds.GetData(), static_cast<size_t>(OutIds.Num()), &Count);
+	if (Status != KOD_STATUS_OK)
+	{
+		OutIds.Reset();
+	}
+	return AtlasStatus(Status);
+}
+
+EKodStatus FKodAtlas::RenderLandWindow(const FKodAtlasWindow& W, TArray<uint8>& OutMask) const
+{
+	size_t Count = 0;
+	OutMask.SetNumUninitialized(static_cast<int32>(W.Width * W.Height));
+	const KodStatus Status = kod_atlas_render_land_window(Atlas, W.FullWidth, W.FullHeight, W.X0, W.Y0, W.Width, W.Height,
+		OutMask.GetData(), static_cast<size_t>(OutMask.Num()), &Count);
+	if (Status != KOD_STATUS_OK)
+	{
+		OutMask.Reset();
+	}
+	return AtlasStatus(Status);
+}
+
 EKodStatus FKodAtlas::RenderLand(uint32 Width, uint32 Height, TArray<uint8>& OutMask) const
 {
 	size_t Count = 0;

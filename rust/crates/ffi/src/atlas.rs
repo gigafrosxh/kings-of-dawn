@@ -394,6 +394,123 @@ pub unsafe extern "C" fn kod_atlas_render(
     }
 }
 
+/// Zoom LOD (F-03): a `width` × `height` cut of the [`kod_atlas_render`]
+/// image a virtual `full_width` × `full_height` world image would give,
+/// starting at pixel (`x0`, `y0`). Columns wrap around the antimeridian when
+/// `x0 + width > full_width`; rows never wrap. `full_*` up to 2^20, the cut up
+/// to 16384 per side. Pixels are identical to the full image. Two-call pattern.
+///
+/// # Safety
+/// `h` live handle; `ids` null or valid for `cap` entries; `out_count` valid.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn kod_atlas_render_window(
+    h: *const KodAtlas,
+    year: i32,
+    layer: u32,
+    full_width: u32,
+    full_height: u32,
+    x0: u32,
+    y0: u32,
+    width: u32,
+    height: u32,
+    ids: *mut u32,
+    cap: usize,
+    out_count: *mut usize,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_atlas(h, |a| {
+            let layer = match layer {
+                KOD_ATLAS_LAYER_DE_FACTO => Layer::DeFacto,
+                KOD_ATLAS_LAYER_DE_JURE => Layer::DeJure,
+                _ => {
+                    set_error("unknown layer");
+                    return KodStatus::InvalidArgument;
+                }
+            };
+            if out_count.is_null() {
+                set_error("null out_count");
+                return KodStatus::NullPointer;
+            }
+            let win = kod_atlas::render::Window {
+                full_w: full_width,
+                full_h: full_height,
+                x0,
+                y0,
+                w: width,
+                h: height,
+            };
+            if !win.is_valid() {
+                set_error(format!("invalid window {win:?}"));
+                return KodStatus::InvalidArgument;
+            }
+            let n = width as usize * height as usize;
+            out_count.write(n);
+            if ids.is_null() || cap < n {
+                set_error(format!("buffer too small: need {n} pixels"));
+                return KodStatus::BufferTooSmall;
+            }
+            let state = a.state_at(year);
+            let img =
+                kod_atlas::render::render_layer_window(&state, layer, win).expect("window checked");
+            std::ptr::copy_nonoverlapping(img.as_ptr(), ids, n);
+            KodStatus::Ok
+        })
+    }
+}
+
+/// Land mask cut for zoom LOD, same window rules as [`kod_atlas_render_window`]
+/// and same values as [`kod_atlas_render_land`]. Two-call pattern.
+///
+/// # Safety
+/// `h` live handle; `mask` null or valid for `cap` bytes; `out_count` valid.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn kod_atlas_render_land_window(
+    h: *const KodAtlas,
+    full_width: u32,
+    full_height: u32,
+    x0: u32,
+    y0: u32,
+    width: u32,
+    height: u32,
+    mask: *mut u8,
+    cap: usize,
+    out_count: *mut usize,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_atlas(h, |a| {
+            if out_count.is_null() {
+                set_error("null out_count");
+                return KodStatus::NullPointer;
+            }
+            let win = kod_atlas::render::Window {
+                full_w: full_width,
+                full_h: full_height,
+                x0,
+                y0,
+                w: width,
+                h: height,
+            };
+            let Some(img) =
+                kod_atlas::render::render_mask_window(a.basemap().iter().map(|f| &f.geometry), win)
+            else {
+                set_error(format!("invalid window {win:?}"));
+                return KodStatus::InvalidArgument;
+            };
+            out_count.write(img.len());
+            if mask.is_null() || cap < img.len() {
+                set_error(format!("buffer too small: need {} bytes", img.len()));
+                return KodStatus::BufferTooSmall;
+            }
+            std::ptr::copy_nonoverlapping(img.as_ptr(), mask, img.len());
+            KodStatus::Ok
+        })
+    }
+}
+
 /// Land mask of the basemap (#87): `width` × `height` bytes, 1 = land,
 /// 0 = sea, same layout as [`kod_atlas_render`]. All zero when the atlas has
 /// no basemap. Two-call pattern.
