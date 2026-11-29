@@ -196,8 +196,8 @@ void SKodAtlasMap::FocusRegion(const FVector2D& CenterUV, const FVector2D& Exten
 {
 	const double Aspect = LastSize.Y > 0.0 ? LastSize.X / LastSize.Y : 2.0;
 	const double Margin = 1.35;
-	const double ZoomX = Aspect / (2.0 * FMath::Max(ExtentUV.X * Margin, 1.0 / ImageWidth));
-	const double ZoomY = 1.0 / FMath::Max(ExtentUV.Y * Margin, 1.0 / ImageHeight);
+	const double ZoomX = Aspect / (2.0 * FMath::Max(ExtentUV.X * Margin, 1.0 / FKodAtlasViewModel::ImageWidth));
+	const double ZoomY = 1.0 / FMath::Max(ExtentUV.Y * Margin, 1.0 / FKodAtlasViewModel::ImageHeight);
 	SetView(FMath::Clamp(FMath::Min(ZoomX, ZoomY), 1.0, 16.0), CenterUV);
 }
 
