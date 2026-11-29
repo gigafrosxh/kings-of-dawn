@@ -203,3 +203,94 @@ fn year_json_lists_polities_and_credits() {
     );
     unsafe { kod_atlas_destroy(h) };
 }
+
+mod scenario_with_atlas {
+    use super::*;
+    use kod_ffi::scenario::*;
+
+    fn view_json(h: *mut KodScenario) -> String {
+        let mut len = 0usize;
+        unsafe { kod_scenario_view_json(h, ptr::null_mut(), 0, &mut len) };
+        let mut buf = vec![0u8; len];
+        assert_eq!(
+            unsafe { kod_scenario_view_json(h, buf.as_mut_ptr(), len, &mut len) },
+            KodStatus::Ok
+        );
+        String::from_utf8(buf).unwrap()
+    }
+
+    #[test]
+    fn setup_uses_atlas_polities_and_roundtrips_saves() {
+        let atlas = open();
+        let mut h = ptr::null_mut();
+        assert_eq!(
+            unsafe { kod_scenario_create_with_atlas(KOD_ABI_VERSION, 2026, atlas, &mut h) },
+            KodStatus::Ok
+        );
+        let mut code = 99u32;
+        assert_eq!(
+            unsafe { kod_scenario_select_year(h, 500, &mut code) },
+            KodStatus::Ok
+        );
+        assert_eq!(code, 0);
+        let json = view_json(h);
+        assert!(json.contains("Testreich"), "{json}");
+        assert!(
+            json.contains("kod.atlas.test"),
+            "dataset is the atlas: {json}"
+        );
+        assert!(
+            !json.contains("(Testbund)"),
+            "de jure only composites are not countries: {json}"
+        );
+        assert!(!json.contains("kod.fixture.m0"), "{json}");
+        assert_eq!(
+            unsafe { kod_scenario_select_polity(h, 1, &mut code) },
+            KodStatus::Ok
+        );
+        assert_eq!(code, 0);
+
+        let mut len = 0usize;
+        unsafe { kod_scenario_save(h, ptr::null_mut(), 0, &mut len) };
+        let mut save = vec![0u8; len];
+        assert_eq!(
+            unsafe { kod_scenario_save(h, save.as_mut_ptr(), len, &mut len) },
+            KodStatus::Ok
+        );
+        let mut loaded = ptr::null_mut();
+        assert_eq!(
+            unsafe {
+                kod_scenario_load_with_atlas(
+                    KOD_ABI_VERSION,
+                    save.as_ptr(),
+                    len,
+                    atlas,
+                    &mut loaded,
+                )
+            },
+            KodStatus::Ok
+        );
+        // The same save does not load against the fixture: datasets differ.
+        let mut wrong = ptr::null_mut();
+        assert_eq!(
+            unsafe { kod_scenario_load(KOD_ABI_VERSION, save.as_ptr(), len, &mut wrong) },
+            KodStatus::InvalidSave
+        );
+        assert!(wrong.is_null());
+        unsafe {
+            kod_scenario_destroy(loaded);
+            kod_scenario_destroy(h);
+            kod_atlas_destroy(atlas);
+        }
+    }
+
+    #[test]
+    fn null_atlas_is_rejected() {
+        let mut h = ptr::null_mut();
+        assert_eq!(
+            unsafe { kod_scenario_create_with_atlas(KOD_ABI_VERSION, 2026, ptr::null(), &mut h) },
+            KodStatus::NullPointer
+        );
+        assert_eq!(KOD_SCENARIO_RUN_ID_STRIDE, 0x0100_0000);
+    }
+}

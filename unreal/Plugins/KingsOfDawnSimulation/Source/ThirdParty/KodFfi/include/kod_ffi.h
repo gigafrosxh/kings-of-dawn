@@ -50,6 +50,12 @@
 #define KOD_ATLAS_CELL_CONFLICT 4
 
 /**
+ * Offset between scenario ids of separate data runs of one atlas polity
+ * (`scenario_id % KOD_SCENARIO_RUN_ID_STRIDE` = atlas polity id, #79).
+ */
+#define KOD_SCENARIO_RUN_ID_STRIDE 16777216
+
+/**
  * Status code of every ABI function.
  */
 typedef enum KodStatus {
@@ -464,8 +470,8 @@ enum KodStatus kod_atlas_year_json(const struct KodAtlas *h,
                                    size_t *out_len);
 
 /**
- * Creates a setup against the M0 fixture atlas. `current_year` is the
- * host's calendar year (upper bound of the year picker).
+ * Creates a setup against the synthetic M0 fixture atlas (tests only).
+ * `current_year` is the host's calendar year (upper bound of the year picker).
  *
  * # Safety
  * `out` valid for writes.
@@ -473,6 +479,18 @@ enum KodStatus kod_atlas_year_json(const struct KodAtlas *h,
 enum KodStatus kod_scenario_create(uint32_t abi_version,
                                    int32_t current_year,
                                    struct KodScenario **out);
+
+/**
+ * Creates a setup against a loaded historical atlas (`kod_atlas_open`, #79).
+ * The atlas handle is only read during this call.
+ *
+ * # Safety
+ * `atlas` live atlas handle; `out` valid for writes.
+ */
+enum KodStatus kod_scenario_create_with_atlas(uint32_t abi_version,
+                                              int32_t current_year,
+                                              const struct KodAtlas *atlas,
+                                              struct KodScenario **out);
 
 /**
  * Releases a setup handle (null ignored).
@@ -586,8 +604,9 @@ enum KodStatus kod_scenario_view_json(struct KodScenario *h,
 enum KodStatus kod_scenario_save(struct KodScenario *h, uint8_t *buf, size_t cap, size_t *out_len);
 
 /**
- * Restores a setup. The save keeps its own dataset; if the runtime fixture
- * differs, loading fails with `INVALID_SAVE` instead of switching sources.
+ * Restores a setup saved against the M0 fixture (tests only). The save keeps
+ * its own dataset; if the runtime dataset differs, loading fails with
+ * `INVALID_SAVE` instead of switching sources.
  *
  * # Safety
  * `data` valid for `len`; `out` valid for writes.
@@ -596,6 +615,19 @@ enum KodStatus kod_scenario_load(uint32_t abi_version,
                                  const uint8_t *data,
                                  size_t len,
                                  struct KodScenario **out);
+
+/**
+ * Restores a setup saved against the loaded historical atlas (#79). Saves of
+ * another dataset (e.g. the v0.1 fixture) fail with `INVALID_SAVE`.
+ *
+ * # Safety
+ * `data` valid for `len`; `atlas` live atlas handle; `out` valid for writes.
+ */
+enum KodStatus kod_scenario_load_with_atlas(uint32_t abi_version,
+                                            const uint8_t *data,
+                                            size_t len,
+                                            const struct KodAtlas *atlas,
+                                            struct KodScenario **out);
 
 #ifdef __cplusplus
 }  // extern "C"

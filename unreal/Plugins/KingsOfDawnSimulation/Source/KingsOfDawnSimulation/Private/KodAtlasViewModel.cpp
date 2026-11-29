@@ -1,6 +1,7 @@
 #include "KodAtlasViewModel.h"
 
 #include "Dom/JsonObject.h"
+#include "kod_ffi.h"
 #include "KingsOfDawnSimulationLog.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -36,6 +37,20 @@ void FKodAtlasViewModel::SetLayer(EKodAtlasLayer NewLayer)
 		Layer = NewLayer;
 		Changed.Broadcast();
 	}
+}
+
+void FKodAtlasViewModel::SetHighlightPolity(uint32 AtlasPolityId)
+{
+	if (HighlightPolity != AtlasPolityId)
+	{
+		HighlightPolity = AtlasPolityId;
+		Changed.Broadcast();
+	}
+}
+
+uint32 FKodAtlasViewModel::AtlasPolityOf(uint32 ScenarioPolityId)
+{
+	return ScenarioPolityId % KOD_SCENARIO_RUN_ID_STRIDE;
 }
 
 void FKodAtlasViewModel::SelectCell(int32 CellId)
@@ -160,11 +175,16 @@ void FKodAtlasViewModel::RenderPixels(int32 Scale, TArray<FColor>& OutPixels, in
 			const bool bUncertain = (Cell.Flags & 1) != 0;
 			const bool bConflict = Layer == EKodAtlasLayer::DeFacto && (Cell.Flags & 4) != 0;
 			const bool bSelected = Id == SelectedCell;
+			const bool bHighlight = HighlightPolity != 0 && Cell.DeFacto == HighlightPolity;
 			const uint32 West = Col > 0 ? OwnerOf(Id - 1) : Owner;
 			const uint32 East = Col + 1 < static_cast<int32>(Cols) ? OwnerOf(Id + 1) : Owner;
 			const uint32 South = Row > 0 ? OwnerOf(Id - static_cast<int32>(Cols)) : Owner;
 			const uint32 North = Row + 1 < static_cast<int32>(Rows) ? OwnerOf(Id + static_cast<int32>(Cols)) : Owner;
-			const FColor Base = Owner ? PolityColor(Owner) : Sea;
+			FColor Base = Owner ? PolityColor(Owner) : Sea;
+			if (bHighlight)
+			{
+				Base = FColor(FMath::Min(255, Base.R + 70), FMath::Min(255, Base.G + 60), FMath::Min(255, Base.B + 30));
+			}
 			const FColor Dark(Base.R / 2, Base.G / 2, Base.B / 2);
 			// Image row 0 is north, grid row 0 is south.
 			const int32 Y0 = (static_cast<int32>(Rows) - 1 - Row) * CellH;
@@ -190,6 +210,11 @@ void FKodAtlasViewModel::RenderPixels(int32 Scale, TArray<FColor>& OutPixels, in
 					if (bConflict && bEdge)
 					{
 						C = Conflict;
+					}
+					const bool bOuterHighlight = bHighlight && ((bLeft && West != HighlightPolity) || (bRight && East != HighlightPolity) || (bTop && North != HighlightPolity) || (bBottom && South != HighlightPolity));
+					if (bOuterHighlight)
+					{
+						C = FColor(235, 190, 90);
 					}
 					if (bSelected && bEdge)
 					{

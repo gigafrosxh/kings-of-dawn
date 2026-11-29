@@ -55,6 +55,8 @@ public:
 	EKodStatus LoadFile(const FString& Path);
 	EKodStatus LoadBytes(const TArray<uint8>& Bytes);
 	bool IsValid() const { return Atlas != nullptr; }
+	/** Raw handle for other kod_ffi calls that read the atlas (e.g. scenario setup). */
+	const KodAtlas* GetHandle() const { return Atlas; }
 
 	/** Assertion/border/source counts and the content checksum (hex). */
 	EKodStatus Info(uint32& OutAssertions, uint32& OutBorders, uint32& OutSources, FString& OutChecksum) const;

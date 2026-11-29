@@ -421,12 +421,12 @@ mod raster {
 
 mod scenario_view {
     use super::*;
-    use kod_atlas::scenario::{ScenarioView, ScenarioViewError};
+    use kod_atlas::scenario::{RUN_ID_STRIDE, ScenarioView};
     use kod_scenario::atlas::{AtlasSnapshot, AtlasSource};
 
     #[test]
     fn feeds_f01_snapshot() {
-        let view = ScenarioView::new(&sample()).unwrap();
+        let view = ScenarioView::new(&sample());
         let snap = AtlasSnapshot::capture(&view).expect("checksum follows the F-01 contract");
         assert_eq!(snap.dataset.id, "kod.atlas.test");
         let at_550: Vec<u32> = snap.polities_at(550).map(|p| p.id.get()).collect();
@@ -436,35 +436,69 @@ mod scenario_view {
 
     #[test]
     fn merges_contiguous_renames() {
-        let mut renamed = polity(1, "Neuer Name", 1000, 1200);
-        renamed.quality = DataQuality::Synthetic;
         let a = build(
-            vec![polity(1, "Alter Name", 0, 1000), renamed],
-            vec![],
+            vec![
+                polity(1, "Alter Name", 0, 1000),
+                polity(1, "Neuer Name", 1000, 1200),
+            ],
+            vec![border(1, 1, Layer::DeFacto, 0, 1000, square(0, 0, 1))],
             vec![],
         )
         .unwrap();
-        let recs = ScenarioView::new(&a).unwrap().polities();
+        let recs = ScenarioView::new(&a).polities();
         assert_eq!(recs.len(), 1);
         assert_eq!((recs[0].valid_from, recs[0].valid_to), (0, 1200));
         assert_eq!(recs[0].name, "Neuer Name");
     }
 
     #[test]
-    fn refuses_to_bridge_gaps() {
+    fn splits_runs_instead_of_bridging_gaps() {
         let a = build(
-            vec![polity(1, "A", 0, 100), polity(1, "A", 200, 300)],
-            vec![],
+            vec![
+                polity(1, "A", 0, 100),
+                polity(1, "A", 200, 300),
+                polity(1, "A", 300, 400),
+            ],
+            vec![border(1, 1, Layer::DeFacto, 0, 100, square(0, 0, 1))],
             vec![],
         )
         .unwrap();
+        let view = ScenarioView::new(&a);
+        let recs = view.polities();
+        let spans: Vec<(u32, i32, i32)> = recs
+            .iter()
+            .map(|r| (r.id.get(), r.valid_from, r.valid_to))
+            .collect();
+        assert_eq!(spans, vec![(1, 0, 100), (1 + RUN_ID_STRIDE, 200, 400)]);
+        assert_eq!(ScenarioView::atlas_polity(recs[1].id), PolityId::new(1));
+        let snap = AtlasSnapshot::capture(&view).unwrap();
         assert_eq!(
-            ScenarioView::new(&a).unwrap_err(),
-            vec![ScenarioViewError::NonContiguous {
-                polity: PolityId::new(1),
-                gap_from: 100,
-                gap_to: 200
-            }]
+            snap.polities_at(150).count(),
+            0,
+            "no polity shown inside the gap"
         );
+    }
+
+    #[test]
+    fn only_de_facto_rulers_are_offered() {
+        // Polity 2 of the sample exists, but give it only a de jure border here.
+        let a = build(
+            vec![
+                polity(1, "Herrscher", 0, 100),
+                polity(2, "(Gesamtgebilde)", 0, 100),
+            ],
+            vec![
+                border(1, 1, Layer::DeFacto, 0, 100, square(0, 0, 1)),
+                border(2, 2, Layer::DeJure, 0, 100, square(0, 0, 3)),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let ids: Vec<u32> = ScenarioView::new(&a)
+            .polities()
+            .iter()
+            .map(|r| r.id.get())
+            .collect();
+        assert_eq!(ids, vec![1]);
     }
 }

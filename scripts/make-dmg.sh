@@ -54,7 +54,9 @@ mnt="$work/mnt"
 mkdir "$mnt"
 hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mnt" "$out/$name"
 img_app="$mnt/KingsOfDawn.app"
-[ -x "$img_app/Contents/MacOS/KingsOfDawn" ] || { echo "app missing in image" >&2; exit 1; }
+# Shipping builds name the executable KingsOfDawn-Mac-Shipping; read it from the bundle.
+exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$img_app/Contents/Info.plist")
+[ -x "$img_app/Contents/MacOS/$exe" ] || { echo "app missing in image" >&2; exit 1; }
 [ "$(readlink "$mnt/Programme")" = /Applications ] || { echo "Applications link missing" >&2; exit 1; }
 [ -f "$mnt/LIESMICH.txt" ] || { echo "LIESMICH.txt missing" >&2; exit 1; }
 codesign --verify --deep --strict "$img_app"

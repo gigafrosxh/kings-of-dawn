@@ -49,6 +49,13 @@ public:
 	/** Takes ownership of a loaded atlas and shows `Year`. */
 	bool Initialize(FKodAtlas&& InAtlas, int32 Year);
 	bool IsReady() const { return Atlas.IsValid(); }
+	const FKodAtlas& GetAtlas() const { return Atlas; }
+
+	/** Atlas polity drawn highlighted (gold edge, brighter); 0 = none. */
+	void SetHighlightPolity(uint32 AtlasPolityId);
+	uint32 GetHighlightPolity() const { return HighlightPolity; }
+	/** Atlas polity of a scenario polity id (separate data runs share one atlas polity). */
+	static uint32 AtlasPolityOf(uint32 ScenarioPolityId);
 
 	int32 GetYear() const { return Year; }
 	int32 GetMaxYear() const { return MaxYear; }
@@ -97,5 +104,6 @@ private:
 	TArray<FKodAtlasSource> Sources;
 	FString GapReason;
 	int32 SelectedCell = INDEX_NONE;
+	uint32 HighlightPolity = 0;
 	FOnChanged Changed;
 };
