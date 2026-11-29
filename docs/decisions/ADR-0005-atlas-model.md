@@ -30,7 +30,7 @@ F-02 verlangt zeitabhängige Grenzen mit Herkunftsnachweis, getrennte Ebenen fü
 - Die Selbstüberschneidungsprüfung ist O(n²) je Ring, mit Bounding-Box-Vorfilter. Mit den echten Cliopatria-Daten wird gemessen; bei Bedarf folgt ein Sweep-Verfahren.
 - `AtlasSource` (F-01) verlangt einen Datensatz je Staat. Die Anbindung folgt in Schritt 5 und fasst mehrere Zusicherungen eines Staats zusammen.
 
-## Nachtrag: Rasterung auf SpatialCell (Schritt 2 der Umsetzung, Issue #12)
+## Nachtrag: Rasterung auf SpatialCell (Schritt 3, Issue #12)
 
 - **Gitter:** `CellGrid` ist ein äquirektangulares Gitter über Länge `[-180°, 180°)` und Breite `[-90°, 90°)`. Die Zell-ID ist zeilenweise wie im Karten-Prototyp (#9/#60): `id = row * cols + col`. Spalte 0 liegt bei -180°, Zeile 0 bei -90° (Süden). Zellgrößen müssen ganze Mikrograd ergeben.
 - **Zuordnung:** Eine Zelle gehört zu einer Grenzversion, wenn ihr Mittelpunkt strikt im Territorium liegt (Löcher ausgenommen).
