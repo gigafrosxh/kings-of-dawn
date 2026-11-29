@@ -4,6 +4,7 @@
 #include "KodStyle.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -20,6 +21,7 @@ void SKodAtlasMap::Construct(const FArguments& InArgs)
 {
 	Brush = InArgs._Brush;
 	OnMapClicked = InArgs._OnMapClicked;
+	OnMapHovered = InArgs._OnMapHovered;
 }
 
 FVector2D SKodAtlasMap::Span(const FVector2D& Size, double InZoom)
@@ -42,9 +44,11 @@ void SKodAtlasMap::SetView(double InZoom, const FVector2D& InCenter)
 void SKodAtlasMap::ClampView(const FVector2D& Size)
 {
 	Zoom = FMath::Clamp(Zoom, 1.0, 16.0);
-	const FVector2D Half = Span(Size, Zoom) / 2.0;
-	Center.X = FMath::Clamp(Center.X, Half.X, 1.0 - Half.X);
-	Center.Y = FMath::Clamp(Center.Y, Half.Y, 1.0 - Half.Y);
+	const FVector2D Half = Span(Size, Zoom) * 0.5;
+	Center.X = FMath::Fmod(Center.X, 1.0);
+	if (Center.X < 0.0) Center.X += 1.0;
+	const double HalfY = FMath::Min(Half.Y, 0.5);
+	Center.Y = FMath::Clamp(Center.Y, HalfY, 1.0 - HalfY);
 }
 
 FVector2D SKodAtlasMap::UvAtLocal(const FVector2D& Size, const FVector2D& Local, double InZoom, const FVector2D& InCenter)
@@ -54,7 +58,10 @@ FVector2D SKodAtlasMap::UvAtLocal(const FVector2D& Size, const FVector2D& Local,
 		return FVector2D(-1.0, -1.0);
 	}
 	const FVector2D Rel(Local.X / Size.X - 0.5, Local.Y / Size.Y - 0.5);
-	return InCenter + Rel * Span(Size, InZoom);
+	FVector2D UV = InCenter + Rel * Span(Size, InZoom);
+	UV.X = FMath::Fmod(UV.X, 1.0);
+	if (UV.X < 0.0) UV.X += 1.0;
+	return UV;
 }
 
 int32 SKodAtlasMap::CellAtLocal(const FVector2D& Size, const FVector2D& Local, int32 InCols, int32 InRows)
@@ -80,10 +87,35 @@ int32 SKodAtlasMap::OnPaint(const FPaintArgs&, const FGeometry& Geometry, const 
 	FSlateDrawElement::MakeBox(Out, LayerId, Geometry.ToPaintGeometry(), KodStyle::White(), ESlateDrawEffect::None, FLinearColor(0.10f, 0.18f, 0.27f, 1.f));
 	if (Brush)
 	{
-		ViewBrush = *Brush;
-		const FVector2D Half = Span(Size, Zoom) / 2.0;
-		ViewBrush.SetUVRegion(FBox2f(FVector2f(Center - Half), FVector2f(Center + Half)));
-		FSlateDrawElement::MakeBox(Out, LayerId + 1, Geometry.ToPaintGeometry(), &ViewBrush, ESlateDrawEffect::None, FLinearColor::White);
+		const FVector2D Extent = Span(Size, Zoom);
+		const double MinX = Center.X - Extent.X * 0.5;
+		const double MaxX = MinX + Extent.X;
+		const float MinY = static_cast<float>(Center.Y - Extent.Y * 0.5);
+		const float MaxY = static_cast<float>(Center.Y + Extent.Y * 0.5);
+		auto DrawSegment = [&](float ScreenStart, float ScreenEnd, float UVStart, float UVEnd)
+		{
+			ViewBrush = *Brush;
+			ViewBrush.SetUVRegion(FBox2f(FVector2f(UVStart, MinY), FVector2f(UVEnd, MaxY)));
+			const FVector2D SegmentSize(Size.X * (ScreenEnd - ScreenStart), Size.Y);
+			const FGeometry Segment = Geometry.MakeChild(SegmentSize, FSlateLayoutTransform(FVector2D(Size.X * ScreenStart, 0.0)));
+			FSlateDrawElement::MakeBox(Out, LayerId + 1, Segment.ToPaintGeometry(), &ViewBrush, ESlateDrawEffect::None, FLinearColor::White);
+		};
+		if (MinX < 0.0)
+		{
+			const float Split = static_cast<float>(-MinX / Extent.X);
+			DrawSegment(0.f, Split, static_cast<float>(1.0 + MinX), 1.f);
+			DrawSegment(Split, 1.f, 0.f, static_cast<float>(MaxX));
+		}
+		else if (MaxX > 1.0)
+		{
+			const float Split = static_cast<float>((1.0 - MinX) / Extent.X);
+			DrawSegment(0.f, Split, static_cast<float>(MinX), 1.f);
+			DrawSegment(Split, 1.f, 0.f, static_cast<float>(MaxX - 1.0));
+		}
+		else
+		{
+			DrawSegment(0.f, 1.f, static_cast<float>(MinX), static_cast<float>(MaxX));
+		}
 	}
 	return LayerId + 1;
 }
@@ -105,6 +137,7 @@ FReply SKodAtlasMap::OnMouseMove(const FGeometry& Geometry, const FPointerEvent&
 {
 	if (!bPressed)
 	{
+		OnMapHovered.ExecuteIfBound(UvAtLocal(Geometry.GetLocalSize(), Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition()), Zoom, Center));
 		return FReply::Unhandled();
 	}
 	const FVector2D Local = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
@@ -149,10 +182,23 @@ FReply SKodAtlasMap::OnMouseWheel(const FGeometry& Geometry, const FPointerEvent
 	{
 		// Keep the point under the cursor in place.
 		const FVector2D After = UvAtLocal(Size, Local, Zoom, Center);
-		Center += Before - After;
+		double DeltaX = Before.X - After.X;
+		if (DeltaX > 0.5) DeltaX -= 1.0;
+		else if (DeltaX < -0.5) DeltaX += 1.0;
+		Center.X += DeltaX;
+		Center.Y += Before.Y - After.Y;
 		ClampView(Size);
 	}
 	return FReply::Handled();
+}
+
+void SKodAtlasMap::FocusRegion(const FVector2D& CenterUV, const FVector2D& ExtentUV)
+{
+	const double Aspect = LastSize.Y > 0.0 ? LastSize.X / LastSize.Y : 2.0;
+	const double Margin = 1.35;
+	const double ZoomX = Aspect / (2.0 * FMath::Max(ExtentUV.X * Margin, 1.0 / ImageWidth));
+	const double ZoomY = 1.0 / FMath::Max(ExtentUV.Y * Margin, 1.0 / ImageHeight);
+	SetView(FMath::Clamp(FMath::Min(ZoomX, ZoomY), 1.0, 16.0), CenterUV);
 }
 
 // ---------------------------------------------------------------- panel
@@ -185,7 +231,7 @@ void SKodAtlasPanel::Construct(const FArguments& InArgs)
 				SNew(SOverlay)
 				+ SOverlay::Slot()
 				[
-					SNew(SKodAtlasMap)
+					SAssignNew(MapWidget, SKodAtlasMap)
 					.Brush(MapBrush)
 					.OnMapClicked_Lambda([WeakVM](FVector2D UV)
 					{
@@ -194,10 +240,52 @@ void SKodAtlasPanel::Construct(const FArguments& InArgs)
 							VM->SelectAtUV(UV);
 						}
 					})
+					.OnMapHovered_Lambda([WeakVM, this](FVector2D UV)
+					{
+						if (!HoverLine.IsValid()) return;
+						if (UV.X < 0.0 || UV.Y < 0.0 || UV.Y >= 1.0)
+						{
+							HoverLine->SetText(FText::GetEmpty());
+							return;
+						}
+						if (const TSharedPtr<FKodAtlasViewModel> VM = WeakVM.Pin())
+						{
+							if (VM->GetMapMode() == EKodAtlasMapMode::Terrain)
+							{
+								int32 Metres = 0;
+								if (VM->GetTerrainElevationAtUV(UV, Metres))
+								{
+									HoverLine->SetText(FText::Format(LOCTEXT("MapHoverElevation", "Höhe {0} m · GEBCO"), FText::FromString(FString::Printf(TEXT("%+d"), Metres))));
+								}
+								else
+								{
+									HoverLine->SetText(LOCTEXT("MapHoverElevationMissing", "GEBCO-Höhenraster nicht verfügbar"));
+								}
+								return;
+							}
+							if (VM->GetMapMode() == EKodAtlasMapMode::LandAndSea)
+							{
+								HoverLine->SetText(VM->IsLandAtUV(UV) ? LOCTEXT("MapHoverLandOnly", "Land · Natural Earth") : LOCTEXT("MapHoverSeaOnly", "Meer · Natural Earth"));
+								return;
+							}
+							const uint32 Id = VM->PolityAtUV(UV, VM->GetLayer() == EKodAtlasLayer::DeJure);
+							const FKodAtlasPolity* Polity = VM->FindPolity(Id);
+							HoverLine->SetText(Polity ? FText::Format(LOCTEXT("MapHoverPolity", "{0} · {1}"), FText::FromString(Polity->Name), FText::FromString(Polity->Source))
+								: (VM->IsLandAtUV(UV) ? LOCTEXT("MapHoverLand", "Land ohne Staat in den Daten") : LOCTEXT("MapHoverSea", "Meer")));
+						}
+					})
 				]
 				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(14.f, 8.f)
 				[
 					SAssignNew(StatusLine, STextBlock).Font(KodStyle::Font(10, true)).ColorAndOpacity(KodStyle::Text)
+				]
+				+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(10.f)
+				[
+					SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Panel).Padding(FMargin(8.f, 5.f))
+					[
+						SAssignNew(HoverLine, STextBlock).Text(LOCTEXT("MapHoverHint", "Über ein Gebiet fahren"))
+						.Font(KodStyle::Font(10, true)).ColorAndOpacity(KodStyle::Text)
+					]
 				]
 			]
 		]
@@ -290,7 +378,9 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 	return {
 		FText::FromString(FKodAtlasViewModel::YearLabel(VM.GetYear())),
 		Src ? FText::FromString(FString::Printf(TEXT("%s %s"), *Src->Name, *Src->Version)) : LOCTEXT("NoSource", "–"),
-		VM.GetLayer() == EKodAtlasLayer::DeFacto ? LOCTEXT("DeFacto", "Herrschaft (de facto)") : LOCTEXT("DeJure", "Anspruch (de jure)"),
+		VM.GetMapMode() == EKodAtlasMapMode::Terrain ? LOCTEXT("TerrainMode", "Gelände (GEBCO)")
+			: (VM.GetMapMode() == EKodAtlasMapMode::LandAndSea ? LOCTEXT("LandSeaMode", "Land und Meer")
+				: (VM.GetLayer() == EKodAtlasLayer::DeFacto ? LOCTEXT("DeFacto", "Herrschaft (de facto)") : LOCTEXT("DeJure", "Anspruch (de jure)"))),
 		Coverage,
 		FText::Format(LOCTEXT("Counts", "{0} Staaten · {1} Zellen · {2} Überlappungen"), Y.Polities, Y.OwnedCells, Y.ConflictCells),
 	};
@@ -301,6 +391,13 @@ TArray<FText> SKodAtlasPanel::GetSelectionTexts() const
 	const FKodAtlasViewModel& VM = *ViewModel;
 	if (!VM.HasSelectedPoint())
 	{
+		if (const FKodAtlasPolity* Selected = VM.FindPolity(VM.GetSelectedPolity()))
+		{
+			return {
+				FText::Format(LOCTEXT("SelectedPolity", "Ausgewählt: {0}"), FText::FromString(Selected->Name)),
+				FText::FromString(FString::Printf(TEXT("Quelle %s · %s · %s"), *Selected->Source, *Selected->Record, *Selected->License)),
+			};
+		}
 		return {LOCTEXT("NoSelection", "Ort auf der Karte anklicken (Mausrad: Zoom, Ziehen: verschieben)")};
 	}
 	const FVector2D LonLat = VM.GetSelectedLonLat();
@@ -359,11 +456,73 @@ void SKodAtlasPanel::Rebuild()
 		+ SVerticalBox::Slot().AutoHeight()[Steps]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)[Refs])];
 
+	// Search indexes only polities with actual atlas geometry in the selected year/layer.
+	const TWeakPtr<SKodAtlasMap> WeakMap = MapWidget;
+	TSharedRef<SVerticalBox> Search = SNew(SVerticalBox);
+	Search->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)
+	[
+		SNew(SEditableTextBox)
+		.HintText(LOCTEXT("SearchHint", "Staat im gewählten Jahr suchen …"))
+		.Text_Lambda([this]() { return FText::FromString(SearchQuery); })
+		.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type)
+		{
+			SearchQuery = Text.ToString().TrimStartAndEnd();
+			Rebuild();
+		})
+	];
+	if (!SearchQuery.IsEmpty())
+	{
+		const TArray<uint32> Matches = VM.SearchPolities(SearchQuery);
+		if (Matches.IsEmpty())
+		{
+			const FText EmptyMessage = VM.GetMapMode() == EKodAtlasMapMode::Political
+				? LOCTEXT("NoSearchResults", "Kein passender Staat in diesem Jahr und Kartenmodus.")
+				: LOCTEXT("SearchPoliticalOnly", "Staatssuche ist im politischen Kartenmodus verfügbar.");
+			Search->AddSlot().AutoHeight().Padding(2.f, 4.f)
+			[
+				SNew(STextBlock).Text(EmptyMessage)
+				.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)
+			];
+		}
+		for (uint32 Id : Matches)
+		{
+			const FKodAtlasPolity* Polity = VM.FindPolity(Id);
+			if (!Polity) continue;
+			const FString Name = Polity->Name;
+			Search->AddSlot().AutoHeight().Padding(1.f, 1.f)
+			[
+				MakeButton(FText::FromString(Name), [Weak, WeakMap, Id]()
+				{
+					if (const TSharedPtr<FKodAtlasViewModel> P = Weak.Pin())
+					{
+						FVector2D Center, Extent;
+						if (P->SelectPolity(Id) && P->GetPolityBounds(Id, Center, Extent))
+						{
+							if (const TSharedPtr<SKodAtlasMap> Map = WeakMap.Pin()) Map->FocusRegion(Center, Extent);
+						}
+					}
+				})
+			];
+		}
+	}
+	Side->AddSlot().AutoHeight()[Section(LOCTEXT("Search", "Staat suchen"), Search)];
+	TSharedRef<SUniformGridPanel> Modes = SNew(SUniformGridPanel).SlotPadding(2.f);
+	Modes->AddSlot(0, 0)[MakeButton(LOCTEXT("ModePolitical", "Politisch"), [Weak]() { if (auto P = Weak.Pin()) P->SetMapMode(EKodAtlasMapMode::Political); }, VM.GetMapMode() == EKodAtlasMapMode::Political)];
+	Modes->AddSlot(1, 0)[MakeButton(LOCTEXT("ModeLandSea", "Land & Meer"), [Weak]() { if (auto P = Weak.Pin()) P->SetMapMode(EKodAtlasMapMode::LandAndSea); }, VM.GetMapMode() == EKodAtlasMapMode::LandAndSea)];
+	if (VM.HasTerrainRaster())
+	{
+		Modes->AddSlot(2, 0)[MakeButton(LOCTEXT("ModeTerrain", "Gelände"), [Weak]() { if (auto P = Weak.Pin()) P->SetMapMode(EKodAtlasMapMode::Terrain); }, VM.GetMapMode() == EKodAtlasMapMode::Terrain)];
+	}
+	Side->AddSlot().AutoHeight()[Section(LOCTEXT("MapMode", "Kartenmodus"), Modes)];
+
 	// Ebene.
 	TSharedRef<SUniformGridPanel> Layers = SNew(SUniformGridPanel).SlotPadding(2.f);
 	Layers->AddSlot(0, 0)[MakeButton(LOCTEXT("LayerDeFacto", "Herrschaft"), [Weak]() { if (auto P = Weak.Pin()) P->SetLayer(EKodAtlasLayer::DeFacto); }, VM.GetLayer() == EKodAtlasLayer::DeFacto)];
 	Layers->AddSlot(1, 0)[MakeButton(LOCTEXT("LayerDeJure", "Anspruch"), [Weak]() { if (auto P = Weak.Pin()) P->SetLayer(EKodAtlasLayer::DeJure); }, VM.GetLayer() == EKodAtlasLayer::DeJure)];
-	Side->AddSlot().AutoHeight()[Section(LOCTEXT("Layer", "Ebene"), Layers)];
+	if (VM.GetMapMode() == EKodAtlasMapMode::Political)
+	{
+		Side->AddSlot().AutoHeight()[Section(LOCTEXT("Layer", "Ebene"), Layers)];
+	}
 
 	// Details.
 	const TArray<FText> D = GetDetailTexts();
@@ -375,6 +534,45 @@ void SKodAtlasPanel::Rebuild()
 		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("Borders", "Grenzen"), D[2])]
 		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("Coverage", "Abdeckung"), D[3], bWarn)]
 		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("Content", "Inhalt"), D[4])])];
+
+	// The legend follows the active map mode and its displayed values.
+	auto LegendRow = [](const FText& Label, const FSlateColor& Color)
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(2.f, 3.f)
+			[
+				SNew(SBox).WidthOverride(18.f).HeightOverride(10.f)
+				[
+					SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(Color).Padding(0.f)
+				]
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(5.f, 2.f)
+			[
+				SNew(STextBlock).Text(Label).Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::Text)
+			];
+	};
+	TSharedRef<SVerticalBox> Legend = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[LegendRow(LOCTEXT("LegendSea", "Meer / Küste"), FSlateColor(FLinearColor(0.13f, 0.22f, 0.32f, 1.f)))]
+		+ SVerticalBox::Slot().AutoHeight()[LegendRow(LOCTEXT("LegendNeutral", "Land ohne erfassten Staat"), FSlateColor(FLinearColor(0.66f, 0.62f, 0.50f, 1.f)))];
+	if (VM.GetMapMode() == EKodAtlasMapMode::Political)
+	{
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendBorder", "Staatsgrenze"), FSlateColor(FLinearColor(0.20f, 0.19f, 0.17f, 1.f)))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendSelected", "Auswahl / Hervorhebung"), KodStyle::Brass)];
+	}
+	else if (VM.GetMapMode() == EKodAtlasMapMode::LandAndSea)
+	{
+		Legend->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
+			.Text(LOCTEXT("NoElevationData", "Keine Geländehöhen in dieser Version."))
+			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
+	}
+	else
+	{
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainDeep", "Tiefsee (< −2.000 m)"), FSlateColor(FLinearColor(FColor(9, 43, 65))))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainCoast", "Küste / Tiefland (−200 bis 250 m)"), FSlateColor(FLinearColor(FColor(46, 105, 91))))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainHighland", "Hochland (900 bis 1.800 m)"), FSlateColor(FLinearColor(FColor(157, 133, 111))))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainMountains", "Gebirge (> 3.200 m)"), FSlateColor(FLinearColor(FColor(231, 226, 211))))];
+	}
+	Side->AddSlot().AutoHeight()[Section(LOCTEXT("Legend", "Legende"), Legend)];
 
 	// Auswahl.
 	TSharedRef<SVerticalBox> Sel = SNew(SVerticalBox);
@@ -395,9 +593,24 @@ void SKodAtlasPanel::Rebuild()
 
 	if (StatusLine.IsValid())
 	{
-		StatusLine->SetText(FText::Format(LOCTEXT("Status", "POLITISCHE KARTE · {0} · {1} · {2}"),
-			VM.GetLayer() == EKodAtlasLayer::DeFacto ? LOCTEXT("SDeFacto", "HERRSCHAFT") : LOCTEXT("SDeJure", "ANSPRUCH"),
-			FText::FromString(FKodAtlasViewModel::YearLabel(VM.GetYear())), D[1]));
+		const FText Year = FText::FromString(FKodAtlasViewModel::YearLabel(VM.GetYear()));
+		if (VM.GetMapMode() == EKodAtlasMapMode::LandAndSea)
+		{
+			const FKodAtlasSource* PhysicalSource = VM.GetSources().FindByPredicate([](const FKodAtlasSource& Source) { return Source.Id == TEXT("I"); });
+			const FText Source = PhysicalSource ? FText::FromString(FString::Printf(TEXT("%s %s"), *PhysicalSource->Name, *PhysicalSource->Version)) : LOCTEXT("PhysicalSourceUnknown", "Küstenbasis");
+			StatusLine->SetText(FText::Format(LOCTEXT("StatusLandSea", "LAND & MEER · {0} · {1}"), Year, Source));
+		}
+		else if (VM.GetMapMode() == EKodAtlasMapMode::Terrain)
+		{
+			const FKodAtlasSource* TerrainSource = VM.GetSources().FindByPredicate([](const FKodAtlasSource& Source) { return Source.Id == TEXT("J"); });
+			const FText Source = TerrainSource ? FText::FromString(FString::Printf(TEXT("%s %s"), *TerrainSource->Name, *TerrainSource->Version)) : LOCTEXT("TerrainSourceUnknown", "Höhenmodell");
+			StatusLine->SetText(FText::Format(LOCTEXT("StatusTerrain", "GELÄNDE · {0}"), Source));
+		}
+		else
+		{
+			const FText Layer = VM.GetLayer() == EKodAtlasLayer::DeFacto ? LOCTEXT("SDeFacto", "HERRSCHAFT") : LOCTEXT("SDeJure", "ANSPRUCH");
+			StatusLine->SetText(FText::Format(LOCTEXT("StatusPolitical", "POLITISCHE KARTE · {0} · {1} · {2}"), Layer, Year, D[1]));
+		}
 	}
 }
 

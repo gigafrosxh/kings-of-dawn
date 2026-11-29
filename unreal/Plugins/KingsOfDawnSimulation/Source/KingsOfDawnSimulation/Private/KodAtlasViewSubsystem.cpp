@@ -11,7 +11,9 @@
 #include "KodMapTexture.h"
 #include "KodScreenshot.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "SKodAtlasPanel.h"
 #include "TimerManager.h"
 
@@ -44,6 +46,19 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (!ViewModel->Initialize(MoveTemp(Atlas), Year))
 	{
 		return false;
+	}
+	TArray<uint8> TerrainBytes;
+	const FString TerrainPath = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Atlas"), TEXT("gebco_2026_terrain_4096x2048_i16le.raw"));
+	if (FFileHelper::LoadFileToArray(TerrainBytes, *TerrainPath))
+	{
+		if (!ViewModel->SetTerrainRaster(TerrainBytes, 4096, 2048))
+		{
+			UE_LOG(LogKodSimulation, Error, TEXT("Atlas view: invalid GEBCO terrain raster at %s"), *TerrainPath);
+		}
+	}
+	else
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("Atlas view: GEBCO terrain raster missing at %s"), *TerrainPath);
 	}
 	ViewModel->SetHighlightPolity(HighlightPolity);
 	UpdateTexture();

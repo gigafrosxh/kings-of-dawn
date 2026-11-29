@@ -12,6 +12,7 @@ struct FSlateBrush;
 
 /** Map click: UV of the clicked point on the whole world map (0..1, v = 0 at 90° N). */
 DECLARE_DELEGATE_OneParam(FOnKodAtlasMapClicked, FVector2D /*UV*/);
+DECLARE_DELEGATE_OneParam(FOnKodAtlasMapHovered, FVector2D /*UV*/);
 
 /**
  * Draws the world map texture (2:1) with zoom (mouse wheel, up to 16x) and pan
@@ -23,6 +24,7 @@ public:
 	SLATE_BEGIN_ARGS(SKodAtlasMap) {}
 		SLATE_ARGUMENT(const FSlateBrush*, Brush)
 		SLATE_EVENT(FOnKodAtlasMapClicked, OnMapClicked)
+		SLATE_EVENT(FOnKodAtlasMapHovered, OnMapHovered)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -42,6 +44,8 @@ public:
 	static FVector2D UvAtLocal(const FVector2D& LocalSize, const FVector2D& Local, double Zoom, const FVector2D& Center);
 	/** Simulation cell under a local position at zoom 1 (row 0 = south), INDEX_NONE outside. */
 	static int32 CellAtLocal(const FVector2D& LocalSize, const FVector2D& Local, int32 Cols, int32 Rows);
+	/** Zooms to a polity's polygon bounds, keeping antimeridian-spanning states visible. */
+	void FocusRegion(const FVector2D& CenterUV, const FVector2D& ExtentUV);
 
 private:
 	/** Visible part of the world in UV for a widget size and zoom (map fills the widget). */
@@ -57,6 +61,7 @@ private:
 	FVector2D PressLocal = FVector2D::ZeroVector;
 	FVector2D PressCenter = FVector2D::ZeroVector;
 	FOnKodAtlasMapClicked OnMapClicked;
+	FOnKodAtlasMapHovered OnMapHovered;
 };
 
 class KINGSOFDAWNSIMULATION_API SKodAtlasPanel : public SCompoundWidget
@@ -85,7 +90,10 @@ private:
 
 	TSharedPtr<FKodAtlasViewModel> ViewModel;
 	const FSlateBrush* MapBrush = nullptr;
+	TSharedPtr<SKodAtlasMap> MapWidget;
 	TSharedPtr<SVerticalBox> Side;
 	TSharedPtr<class STextBlock> StatusLine;
+	TSharedPtr<class STextBlock> HoverLine;
+	FString SearchQuery;
 	FDelegateHandle ChangedHandle;
 };

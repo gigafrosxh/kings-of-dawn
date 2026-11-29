@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "reviewed": "2026-11-26",
+  "reviewed": "2026-11-29",
   "distribution_assumption": "distribution model undecided (owner, 2026-11-27); must stay commercially distributable: only commercial-use licenses, geodata bundled in shipped builds",
   "decision_values": {
     "bundle": "may ship in game builds with the listed obligations",
@@ -214,6 +214,35 @@
       ],
       "coverage": "global land polygons (land/sea basemap, coastlines) for every year (#87)",
       "notes": "Basemap only, no political borders. Rounded to micro-degrees on import."
+    },
+    {
+      "id": "J",
+      "name": "GEBCO_2026 Grid (ice surface elevation)",
+      "url": "https://www.gebco.net/data-products/gridded-bathymetry-data",
+      "doi": "10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa",
+      "version": "GEBCO_2026",
+      "attribution": "GEBCO Bathymetric Compilation Group 2026. GEBCO_2026 Grid. DOI: 10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa. Raster für Kings of Dawn gemittelt.",
+      "retrieved": "2026-11-29",
+      "coverage": "global land and ocean elevation, 15 arc-second interval",
+      "files": [
+        {
+          "name": "GEBCO_2026.zip",
+          "size": "4.0 Gbytes",
+          "sha256": "b8e3a2cdfb354ab731fb28c75abb5dddbfba442156c4ee0863f05df1f9944808",
+          "contents": "GEBCO_2026.nc (sha256 71ceeb56a4b917a3f2d9fe3c6da8e7c5c5e6d8185b373eca6bac9a4d61cb3223)"
+        }
+      ],
+      "license": "Public-Domain",
+      "commercial_use": true,
+      "share_alike": false,
+      "obligations": [
+        "acknowledge GEBCO Bathymetric Compilation Group 2026 and DOI 10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa"
+      ],
+      "decision": "bundle",
+      "conditions": [
+        "ship the reduced raster only with the source credit in map credits and game data notices"
+      ],
+      "notes": "Reduced to 4096 x 2048 by area-averaging source cells; shipped asset unreal/Content/Atlas/gebco_2026_terrain_4096x2048_i16le.raw has SHA-256 d488297ed6b9b32308d9baada8daca294f9e9ed3001bce7fbd818c2148caaa4a; raw source archive remains an external build input."
     }
   ]
 }
