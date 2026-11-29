@@ -8,6 +8,7 @@
 //! - [`geometry`]: integer micro-degree polygons and their validation.
 //! - [`model`]: [`SourceManifest`], [`PolityAssertion`], [`BorderVersion`].
 //! - [`Atlas`]: validated container with year queries that never interpolate.
+//! - [`raster`]: year state onto the map's [`raster::SpatialCell`] grid.
 //!
 //! Rules enforced by [`Atlas::new`]:
 //! - only sources whose manifest decision allows shipping and whose license
@@ -23,6 +24,7 @@
 pub mod geometry;
 pub mod interval;
 pub mod model;
+pub mod raster;
 
 mod atlas;
 mod codec;
