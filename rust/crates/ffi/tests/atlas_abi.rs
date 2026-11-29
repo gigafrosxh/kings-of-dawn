@@ -1,0 +1,205 @@
+//! `kod_atlas_*` ABI tests (#12) against a small synthetic atlas.
+
+use std::ptr;
+
+use kod_atlas::{
+    Atlas, BorderId, BorderVersion, Certainty, Layer, MultiPolygon, Point, PolityAssertion,
+    Polygon, Precision, Ring, SourceDecision, SourceEntry, SourceManifest, SourceRef,
+    ValidityInterval,
+};
+use kod_core::codec::Encode;
+use kod_ffi::atlas::*;
+use kod_ffi::{KOD_ABI_VERSION, KodStatus};
+use kod_scenario::atlas::{CoverageGap, DataQuality, PolityId};
+
+const M: i32 = 1_000_000;
+
+fn square(x0: i32, y0: i32, s: i32) -> MultiPolygon {
+    let p = |x: i32, y: i32| Point::new(x * M, y * M);
+    MultiPolygon(vec![Polygon {
+        exterior: Ring(vec![
+            p(x0, y0),
+            p(x0 + s, y0),
+            p(x0 + s, y0 + s),
+            p(x0, y0 + s),
+            p(x0, y0),
+        ]),
+        holes: vec![],
+    }])
+}
+
+fn sref(record: &str) -> SourceRef {
+    SourceRef {
+        source: "A".into(),
+        record: record.into(),
+        license: "CC-BY-4.0".into(),
+    }
+}
+
+fn atlas_bytes() -> Vec<u8> {
+    let iv = |a, b| ValidityInterval::new(a, b).unwrap();
+    let border = |id: u32, pol: u32, layer, g| BorderVersion {
+        id: BorderId::new(id),
+        polity: PolityId::new(pol),
+        layer,
+        interval: iv(0, 1000),
+        certainty: if id == 2 {
+            Certainty::Uncertain
+        } else {
+            Certainty::Certain
+        },
+        precision: Precision::Year,
+        geometry: g,
+        source: sref(&format!("b{id}")),
+    };
+    Atlas::new(
+        "kod.atlas.test".into(),
+        "1".into(),
+        SourceManifest {
+            sources: vec![SourceEntry {
+                id: "A".into(),
+                name: "Test \"Quelle\"".into(),
+                version: "1".into(),
+                decision: SourceDecision::Bundle,
+                commercial_use: true,
+                shippable_licenses: vec!["CC-BY-4.0".into()],
+                attribution: "© Test".into(),
+            }],
+        },
+        vec![
+            PolityAssertion {
+                polity: PolityId::new(1),
+                name: "Testreich".into(),
+                interval: iv(0, 1000),
+                quality: DataQuality::Synthetic,
+                source: sref("p1"),
+            },
+            PolityAssertion {
+                polity: PolityId::new(2),
+                name: "(Testbund)".into(),
+                interval: iv(0, 1000),
+                quality: DataQuality::Synthetic,
+                source: sref("p2"),
+            },
+        ],
+        vec![
+            border(1, 1, Layer::DeFacto, square(0, 0, 20)),
+            border(2, 2, Layer::DeJure, square(0, 0, 40)),
+        ],
+        vec![CoverageGap {
+            from: 1000,
+            to: 2000,
+            reason: "Testlücke".into(),
+        }],
+    )
+    .unwrap()
+    .to_canonical_bytes()
+}
+
+fn open() -> *mut KodAtlas {
+    let bytes = atlas_bytes();
+    let mut h = ptr::null_mut();
+    let s = unsafe { kod_atlas_open(KOD_ABI_VERSION, bytes.as_ptr(), bytes.len(), &mut h) };
+    assert_eq!(s, KodStatus::Ok);
+    h
+}
+
+#[test]
+fn open_info_destroy() {
+    let h = open();
+    let mut info = KodAtlasInfo::default();
+    assert_eq!(unsafe { kod_atlas_info(h, &mut info) }, KodStatus::Ok);
+    assert_eq!((info.assertions, info.borders, info.sources), (2, 2, 1));
+    assert_ne!(info.checksum.lo | info.checksum.hi, 0);
+    unsafe { kod_atlas_destroy(h) };
+    unsafe { kod_atlas_destroy(ptr::null_mut()) };
+}
+
+#[test]
+fn rejects_bad_input() {
+    let mut h = ptr::null_mut();
+    let junk = [1u8, 2, 3];
+    assert_eq!(
+        unsafe { kod_atlas_open(KOD_ABI_VERSION, junk.as_ptr(), 3, &mut h) },
+        KodStatus::InvalidSave
+    );
+    assert_eq!(
+        unsafe { kod_atlas_open(KOD_ABI_VERSION + 1, junk.as_ptr(), 3, &mut h) },
+        KodStatus::AbiMismatch
+    );
+    assert_eq!(
+        unsafe { kod_atlas_open(KOD_ABI_VERSION, ptr::null(), 0, &mut h) },
+        KodStatus::NullPointer
+    );
+    assert!(h.is_null());
+    let mut info = KodAtlasInfo::default();
+    assert_eq!(
+        unsafe { kod_atlas_info(ptr::null(), &mut info) },
+        KodStatus::NullPointer
+    );
+}
+
+#[test]
+fn raster_two_call_and_flags() {
+    let h = open();
+    let (mut n, mut year) = (0usize, KodAtlasYear::default());
+    let s = unsafe { kod_atlas_raster(h, 500, 36, 18, ptr::null_mut(), 0, &mut n, &mut year) };
+    assert_eq!((s, n), (KodStatus::BufferTooSmall, 36 * 18));
+    let mut cells = vec![KodAtlasCell::default(); n];
+    let s = unsafe { kod_atlas_raster(h, 500, 36, 18, cells.as_mut_ptr(), n, &mut n, &mut year) };
+    assert_eq!(s, KodStatus::Ok);
+    assert_eq!((year.coverage, year.polities), (KOD_ATLAS_COVERED, 2));
+    // 10° cells: centre (5, 5) is at row 9 (lat -90 + 95), col 18 (lon -180 + 185).
+    let c = cells[9 * 36 + 18];
+    assert_eq!((c.de_facto, c.de_jure), (1, 2));
+    assert_eq!(c.flags & KOD_ATLAS_CELL_UNCERTAIN, KOD_ATLAS_CELL_UNCERTAIN);
+    assert_eq!(c.flags & KOD_ATLAS_CELL_CLAIMED, KOD_ATLAS_CELL_CLAIMED);
+    assert_eq!(year.owned_cells, 4);
+    assert_eq!(year.conflict_cells, 0);
+    // Declared gap: nothing returned, coverage says so.
+    let s = unsafe { kod_atlas_raster(h, 1500, 36, 18, cells.as_mut_ptr(), n, &mut n, &mut year) };
+    assert_eq!(
+        (s, year.coverage, year.owned_cells),
+        (KodStatus::Ok, KOD_ATLAS_GAP, 0)
+    );
+    let s = unsafe { kod_atlas_raster(h, 500, 7, 18, cells.as_mut_ptr(), n, &mut n, &mut year) };
+    assert_eq!(s, KodStatus::InvalidArgument);
+    unsafe { kod_atlas_destroy(h) };
+}
+
+#[test]
+fn year_json_lists_polities_and_credits() {
+    let h = open();
+    let mut len = 0usize;
+    assert_eq!(
+        unsafe { kod_atlas_year_json(h, 500, ptr::null_mut(), 0, &mut len) },
+        KodStatus::BufferTooSmall
+    );
+    let mut buf = vec![0u8; len];
+    assert_eq!(
+        unsafe { kod_atlas_year_json(h, 500, buf.as_mut_ptr(), len, &mut len) },
+        KodStatus::Ok
+    );
+    let json = String::from_utf8(buf).unwrap();
+    assert!(
+        json.starts_with("{\"year\":500,\"coverage\":\"covered\",\"gap\":null,"),
+        "{json}"
+    );
+    assert!(json.contains("{\"id\":1,\"name\":\"Testreich\",\"layer\":\"de_facto\",\"source\":\"A\",\"record\":\"p1\",\"license\":\"CC-BY-4.0\"}"), "{json}");
+    assert!(json.contains("\"layer\":\"de_jure\""));
+    assert!(
+        json.contains("\"name\":\"Test \\\"Quelle\\\"\""),
+        "quotes are escaped: {json}"
+    );
+    assert!(json.contains("\"attribution\":\"© Test\""));
+    let mut len = 0usize;
+    unsafe { kod_atlas_year_json(h, 1500, ptr::null_mut(), 0, &mut len) };
+    let mut buf = vec![0u8; len];
+    unsafe { kod_atlas_year_json(h, 1500, buf.as_mut_ptr(), len, &mut len) };
+    assert!(
+        String::from_utf8(buf)
+            .unwrap()
+            .contains("\"coverage\":\"gap\",\"gap\":\"Testlücke\"")
+    );
+    unsafe { kod_atlas_destroy(h) };
+}

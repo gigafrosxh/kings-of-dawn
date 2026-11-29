@@ -19,6 +19,7 @@
 //! `kod_core::fixture::Ledger`, which exercises commands, validation errors,
 //! events, saves and hashes end to end.
 
+pub mod atlas;
 pub mod scenario;
 
 use std::cell::RefCell;

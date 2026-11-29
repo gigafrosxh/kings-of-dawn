@@ -30,6 +30,7 @@ dependencies = [
 name = "kod-ffi"
 version = "0.1.0"
 dependencies = [
+ "kod-atlas",
  "kod-core",
  "kod-ffi",
  "kod-scenario",

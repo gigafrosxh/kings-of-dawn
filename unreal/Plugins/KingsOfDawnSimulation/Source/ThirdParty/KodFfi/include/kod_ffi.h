@@ -20,6 +20,36 @@
 #define KOD_MAX_REJECTIONS 4096
 
 /**
+ * Coverage: at least one de facto border, no declared gap.
+ */
+#define KOD_ATLAS_COVERED 0
+
+/**
+ * Coverage: a gap is declared for the year.
+ */
+#define KOD_ATLAS_GAP 1
+
+/**
+ * Coverage: no data and no declared gap.
+ */
+#define KOD_ATLAS_UNDECLARED 2
+
+/**
+ * Cell flag: at least one contributing border is uncertain (hatched).
+ */
+#define KOD_ATLAS_CELL_UNCERTAIN 1
+
+/**
+ * Cell flag: the cell has at least one de jure claimant.
+ */
+#define KOD_ATLAS_CELL_CLAIMED 2
+
+/**
+ * Cell flag: several de facto borders overlap here (reported conflict).
+ */
+#define KOD_ATLAS_CELL_CONFLICT 4
+
+/**
  * Status code of every ABI function.
  */
 typedef enum KodStatus {
@@ -68,6 +98,11 @@ typedef enum KodStatus {
    */
   KOD_STATUS_POISONED = 10,
 } KodStatus;
+
+/**
+ * Opaque atlas handle (immutable after loading; may be shared read-only).
+ */
+typedef struct KodAtlas KodAtlas;
 
 /**
  * Opaque scenario-setup handle.
@@ -151,6 +186,68 @@ typedef struct KodHash128 {
    */
   uint64_t hi;
 } KodHash128;
+
+/**
+ * Summary of an atlas file.
+ */
+typedef struct KodAtlasInfo {
+  /**
+   * Content checksum.
+   */
+  struct KodHash128 checksum;
+  /**
+   * Polity assertions.
+   */
+  uint32_t assertions;
+  /**
+   * Border versions.
+   */
+  uint32_t borders;
+  /**
+   * Sources in the manifest.
+   */
+  uint32_t sources;
+} KodAtlasInfo;
+
+/**
+ * One raster cell of a year.
+ */
+typedef struct KodAtlasCell {
+  /**
+   * De facto ruler (polity id), 0 = none.
+   */
+  uint32_t de_facto;
+  /**
+   * First de jure claimant (lowest polity id), 0 = none.
+   */
+  uint32_t de_jure;
+  /**
+   * `KOD_ATLAS_CELL_*` flags.
+   */
+  uint8_t flags;
+} KodAtlasCell;
+
+/**
+ * Summary of one rasterised year.
+ */
+typedef struct KodAtlasYear {
+  /**
+   * `KOD_ATLAS_COVERED`, `KOD_ATLAS_GAP` or `KOD_ATLAS_UNDECLARED`.
+   */
+  uint32_t coverage;
+  /**
+   * Polities valid in the year.
+   */
+  uint32_t polities;
+  /**
+   * Cells with a de facto ruler.
+   */
+  uint32_t owned_cells;
+  /**
+   * Cells with overlapping de facto borders.
+   */
+  uint32_t conflict_cells;
+} KodAtlasYear;
 
 #ifdef __cplusplus
 extern "C" {
@@ -301,6 +398,70 @@ enum KodStatus kod_ledger_close(struct KodSim *sim,
  * `sim` live handle; `out` valid for writes.
  */
 enum KodStatus kod_ledger_balance(struct KodSim *sim, uint32_t account, int64_t *out);
+
+/**
+ * Loads an atlas file (canonical `KODA` encoding). All invariants,
+ * including the license rules of #57, are verified while loading.
+ *
+ * # Safety
+ * `data` valid for `len` bytes; `out` valid for writes.
+ */
+enum KodStatus kod_atlas_open(uint32_t abi_version,
+                              const uint8_t *data,
+                              size_t len,
+                              struct KodAtlas **out);
+
+/**
+ * Releases an atlas handle. Null is ignored.
+ *
+ * # Safety
+ * `h` null or a live handle not used afterwards.
+ */
+void kod_atlas_destroy(struct KodAtlas *h);
+
+/**
+ * Summary of the loaded atlas.
+ *
+ * # Safety
+ * `h` live handle; `out` valid for writes.
+ */
+enum KodStatus kod_atlas_info(const struct KodAtlas *h, struct KodAtlasInfo *out);
+
+/**
+ * Rasterises `year` onto a `cols` x `rows` grid. `cells` must hold
+ * `cols * rows` entries (two-call pattern: `out_count` receives the size).
+ *
+ * # Safety
+ * `h` live handle; `cells` null or valid for `cap` entries; `out_count` and
+ * `out_year` valid for writes.
+ */
+enum KodStatus kod_atlas_raster(const struct KodAtlas *h,
+                                int32_t year,
+                                uint32_t cols,
+                                uint32_t rows,
+                                struct KodAtlasCell *cells,
+                                size_t cap,
+                                size_t *out_count,
+                                struct KodAtlasYear *out_year);
+
+/**
+ * JSON snapshot of `year` for the UI: coverage, gap reason, polities with
+ * name, layer and provenance, and the source credits (attribution).
+ *
+ * ```json
+ * {"year":476,"coverage":"covered","gap":null,
+ *  "polities":[{"id":1,"name":"…","layer":"de_facto","source":"A","record":"feature-12","license":"CC-BY-4.0"}],
+ *  "sources":[{"id":"A","name":"…","version":"…","attribution":"…"}]}
+ * ```
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap` bytes; `out_len` valid.
+ */
+enum KodStatus kod_atlas_year_json(const struct KodAtlas *h,
+                                   int32_t year,
+                                   uint8_t *buf,
+                                   size_t cap,
+                                   size_t *out_len);
 
 /**
  * Creates a setup against the M0 fixture atlas. `current_year` is the
