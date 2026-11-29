@@ -1,6 +1,7 @@
 #include "SKodScenarioPanel.h"
 
 #include "KodScenarioViewModel.h"
+#include "KodStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -12,27 +13,6 @@
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "KodScenario"
-
-namespace KodStyle
-{
-	// "Modernes HOI4": dark steel panels, warm brass/gold accents.
-	const FLinearColor Panel(0.012f, 0.016f, 0.018f, 0.96f);
-	const FLinearColor Section(0.035f, 0.042f, 0.046f, 1.f);
-	const FLinearColor Header(0.06f, 0.07f, 0.075f, 1.f);
-	const FLinearColor Button(0.045f, 0.052f, 0.058f, 1.f);
-	const FLinearColor Brass(0.58f, 0.40f, 0.16f, 1.f);
-	const FLinearColor BrassDim(0.30f, 0.21f, 0.09f, 1.f);
-	const FLinearColor Text(0.86f, 0.80f, 0.66f, 1.f);
-	const FLinearColor TextDim(0.55f, 0.53f, 0.48f, 1.f);
-	const FLinearColor Warning(0.85f, 0.45f, 0.18f, 1.f);
-
-	FSlateFontInfo Font(int32 Size, bool bBold = false)
-	{
-		return FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", Size);
-	}
-
-	const FSlateBrush* White() { return FCoreStyle::Get().GetBrush("WhiteBrush"); }
-}
 
 void SKodScenarioPanel::Construct(const FArguments& InArgs)
 {

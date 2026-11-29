@@ -11,7 +11,7 @@ static_assert(KOD_ATLAS_UNDECLARED == static_cast<uint32>(EKodAtlasCoverage::Und
 
 namespace
 {
-	EKodStatus ToStatus(KodStatus Status) { return static_cast<EKodStatus>(static_cast<int32>(Status)); }
+	EKodStatus AtlasStatus(KodStatus Status) { return static_cast<EKodStatus>(static_cast<int32>(Status)); }
 }
 
 FKodAtlas::~FKodAtlas()
@@ -70,7 +70,7 @@ EKodStatus FKodAtlas::LoadBytes(const TArray<uint8>& Bytes)
 	{
 		Atlas = Loaded;
 	}
-	return ToStatus(Status);
+	return AtlasStatus(Status);
 }
 
 EKodStatus FKodAtlas::Info(uint32& OutAssertions, uint32& OutBorders, uint32& OutSources, FString& OutChecksum) const
@@ -84,7 +84,7 @@ EKodStatus FKodAtlas::Info(uint32& OutAssertions, uint32& OutBorders, uint32& Ou
 		OutSources = Info.sources;
 		OutChecksum = FString::Printf(TEXT("%016llx%016llx"), Info.checksum.hi, Info.checksum.lo);
 	}
-	return ToStatus(Status);
+	return AtlasStatus(Status);
 }
 
 EKodStatus FKodAtlas::Raster(int32 Year, uint32 Cols, uint32 Rows, TArray<FKodAtlasCell>& OutCells, FKodAtlasYear& OutYear) const
@@ -96,7 +96,7 @@ EKodStatus FKodAtlas::Raster(int32 Year, uint32 Cols, uint32 Rows, TArray<FKodAt
 	const KodStatus Status = kod_atlas_raster(Atlas, Year, Cols, Rows, Raw.GetData(), static_cast<size_t>(Raw.Num()), &Count, &YearInfo);
 	if (Status != KOD_STATUS_OK)
 	{
-		return ToStatus(Status);
+		return AtlasStatus(Status);
 	}
 	OutCells.SetNum(static_cast<int32>(Count));
 	for (int32 i = 0; i < OutCells.Num(); ++i)
@@ -113,7 +113,7 @@ EKodStatus FKodAtlas::YearJson(int32 Year, FString& OutJson) const
 	KodStatus Status = kod_atlas_year_json(Atlas, Year, nullptr, 0, &Len);
 	if (Status != KOD_STATUS_BUFFER_TOO_SMALL && Status != KOD_STATUS_OK)
 	{
-		return ToStatus(Status);
+		return AtlasStatus(Status);
 	}
 	TArray<uint8> Buffer;
 	Buffer.SetNumUninitialized(static_cast<int32>(Len));
@@ -123,5 +123,5 @@ EKodStatus FKodAtlas::YearJson(int32 Year, FString& OutJson) const
 		const FUTF8ToTCHAR Converted(reinterpret_cast<const ANSICHAR*>(Buffer.GetData()), static_cast<int32>(Len));
 		OutJson = FString(Converted.Length(), Converted.Get());
 	}
-	return ToStatus(Status);
+	return AtlasStatus(Status);
 }
