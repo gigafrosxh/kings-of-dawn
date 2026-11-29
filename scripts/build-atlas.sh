@@ -14,7 +14,7 @@ cache=${1:?usage: scripts/build-atlas.sh <cache-dir> [current-year]}
 year=${2:-$(date +%Y)}
 ne=${3:-$(dirname "$cache")/natural-earth-v5.1.2}
 archive="$cache/cliopatria-v0.2.2.zip"
-expected=$(python3 -I -c 'import json,sys
+expected=$("${PYTHON:-python3}" -I -c 'import json,sys
 m=json.load(open("data/sources/manifest.json"))
 f=[f for s in m["sources"] if s["id"]=="A" for f in s["files"] if f["name"]=="cliopatria-v0.2.2.zip"][0]
 print(f["sha256"])')
@@ -24,7 +24,7 @@ if [ "$actual" != "$expected" ]; then
   exit 1
 fi
 land="$ne/ne_50m_land.geojson"
-land_expected=$(python3 -I -c 'import json
+land_expected=$("${PYTHON:-python3}" -I -c 'import json
 m=json.load(open("data/sources/manifest.json"))
 print([f for s in m["sources"] if s["id"]=="I" for f in s["files"] if f["name"]=="ne_50m_land.geojson"][0]["sha256"])')
 land_actual=$(shasum -a 256 "$land" | cut -d' ' -f1)
