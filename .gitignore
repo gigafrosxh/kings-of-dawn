@@ -28,3 +28,5 @@ unreal/Config/DefaultInput.ini
 
 # Generated atlas data (built by scripts/build-atlas.sh from the cached source archive)
 unreal/Content/Atlas/*.koda
+# GEBCO terrain raster (built by scripts/build-gebco-terrain.sh, staged by scripts/stage-gebco-terrain.sh)
+unreal/Content/Atlas/*.raw

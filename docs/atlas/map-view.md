@@ -36,8 +36,8 @@ Die Kartenansicht zeigt den ausgelieferten Atlas (`Content/Atlas/cliopatria.koda
 
 - Der Modus **Gelände** zeigt GEBCO_2026 mit einer abgestuften Höhenfarbskala und leichter Reliefschattierung. Hover zeigt die Höhe in Metern.
 - Das ausgelieferte Raster ist 4096 × 2048, nordorientiert, west-nach-ost, signed int16 in Metern. Es entsteht durch flächengewichtete Mittelung des globalen 15-Bogensekunden-Rasters.
-- Reproduktion: `python3 -m pip install -r scripts/requirements-gebco.txt`, danach `scripts/build-gebco-terrain.sh /pfad/zu/GEBCO_2026.zip`. Die Quelldatei ist 4 GB groß und wird nicht ins Repo kopiert. Das reduzierte Raster liegt in `unreal/Content/Atlas/` und wird mit dem Atlas als UFS gepackt.
-- Datencredit: GEBCO Bathymetric Compilation Group 2026, *The GEBCO_2026 Grid*, DOI [10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa](https://doi.org/10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa). Die Quelle ist Public Domain; die GEBCO-Attribution erscheint in den Kartenquellen.
+- Reproduktion: `python3 -m pip install -r scripts/requirements-gebco.txt`, danach `scripts/build-gebco-terrain.sh /pfad/zu/GEBCO_2026.zip`. Die Quelldatei ist 4 GB groß und wird nicht ins Repo kopiert. Das reduzierte Raster (16 MB) wird ebenfalls nicht committet: es liegt im Datencache unter `gebco-2026/` (Standard `../data-cache/gebco-2026`), `scripts/stage-gebco-terrain.sh` prüft seine SHA-256 gegen `data/sources/manifest.json` (`shipped_asset`) und kopiert es nach `unreal/Content/Atlas/`; `scripts/package-mac.sh` ruft das vor dem Packen auf. Fehlt das Raster im Editor, bleibt der Geländemodus ohne Höhen und meldet das im Hover.
+- Datencredit: GEBCO Bathymetric Compilation Group 2026, *The GEBCO_2026 Grid*, DOI [10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa](https://doi.org/10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa). Die Quelle ist Public Domain; die GEBCO-Attribution erscheint in den Kartenquellen. Nutzungsbedingungen: <https://www.gebco.net/data-products/gridded-bathymetry/terms-of-use> – kein Anschein offizieller Billigung durch GEBCO/IHO/IOC, das Raster ist als gemittelte Ableitung gekennzeichnet und nicht für Navigation geeignet.
 
 ## Grenzen dieser Version
 

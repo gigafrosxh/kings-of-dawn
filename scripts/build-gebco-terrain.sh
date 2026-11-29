@@ -3,7 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-archive=${1:?usage: scripts/build-gebco-terrain.sh <GEBCO_2026.zip>}
+archive=${1:?usage: scripts/build-gebco-terrain.sh <GEBCO_2026.zip> [output-dir]}
+# The raster is not committed; it lives in the data cache next to the Cliopatria
+# archive and scripts/stage-gebco-terrain.sh copies it into the Unreal project.
+out=${2:-../data-cache/gebco-2026}
+mkdir -p "$out"
 python=${PYTHON:-python3}
 expected=$("$python" -I -c 'import json
 m=json.load(open("data/sources/manifest.json"))
@@ -19,4 +23,4 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 unzip -q -j "$archive" GEBCO_2026.nc -d "$work"
 "$python" scripts/build-gebco-terrain.py "$work/GEBCO_2026.nc" \
-  unreal/Content/Atlas/gebco_2026_terrain_4096x2048_i16le.raw
+  "$out/gebco_2026_terrain_4096x2048_i16le.raw"

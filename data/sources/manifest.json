@@ -221,7 +221,7 @@
       "url": "https://www.gebco.net/data-products/gridded-bathymetry-data",
       "doi": "10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa",
       "version": "GEBCO_2026",
-      "attribution": "GEBCO Bathymetric Compilation Group 2026. GEBCO_2026 Grid. DOI: 10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa. Raster für Kings of Dawn gemittelt.",
+      "attribution": "GEBCO Bathymetric Compilation Group 2026 (2026). The GEBCO_2026 Grid - a continuous terrain model for oceans and land at 15 arc-second intervals. doi:10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa. Für Kings of Dawn auf 4096 × 2048 gemittelt.",
       "retrieved": "2026-11-29",
       "coverage": "global land and ocean elevation, 15 arc-second interval",
       "files": [
@@ -236,13 +236,22 @@
       "commercial_use": true,
       "share_alike": false,
       "obligations": [
-        "acknowledge GEBCO Bathymetric Compilation Group 2026 and DOI 10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa"
+        "acknowledge the source: GEBCO Bathymetric Compilation Group 2026, The GEBCO_2026 Grid, doi:10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa",
+        "do not suggest any official status or that GEBCO, the IHO or the IOC endorses Kings of Dawn",
+        "do not mislead others or misrepresent the GEBCO Grid or its source; state that the shipped raster is a reduced derivative",
+        "disclaimer: not for navigation or any purpose involving safety at sea; provided as is"
       ],
       "decision": "bundle",
       "conditions": [
         "ship the reduced raster only with the source credit in map credits and game data notices"
       ],
-      "notes": "Reduced to 4096 x 2048 by area-averaging source cells; shipped asset unreal/Content/Atlas/gebco_2026_terrain_4096x2048_i16le.raw has SHA-256 d488297ed6b9b32308d9baada8daca294f9e9ed3001bce7fbd818c2148caaa4a; raw source archive remains an external build input."
+      "notes": "Reduced to 4096 x 2048 by area-averaging source cells with scripts/build-gebco-terrain.sh. Neither the 4 GB archive nor the derived raster is committed: the raster is kept in the data cache (gebco-2026/) and staged by scripts/stage-gebco-terrain.sh during packaging.",
+      "terms_url": "https://www.gebco.net/data-products/gridded-bathymetry/terms-of-use",
+      "shipped_asset": {
+        "name": "gebco_2026_terrain_4096x2048_i16le.raw",
+        "sha256": "d488297ed6b9b32308d9baada8daca294f9e9ed3001bce7fbd818c2148caaa4a",
+        "format": "int16 little-endian, 4096 x 2048, north-up, metres"
+      }
     }
   ]
 }
