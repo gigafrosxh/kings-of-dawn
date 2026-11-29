@@ -2,8 +2,8 @@
 ; Built by scripts\package-win.ps1:
 ;   ISCC /DAppVersion=0.3.0 /DStageDir=...\StagedBuilds\Windows /DOutputDir=... /DOutputName=... KingsOfDawn.iss
 ; Installs the self-contained staged Shipping build (engine runtime, statically linked
-; Rust core, all map data in the pak) and silently runs the Unreal Engine prerequisites
-; installer (VC++ runtime, DirectX parts) when they are missing.
+; Rust core, all map data in the pak) and silently runs the Visual C++ runtime installer
+; staged by BuildCookRun -prereqs (UE 5.8: vc_redist.x64.exe), which skips itself when present.
 
 #ifndef AppVersion
   #error AppVersion is required (/DAppVersion=x.y.z)
@@ -51,7 +51,7 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "Manifest_*.txt"
+Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "Manifest_*.txt,vc_redist.arm64.exe"
 
 [Icons]
 Name: "{group}\Kings of Dawn"; Filename: "{app}\KingsOfDawn.exe"
@@ -60,7 +60,7 @@ Name: "{group}\{cm:UninstallProgram,Kings of Dawn}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Kings of Dawn"; Filename: "{app}\KingsOfDawn.exe"; Tasks: desktopicon
 
 [Run]
-; Engine prerequisites (VC++ runtime, DirectX parts); the bootstrapper skips what is present.
-Filename: "{app}\Engine\Extras\Redist\en-us\UEPrereqSetup_x64.exe"; Parameters: "/quiet /norestart"; \
+; Engine prerequisites: Visual C++ 2015-2022 runtime (x64); a no-op when it is already installed.
+Filename: "{app}\Engine\Extras\Redist\en-us\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; \
   StatusMsg: "Laufzeitkomponenten werden installiert …"; Flags: waituntilterminated
 Filename: "{app}\KingsOfDawn.exe"; Description: "{cm:LaunchProgram,Kings of Dawn}"; Flags: nowait postinstall skipifsilent

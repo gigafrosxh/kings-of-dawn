@@ -1,11 +1,11 @@
 # Windows-Build und Installer
 
-Baut das Shipping-Spiel für Windows x64 und daraus einen Inno-Setup-Installer, der alles Nötige mitbringt: Spiel, Engine-Laufzeit, alle Kartendaten (Cliopatria-Atlas, Natural Earth, GEBCO, Köppen-Geiger) und die Unreal-Laufzeitkomponenten (`UEPrereqSetup_x64.exe`: Visual C++ Redistributable, DirectX-Teile), die der Installer still nachinstalliert, falls sie fehlen.
+Baut das Shipping-Spiel für Windows x64 und daraus einen Inno-Setup-Installer, der alles Nötige mitbringt: Spiel, Engine-Laufzeit, alle Kartendaten (Cliopatria-Atlas, Natural Earth, GEBCO, Köppen-Geiger) und die Visual-C++-Laufzeit (`vc_redist.x64.exe`, von UE 5.8 per `-prereqs` bereitgestellt), die der Installer still nachinstalliert, falls sie fehlt.
 
 ## Einmalig einrichten
 1. Unreal Engine **5.8.4** (Epic Launcher), Visual Studio 2022 mit „Spieleentwicklung mit C++“ (MSVC v143, Windows SDK).
 2. Rust über rustup; `rust-toolchain.toml` pinnt 1.100.0.
-3. Git für Windows (bringt `bash`, `unzip`, `shasum` für `scripts/build-atlas.sh` mit).
+3. Git für Windows (bringt `bash`, `unzip`, `shasum` für `scripts/build-atlas.sh` mit). Das Paketskript ruft Git Bash direkt auf, nicht ein `bash` aus dem PATH (das ist oft WSL).
 4. Python 3 (python.org, mit `py`-Launcher).
 5. Inno Setup 6 (`ISCC.exe`).
 6. Datencache neben dem Repo anlegen (gleiche Struktur wie auf macOS, Prüfsummen stehen in `data/sources/manifest.json`):

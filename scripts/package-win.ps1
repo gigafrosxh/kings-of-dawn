@@ -28,7 +28,13 @@ function Require($name, $hint) {
   if (-not (Get-Command $name -ErrorAction SilentlyContinue)) { throw "$name not found: $hint" }
 }
 Require cargo "install Rust via rustup"
-Require bash "install Git for Windows (adds bash, unzip, shasum)"
+Require git "install Git for Windows (adds bash, unzip, shasum)"
+# Use Git Bash explicitly: a plain `bash` on PATH is often WSL (System32\bash.exe), which
+# cannot see the Windows cargo/python. shasum lives in usr\bin\core_perl.
+$gitRoot = Split-Path (Split-Path (Get-Command git).Source -Parent) -Parent
+$bash = Join-Path $gitRoot "bin\bash.exe"
+if (-not (Test-Path $bash)) { throw "Git Bash not found at $bash" }
+$env:PATH = "$gitRoot\usr\bin\core_perl;$gitRoot\usr\bin;$env:PATH"
 $python = Get-Command py -ErrorAction SilentlyContinue
 if (-not $python) { $python = Get-Command python -ErrorAction SilentlyContinue }
 if (-not $python) { throw "Python 3 not found (py or python)" }
@@ -45,7 +51,7 @@ if ($configured -ne $Version) { throw "VersionInfo in DefaultEngine.ini is $conf
 & scripts\build-ffi.ps1
 $env:PYTHON = ($python.Source -replace '\\', '/')
 $bashCache = ($CacheDir -replace '\\', '/')
-bash scripts/build-atlas.sh "$bashCache"
+& $bash scripts/build-atlas.sh "$bashCache"
 if ($LASTEXITCODE -ne 0) { throw "build-atlas.sh failed" }
 
 # Derived rasters from the data cache, checked against data/sources/manifest.json.
@@ -63,7 +69,7 @@ foreach ($pair in @(@("J", "gebco-2026"), @("K", "koppen-geiger-v2"))) {
 }
 
 # Shipping build; -prereqs stages the engine prerequisites installer
-# (Engine\Extras\Redist\en-us\UEPrereqSetup_x64.exe: VC++ runtime, DirectX parts).
+# (UE 5.8: Engine\Extras\Redist\en-us\vc_redist.x64.exe, the VC++ runtime).
 $staged = Join-Path $root "unreal\Saved\StagedBuilds\Windows"
 if (Test-Path $staged) { Remove-Item $staged -Recurse -Force }
 & $uat BuildCookRun "-project=$root\unreal\KingsOfDawn.uproject" -platform=Win64 "-clientconfig=$Config" `
@@ -73,11 +79,12 @@ git checkout -q -- unreal/Config/DefaultEngine.ini 2>$null
 
 $launcher = Join-Path $staged "KingsOfDawn.exe"
 if (-not (Test-Path $launcher)) { throw "missing $launcher" }
-$prereq = Join-Path $staged "Engine\Extras\Redist\en-us\UEPrereqSetup_x64.exe"
+$prereq = Join-Path $staged "Engine\Extras\Redist\en-us\vc_redist.x64.exe"
 if (-not (Test-Path $prereq)) { throw "missing $prereq (BuildCookRun -prereqs)" }
 $notices = Get-ChildItem $staged -Recurse -Filter "NOTICES.txt" | Select-Object -First 1
 if (-not $notices) { throw "no NOTICES.txt in the staged build" }
-Copy-Item $notices.FullName (Join-Path $staged "NOTICES.txt") -Force
+$rootNotices = Join-Path $staged "NOTICES.txt"
+if ($notices.FullName -ne $rootNotices) { Copy-Item $notices.FullName $rootNotices -Force }
 Copy-Item docs\install\LIESMICH-Windows.txt (Join-Path $staged "LIESMICH.txt") -Force
 
 # Installer + checksums.

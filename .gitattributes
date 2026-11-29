@@ -1,3 +1,6 @@
 # Regression fixtures are binary; never normalise line endings.
 *.kodsave binary
 *.kodreplay binary
+
+# Shell scripts run under Git Bash on Windows; CRLF breaks them.
+*.sh text eol=lf
