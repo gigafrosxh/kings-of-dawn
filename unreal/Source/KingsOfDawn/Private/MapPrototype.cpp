@@ -64,17 +64,17 @@ void AMapPrototypePawn::BeginPlay()
         {
             for (int32 X = 0; X < Side; X += Stride)
             {
-                const int32 Owner = (X / 10 + 3 * (Y / 10)) % Colors;
+                const int32 OwnerId = (X / 10 + 3 * (Y / 10)) % Colors;
                 const FVector Center((X + Stride * .5) * CellSize - HalfWidth, (Y + Stride * .5) * CellSize - HalfWidth, 0);
-                Groups[Owner].Emplace(FQuat::Identity, Center, FVector(Stride * .98, Stride * .98, .01));
+                Groups[OwnerId].Emplace(FQuat::Identity, Center, FVector(Stride * .98, Stride * .98, .01));
             }
         }
-        for (int32 Owner = 0; Owner < Colors; ++Owner)
+        for (int32 OwnerId = 0; OwnerId < Colors; ++OwnerId)
         {
-            auto* Layer = TileLayers[Level * Colors + Owner].Get();
+            auto* Layer = TileLayers[Level * Colors + OwnerId].Get();
             if (auto* Material = Layer->CreateDynamicMaterialInstance(0))
-                Material->SetVectorParameterValue(TEXT("Color"), Palette[Owner]);
-            Layer->AddInstances(Groups[Owner], false, false, false);
+                Material->SetVectorParameterValue(TEXT("Color"), Palette[OwnerId]);
+            Layer->AddInstances(Groups[OwnerId], false, false, false);
             Layer->SetVisibility(Level == 0);
         }
     }

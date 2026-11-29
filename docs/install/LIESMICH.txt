@@ -41,6 +41,21 @@ Verändert: Koordinaten auf Mikrograd gerundet; nur Einträge vom Typ POLITY,
 Bündnisse entfernt; Gesamtgebilde („(…)“) als Anspruchsebene; Teilflächen
 ohne Fläche entfernt; auf ein 100 × 100-Raster abgebildet.
 
+Natural Earth Landflächen 1:50m v5.1.2 (naturalearthdata.com), Public Domain.
+
+GEBCO Bathymetric Compilation Group 2026 (2026). The GEBCO_2026 Grid – a
+continuous terrain model for oceans and land at 15 arc-second intervals.
+doi:10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa. Public Domain
+(https://www.gebco.net/data-products/gridded-bathymetry/terms-of-use).
+Für das Spiel auf 4096 × 2048 gemittelt. Nicht für Navigation geeignet;
+keine Billigung durch GEBCO, IHO oder IOC.
+
+Beck, H. E. et al. (2023). High-resolution (1 km) Köppen-Geiger maps for
+1901–2099 based on constrained CMIP6 projections. Scientific Data 10, 724,
+doi:10.1038/s41597-023-02549-6; Daten doi:10.6084/m9.figshare.21789074.v2,
+lizenziert unter CC BY 4.0. Verwendet: 0,1°-Karte 1991–2020 (heutiges
+Klima, keine historische Rekonstruktion).
+
 Hinweise zu Drittanbieter-Software (Unreal Engine u. a.) stehen in der App
 unter KingsOfDawn.app/Contents/UE/NOTICES.txt.
 

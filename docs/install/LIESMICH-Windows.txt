@@ -1,0 +1,51 @@
+Kings of Dawn – Installation (Windows)
+
+Voraussetzungen
+- Windows 10 oder 11, 64 Bit
+- Grafikkarte mit DirectX 12 (Feature Level SM6)
+- etwa 1 GB freier Speicher
+
+Installation
+Starten Sie KingsOfDawn-v<Version>-windows-x64-shipping-setup.exe und folgen
+Sie dem Assistenten. Der Installer richtet alles Nötige ein: Er installiert
+bei Bedarf die Laufzeitkomponenten der Unreal Engine (Visual C++
+Redistributable, DirectX-Komponenten) still mit und legt Verknüpfungen im
+Startmenü und optional auf dem Desktop an. Alle Spieldaten (Atlas,
+Küstenlinien, Gelände, Klima) sind enthalten; nichts muss nachgeladen werden.
+
+Der Installer ist nicht signiert. Zeigt Windows SmartScreen „Der Computer
+wurde durch Windows geschützt“, wählen Sie „Weitere Informationen“ und dann
+„Trotzdem ausführen“.
+
+Deinstallieren
+Einstellungen → Apps → Installierte Apps → Kings of Dawn → Deinstallieren.
+Einstellungen und Spielstände liegen unter
+  %LOCALAPPDATA%\KingsOfDawn
+
+Daten und Lizenzen
+Enthält Daten aus Cliopatria v0.2.2 von Ed Chalstrey, James Bennett und der
+Seshat Global History Databank, DOI 10.5281/zenodo.24518977, lizenziert
+unter CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+Verändert: Koordinaten auf Mikrograd gerundet; nur Einträge vom Typ POLITY,
+Bündnisse entfernt; Gesamtgebilde („(…)“) als Anspruchsebene; Teilflächen
+ohne Fläche entfernt; auf ein 100 × 100-Raster abgebildet.
+
+Natural Earth Landflächen 1:50m v5.1.2 (naturalearthdata.com), Public Domain.
+
+GEBCO Bathymetric Compilation Group 2026 (2026). The GEBCO_2026 Grid – a
+continuous terrain model for oceans and land at 15 arc-second intervals.
+doi:10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa. Public Domain
+(https://www.gebco.net/data-products/gridded-bathymetry/terms-of-use).
+Für das Spiel auf 4096 × 2048 gemittelt. Nicht für Navigation geeignet;
+keine Billigung durch GEBCO, IHO oder IOC.
+
+Beck, H. E. et al. (2023). High-resolution (1 km) Köppen-Geiger maps for
+1901–2099 based on constrained CMIP6 projections. Scientific Data 10, 724,
+doi:10.1038/s41597-023-02549-6; Daten doi:10.6084/m9.figshare.21789074.v2,
+lizenziert unter CC BY 4.0. Verwendet: 0,1°-Karte 1991–2020 (heutiges
+Klima, keine historische Rekonstruktion).
+
+Hinweise zu Drittanbieter-Software (Unreal Engine u. a.) stehen im
+Installationsordner unter NOTICES.txt.
+
+Projekt und Fehlermeldungen: https://github.com/gigafrosxh/kings-of-dawn
