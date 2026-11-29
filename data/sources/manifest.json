@@ -37,6 +37,7 @@
         "credit creators (Ed Chalstrey, James Bennett; Seshat Global History Databank) with DOI and license in game credits and data notice",
         "mark modifications"
       ],
+      "attribution": "Cliopatria v0.2.2 – Ed Chalstrey, James Bennett; Seshat Global History Databank. DOI 10.5281/zenodo.24518977. Lizenz: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).",
       "decision": "bundle",
       "conditions": [
         "before import: check release notes/README inside the archive for sub-sources with different terms",
@@ -77,6 +78,7 @@
       "obligations": [
         "attribution not required; credit 'OpenHistoricalMap contributors' anyway"
       ],
+      "attribution": "OpenHistoricalMap-Mitwirkende (https://www.openhistoricalmap.org). Lizenz: CC0 1.0, sofern beim Objekt nicht anders angegeben.",
       "decision": "bundle-filtered",
       "conditions": [
         "import only elements without a license= tag or with license=CC0",
@@ -125,6 +127,7 @@
       "obligations": [
         "none; optional credit 'Made with Natural Earth'"
       ],
+      "attribution": "Made with Natural Earth (https://www.naturalearthdata.com). Gemeinfrei (Public Domain).",
       "decision": "bundle",
       "conditions": [
         "do not import the third-party layers with separate release notes (Washington Post, EC JRC rivers/lakes Europe, XNR roads, IMA time zones)",
@@ -146,6 +149,7 @@
         "credit 'geoBoundaries' with link www.geoboundaries.org in game credits",
         "cite Runfola et al. 2020, PLoS ONE 15(4): e0231866"
       ],
+      "attribution": "geoBoundaries (www.geoboundaries.org); Runfola et al. 2020, PLoS ONE 15(4): e0231866. Lizenz: CC BY 4.0 (je Grenze angegeben).",
       "decision": "conditional",
       "conditions": [
         "per-boundary license record must be CC BY 4.0 (or more permissive) to ship",

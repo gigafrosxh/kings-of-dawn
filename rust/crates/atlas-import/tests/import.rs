@@ -90,7 +90,25 @@ fn provenance_and_license_are_recorded() {
     }
     let src = atlas.manifest().get("A").unwrap();
     assert!(src.commercial_use);
-    assert!(src.attribution.contains("credit creators"));
+    // #76: the credits show the attribution text, not the manifest's obligations.
+    for part in [
+        "Ed Chalstrey",
+        "James Bennett",
+        "Seshat",
+        "10.5281/zenodo.24518977",
+        "CC BY 4.0",
+    ] {
+        assert!(
+            src.attribution.contains(part),
+            "{part} missing in {}",
+            src.attribution
+        );
+    }
+    assert!(
+        !src.attribution.contains("credit creators"),
+        "obligation text leaked: {}",
+        src.attribution
+    );
 }
 
 #[test]
@@ -200,4 +218,29 @@ fn cliopatria_acceptance() {
     for r in &results {
         assert!(r.failures.is_empty(), "{r}");
     }
+}
+
+#[test]
+fn modifications_are_marked_in_the_attribution() {
+    let cfg_text = CONFIG.replace(
+        "\"precision\": \"year\"",
+        "\"precision\": \"year\", \"modifications\": \"Koordinaten gerundet\"",
+    );
+    let cfg = parse_config(&cfg_text, MANIFEST).unwrap();
+    assert!(
+        cfg.source
+            .attribution
+            .ends_with("Verändert: Koordinaten gerundet"),
+        "{}",
+        cfg.source.attribution
+    );
+}
+
+#[test]
+fn shipped_source_without_attribution_is_refused() {
+    let manifest = MANIFEST.replace(
+        "\"attribution\": \"Cliopatria",
+        "\"attribution_missing\": \"Cliopatria",
+    );
+    assert!(source_from_manifest(&manifest, "A", "CC-BY-4.0").is_err());
 }

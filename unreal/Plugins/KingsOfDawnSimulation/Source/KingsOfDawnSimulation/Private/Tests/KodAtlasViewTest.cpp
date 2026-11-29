@@ -73,6 +73,17 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("reference year"), D[0].ToString(), FString(TEXT("476 n. Chr.")));
 	TestTrue(TEXT("dataset"), D[1].ToString().Contains(TEXT("Cliopatria")));
 	TestTrue(TEXT("keyboard focus"), Panel->SupportsKeyboardFocus());
+
+	// #76: credits carry a CC BY attribution with creators, DOI, license and the modifications.
+	if (TestTrue(TEXT("sources"), VM->GetSources().Num() > 0))
+	{
+		const FString& Credit = VM->GetSources()[0].Attribution;
+		for (const TCHAR* Part : {TEXT("Ed Chalstrey"), TEXT("10.5281/zenodo.24518977"), TEXT("CC BY 4.0"), TEXT("Verändert:")})
+		{
+			TestTrue(FString::Printf(TEXT("credit contains %s"), Part), Credit.Contains(Part));
+		}
+		TestFalse(TEXT("no obligation text"), Credit.Contains(TEXT("credit creators")));
+	}
 	return true;
 }
 
