@@ -1,0 +1,47 @@
+Kings of Dawn – Installation (macOS)
+====================================
+
+Voraussetzungen
+- Mac mit Apple-Silicon-Chip (M1 oder neuer)
+- macOS 14 (Sonoma) oder neuer
+- etwa 1 GB freier Speicher
+
+Weitere Programme oder Downloads sind nicht nötig. Die App enthält alles
+zum Spielen: Engine-Laufzeit, Simulation und den historischen Atlas
+(Cliopatria v0.2.2).
+
+Installieren
+1. Ziehen Sie „KingsOfDawn“ auf den Ordner „Programme“ (Applications).
+2. Werfen Sie danach das Laufwerk „Kings of Dawn“ im Finder aus.
+
+Erster Start
+Die App ist nicht von Apple notarisiert. macOS blockiert deshalb den
+ersten Start mit dem Hinweis, dass die App nicht überprüft werden kann.
+So öffnen Sie sie trotzdem:
+1. Öffnen Sie „KingsOfDawn“ im Ordner „Programme“ einmal per Doppelklick
+   und schließen Sie die Warnung mit „Fertig“.
+2. Öffnen Sie Systemeinstellungen > Datenschutz & Sicherheit.
+3. Klicken Sie unten bei „KingsOfDawn“ auf „Trotzdem öffnen“ und bestätigen
+   Sie mit Ihrem Passwort oder Touch ID.
+Danach startet die App normal.
+
+Alternativ im Terminal:
+  xattr -dr com.apple.quarantine /Applications/KingsOfDawn.app
+
+Deinstallieren
+Ziehen Sie /Applications/KingsOfDawn.app in den Papierkorb. Einstellungen
+und Spielstände liegen unter
+  ~/Library/Containers/io.github.gigafrosxh.KingsOfDawn
+
+Daten und Lizenzen
+Enthält Daten aus Cliopatria v0.2.2 von Ed Chalstrey, James Bennett und der
+Seshat Global History Databank, DOI 10.5281/zenodo.24518977, lizenziert
+unter CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+Verändert: Koordinaten auf Mikrograd gerundet; nur Einträge vom Typ POLITY,
+Bündnisse entfernt; Gesamtgebilde („(…)“) als Anspruchsebene; Teilflächen
+ohne Fläche entfernt; auf ein 100 × 100-Raster abgebildet.
+
+Hinweise zu Drittanbieter-Software (Unreal Engine u. a.) stehen in der App
+unter KingsOfDawn.app/Contents/UE/NOTICES.txt.
+
+Projekt und Fehlermeldungen: https://github.com/gigafrosxh/kings-of-dawn
