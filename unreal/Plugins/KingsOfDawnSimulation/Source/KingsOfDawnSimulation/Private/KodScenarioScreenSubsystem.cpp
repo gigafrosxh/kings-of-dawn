@@ -6,6 +6,8 @@
 #include "GameFramework/PlayerController.h"
 #include "KingsOfDawnSimulationLog.h"
 #include "KodScenarioViewModel.h"
+#include "KodScreenshot.h"
+#include "KodAtlasViewSubsystem.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -21,7 +23,7 @@
 void UKodScenarioScreenSubsystem::PlayerControllerChanged(APlayerController* NewPlayerController)
 {
 	Super::PlayerControllerChanged(NewPlayerController);
-	if (NewPlayerController == nullptr || Panel.IsValid() || FParse::Param(FCommandLine::Get(), TEXT("KodFfiSmoke")) || FParse::Param(FCommandLine::Get(), TEXT("KodAtlasSmoke")) || FParse::Param(FCommandLine::Get(), TEXT("KodNoScenarioScreen")))
+	if (NewPlayerController == nullptr || Panel.IsValid() || FParse::Param(FCommandLine::Get(), TEXT("KodFfiSmoke")) || FParse::Param(FCommandLine::Get(), TEXT("KodAtlasSmoke")) || FParse::Param(FCommandLine::Get(), TEXT("KodAtlasView")) || FParse::Param(FCommandLine::Get(), TEXT("KodNoScenarioScreen")))
 	{
 		return;
 	}
@@ -86,45 +88,19 @@ void UKodScenarioScreenSubsystem::HandleStarted()
 	SaveSetup();
 	UE_LOG(LogKodSimulation, Log, TEXT("Scenario confirmed: %s, polity %u, dataset %s %s"),
 		*ViewModel->GetView().YearLabel, ViewModel->GetView().SelectedPolity, *ViewModel->GetView().DatasetId, *ViewModel->GetView().DatasetVersion);
+	const int32 StartYear = ViewModel->GetView().Year;
+	APlayerController* PC = Controller.Get();
 	Hide();
+	// F-02: continue on the historical atlas map at the chosen start year.
+	if (UKodAtlasViewSubsystem* Atlas = GetLocalPlayer() ? GetLocalPlayer()->GetSubsystem<UKodAtlasViewSubsystem>() : nullptr)
+	{
+		Atlas->Show(PC, StartYear);
+	}
 }
 
 bool UKodScenarioScreenSubsystem::CaptureWindow(const FString& Path) const
 {
-	// Slate capture of the whole game window (viewport + UI); works in editor -game
-	// and packaged builds alike (#63), unlike FScreenshotRequest.
-	UGameViewportClient* Viewport = GetLocalPlayer() ? GetLocalPlayer()->ViewportClient : nullptr;
-	const TSharedPtr<SWindow> Window = Viewport ? Viewport->GetWindow() : nullptr;
-	TArray<FColor> Pixels;
-	FIntVector Size;
-	if (!Window.IsValid() || !FSlateApplication::Get().TakeScreenshot(Window.ToSharedRef(), Pixels, Size) || Pixels.Num() == 0)
-	{
-		UE_LOG(LogKodSimulation, Error, TEXT("Scenario screenshot failed: no window capture"));
-		return false;
-	}
-	for (FColor& Pixel : Pixels)
-	{
-		Pixel.A = 255;
-	}
-	const FImageView Image(Pixels.GetData(), Size.X, Size.Y);
-	TArray64<uint8> Png;
-	if (!FImageUtils::CompressImage(Png, TEXT("png"), Image))
-	{
-		UE_LOG(LogKodSimulation, Error, TEXT("Scenario screenshot failed: PNG encoding"));
-		return false;
-	}
-	// Packaged macOS builds run in the App Sandbox and may not write outside their
-	// container; fall back to the game's screenshot directory and log the real path.
-	FString Target = FPaths::IsRelative(Path) ? FPaths::Combine(FPaths::ScreenShotDir(), Path) : Path;
-	bool bSaved = FFileHelper::SaveArrayToFile(Png, *Target);
-	if (!bSaved)
-	{
-		Target = FPaths::Combine(FPaths::ScreenShotDir(), FPaths::GetCleanFilename(Path));
-		bSaved = FFileHelper::SaveArrayToFile(Png, *Target);
-	}
-	Target = FPaths::ConvertRelativePathToFull(Target);
-	UE_LOG(LogKodSimulation, Display, TEXT("Scenario screenshot %s: %s (%dx%d)"), bSaved ? TEXT("written") : TEXT("FAILED"), *Target, Size.X, Size.Y);
-	return bSaved;
+	return KodCaptureWindow(GetLocalPlayer(), Path);
 }
 
 bool UKodScenarioScreenSubsystem::SaveSetup() const
