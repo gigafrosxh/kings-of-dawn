@@ -22,6 +22,7 @@
 #![deny(clippy::float_arithmetic)]
 #![warn(missing_docs)]
 
+pub mod acceptance;
 pub mod geometry;
 pub mod interval;
 pub mod model;

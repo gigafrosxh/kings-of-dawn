@@ -6,12 +6,14 @@
 //!   "source_id": "A", "record_license": "CC-BY-4.0",
 //!   "fields": {"key": "Name", "name": "Name", "from": "FromYear", "to": "ToYear", "record": "Id"},
 //!   "years": "historical", "to_inclusive": true,
-//!   "quality": "reconstructed", "precision": "year"
+//!   "quality": "reconstructed", "precision": "year",
+//!   "filter": {"field": "Type", "equals": "POLITY"},
+//!   "gaps": [{"from": 2025, "to": 10000, "reason": "..."}]
 //! }
 //! ```
 
 use kod_atlas::{Precision, SourceDecision, SourceEntry};
-use kod_scenario::atlas::DataQuality;
+use kod_scenario::atlas::{CoverageGap, DataQuality};
 
 use crate::import::{FieldMap, ImportConfig, YearConvention};
 use crate::json::{self, Value};
@@ -65,6 +67,20 @@ pub fn source_from_manifest(
     })
 }
 
+fn gap(g: &Value) -> Result<CoverageGap, String> {
+    let year = |k: &str| {
+        g.get(k)
+            .and_then(Value::as_num)
+            .and_then(crate::decimal::to_int)
+            .ok_or_else(|| format!("config: gap needs integer {k}"))
+    };
+    Ok(CoverageGap {
+        from: year("from")?,
+        to: year("to")?,
+        reason: str_field(g, "reason")?.to_string(),
+    })
+}
+
 /// Parses the import configuration.
 pub fn parse_config(config: &str, manifest: &str) -> Result<ImportConfig, String> {
     let c = json::parse(config).map_err(|e| format!("config: {e}"))?;
@@ -104,6 +120,20 @@ pub fn parse_config(config: &str, manifest: &str) -> Result<ImportConfig, String
         to_inclusive: matches!(c.get("to_inclusive"), Some(Value::Bool(true))),
         quality,
         precision,
-        gaps: Vec::new(),
+        gaps: match c.get("gaps").and_then(Value::as_arr) {
+            Some(gaps) => gaps.iter().map(gap).collect::<Result<_, _>>()?,
+            None => Vec::new(),
+        },
+        de_jure_name_prefix: c
+            .get("de_jure_name_prefix")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        filter: match c.get("filter") {
+            Some(f) => Some((
+                str_field(f, "field")?.to_string(),
+                str_field(f, "equals")?.to_string(),
+            )),
+            None => None,
+        },
     })
 }

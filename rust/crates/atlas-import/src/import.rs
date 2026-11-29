@@ -66,6 +66,13 @@ pub struct ImportConfig {
     pub precision: Precision,
     /// Declared coverage gaps.
     pub gaps: Vec<CoverageGap>,
+    /// Only features whose property `.0` equals `.1` are imported; the others
+    /// are listed as excluded (e.g. `Type = POLITY` drops alliance records).
+    pub filter: Option<(String, String)>,
+    /// Features whose name starts with this prefix are composite entities
+    /// (e.g. Cliopatria's "(British Empire)") and go to the de jure layer;
+    /// all others are de facto.
+    pub de_jure_name_prefix: Option<String>,
 }
 
 /// Why the whole import failed.
@@ -111,10 +118,15 @@ pub struct Exclusion {
 pub struct ImportReport {
     /// Features in the input.
     pub features: usize,
-    /// Features imported.
+    /// Features imported as polity assertions (with or without territory).
     pub imported: usize,
     /// Excluded features with reasons, in input order.
     pub excluded: Vec<Exclusion>,
+    /// Imported features whose territory is missing because the geometry is
+    /// invalid; the polity assertion is kept so the gap is explicit.
+    pub missing_territory: Vec<Exclusion>,
+    /// Imported features whose degenerate parts were removed: (record, rings removed).
+    pub repaired: Vec<(String, usize)>,
     /// Polity key → assigned id (ids follow the sorted keys, starting at 1).
     pub polity_ids: BTreeMap<String, PolityId>,
 }
@@ -124,6 +136,14 @@ impl fmt::Display for ImportReport {
         writeln!(f, "features: {}", self.features)?;
         writeln!(f, "imported: {}", self.imported)?;
         writeln!(f, "polities: {}", self.polity_ids.len())?;
+        writeln!(f, "repaired: {}", self.repaired.len())?;
+        for (record, rings) in &self.repaired {
+            writeln!(f, "  {record}: removed {rings} degenerate ring(s)")?;
+        }
+        writeln!(f, "missing territory: {}", self.missing_territory.len())?;
+        for e in &self.missing_territory {
+            writeln!(f, "  {}: {}", e.record, e.reason)?;
+        }
         writeln!(f, "excluded: {}", self.excluded.len())?;
         for e in &self.excluded {
             writeln!(f, "  {}: {}", e.record, e.reason)?;
@@ -133,11 +153,14 @@ impl fmt::Display for ImportReport {
 }
 
 struct Candidate {
+    dropped: usize,
     key: String,
     record: String,
     name: String,
     interval: ValidityInterval,
-    geometry: MultiPolygon,
+    /// `Err(reason)` when the geometry is invalid: the polity still exists in
+    /// this interval, but its territory is missing and reported.
+    geometry: Result<MultiPolygon, String>,
 }
 
 /// Imports a GeoJSON FeatureCollection.
@@ -167,8 +190,23 @@ pub fn import_geojson(
             .and_then(|k| props.get(k))
             .and_then(scalar)
             .unwrap_or_else(|| format!("feature-{i}"));
+        if let Some((field, value)) = &cfg.filter {
+            let actual = props.get(field).and_then(scalar).unwrap_or_default();
+            if actual != *value {
+                report.excluded.push(Exclusion {
+                    record,
+                    reason: format!("filtered: {field} = {actual:?}, expected {value:?}"),
+                });
+                continue;
+            }
+        }
         match candidate(f, props, cfg, record.clone()) {
-            Ok(c) => candidates.push(c),
+            Ok(c) => {
+                if c.dropped > 0 {
+                    report.repaired.push((c.record.clone(), c.dropped));
+                }
+                candidates.push(c);
+            }
             Err(reason) => report.excluded.push(Exclusion { record, reason }),
         }
     }
@@ -210,6 +248,10 @@ pub fn import_geojson(
             record: c.record.clone(),
             license: cfg.record_license.clone(),
         };
+        let layer = match &cfg.de_jure_name_prefix {
+            Some(prefix) if c.name.starts_with(prefix.as_str()) => Layer::DeJure,
+            _ => Layer::DeFacto,
+        };
         polities.push(PolityAssertion {
             polity,
             name: c.name,
@@ -217,20 +259,31 @@ pub fn import_geojson(
             quality: cfg.quality,
             source: source.clone(),
         });
+        let geometry = match c.geometry {
+            Ok(g) => g,
+            Err(reason) => {
+                report.missing_territory.push(Exclusion {
+                    record: c.record.clone(),
+                    reason,
+                });
+                last = Some((c.key, c.interval, c.record));
+                continue;
+            }
+        };
         let id = BorderId::new(u32::try_from(borders.len() + 1).expect("border count fits u32"));
         borders.push(BorderVersion {
             id,
             polity,
-            layer: Layer::DeFacto,
+            layer,
             interval: c.interval,
             certainty: Certainty::Certain,
             precision: cfg.precision,
-            geometry: c.geometry,
+            geometry,
             source,
         });
         last = Some((c.key, c.interval, c.record));
     }
-    report.imported = borders.len();
+    report.imported = polities.len();
     let manifest = SourceManifest {
         sources: vec![cfg.source.clone()],
     };
@@ -293,17 +346,46 @@ fn candidate(
     }
     let interval =
         ValidityInterval::new(from, to).ok_or_else(|| format!("empty interval [{from}, {to})"))?;
-    let geometry = geometry(f.get("geometry").ok_or("missing geometry")?)?;
-    geometry
-        .validate()
-        .map_err(|e| format!("invalid geometry after rounding: {e}"))?;
+    let mut geometry = geometry(f.get("geometry").ok_or("missing geometry")?)?;
+    let dropped = drop_degenerate(&mut geometry);
+    let geometry = if geometry.0.is_empty() {
+        Err("only degenerate parts (fewer than 3 distinct points or zero area)".to_string())
+    } else {
+        geometry
+            .validate()
+            .map(|()| geometry)
+            .map_err(|e| format!("invalid geometry after rounding: {e}"))
+    };
     Ok(Candidate {
         key,
         record,
         name,
         interval,
         geometry,
+        dropped,
     })
+}
+
+fn degenerate(r: &Ring) -> bool {
+    r.0.len() < 4 || r.doubled_signed_area() == 0
+}
+
+/// Removes parts that collapsed to a line or point after rounding (or were
+/// degenerate in the source). Returns how many rings were removed; the caller
+/// reports this as a repair.
+fn drop_degenerate(g: &mut MultiPolygon) -> usize {
+    let mut dropped = 0;
+    g.0.retain_mut(|poly| {
+        if degenerate(&poly.exterior) {
+            dropped += 1 + poly.holes.len();
+            return false;
+        }
+        let before = poly.holes.len();
+        poly.holes.retain(|h| !degenerate(h));
+        dropped += before - poly.holes.len();
+        true
+    });
+    dropped
 }
 
 fn geometry(g: &Value) -> Result<MultiPolygon, String> {
