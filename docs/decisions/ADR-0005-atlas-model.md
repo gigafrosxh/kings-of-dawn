@@ -54,4 +54,13 @@ F-02 verlangt zeitabhängige Grenzen mit Herkunftsnachweis, getrennte Ebenen fü
   - oder es sich mit einem anderen Feature desselben Staats zeitlich überschneidet.
   Erhalten bleibt nur das Entfernen doppelter Punkte, die erst durch das Runden entstehen.
 - **IDs:** Staats-IDs folgen den sortierten Schlüsseln (ab 1), Grenz-IDs der sortierten Reihenfolge nach Staat und Intervall. Eine dauerhafte ID-Registry über Datensatzversionen hinweg folgt mit den echten Daten.
-- Die Feldnamen der Cliopatria-Konfiguration werden erst nach dem Download gegen das echte Archiv festgelegt. Bis dahin prüft eine synthetische Fixture die Pipeline.
+- Die Cliopatria-Konfiguration steht in `data/import/cliopatria-v0.2.2.json`, der Abnahmebericht in `docs/atlas/acceptance-cliopatria-v0.2.2.md`.
+
+## Nachtrag: Erkenntnisse aus dem echten Import (2026-11-29)
+
+- **Geometrieregeln nach OGC:** Ein Loch darf den Außenring oder ein anderes Loch in genau einem Punkt berühren. Kreuzen, gemeinsame Kanten und mehrere Berührpunkte bleiben ungültig.
+- **Protokollierte Reparatur:** Ringe ohne Fläche oder mit weniger als drei verschiedenen Punkten nach dem Runden werden entfernt. Der Bericht zählt sie je Datensatz (`repaired`).
+- **Ungültige Geometrie:** Die Zusicherung des Staats bleibt erhalten, nur die Grenzversion fehlt. Der Bericht führt sie unter `missing territory`. Die Lücke ist damit je Staat sichtbar, nicht still.
+- **Filter und Ebenen je Quelle:** Ein `filter` (z. B. `Type = POLITY`) schließt Bündnisse aus. Mit `de_jure_name_prefix` landen übergeordnete Gesamtgebilde auf der Anspruchsebene.
+- **Deklarierte Lücken** stehen in der Import-Konfiguration (`gaps`).
+- **Abnahme:** `kod_atlas::acceptance` prüft die 22 Jahrhundert-Referenzjahre, 2024 und das aktuelle Jahr. Aufruf über `kod-atlas-import check`.

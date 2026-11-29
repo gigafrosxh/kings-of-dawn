@@ -28,48 +28,50 @@ Für jedes Jahrhundert: automatisiert die aktuellste lizenzgeeignete Version der
 
 |---|---|---|---|
 
-| 100–1 v. Chr. | 100 v. Chr. | A, B, C, G | Import & QA offen |
+| 100–1 v. Chr. | 100 v. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 1–100 n. Chr. | 1 n. Chr. | A, B, C, G | Import & QA offen |
+| 1–100 n. Chr. | 1 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 101–200 n. Chr. | 101 n. Chr. | A, B, C, G | Import & QA offen |
+| 101–200 n. Chr. | 101 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 201–300 n. Chr. | 201 n. Chr. | A, B, C, G | Import & QA offen |
+| 201–300 n. Chr. | 201 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 301–400 n. Chr. | 301 n. Chr. | A, B, C, G | Import & QA offen |
+| 301–400 n. Chr. | 301 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 401–500 n. Chr. | 401 n. Chr. | A, B, C, G | Import & QA offen |
+| 401–500 n. Chr. | 401 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 501–600 n. Chr. | 501 n. Chr. | A, B, C, G | Import & QA offen |
+| 501–600 n. Chr. | 501 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 601–700 n. Chr. | 601 n. Chr. | A, B, C, G | Import & QA offen |
+| 601–700 n. Chr. | 601 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 701–800 n. Chr. | 701 n. Chr. | A, B, C, G | Import & QA offen |
+| 701–800 n. Chr. | 701 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 801–900 n. Chr. | 801 n. Chr. | A, B, C, G | Import & QA offen |
+| 801–900 n. Chr. | 801 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 901–1000 n. Chr. | 901 n. Chr. | A, B, C, G | Import & QA offen |
+| 901–1000 n. Chr. | 901 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 1001–1100 n. Chr. | 1001 n. Chr. | A, B, C, G | Import & QA offen |
+| 1001–1100 n. Chr. | 1001 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 1101–1200 n. Chr. | 1101 n. Chr. | A, B, C, G | Import & QA offen |
+| 1101–1200 n. Chr. | 1101 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 1201–1300 n. Chr. | 1201 n. Chr. | A, B, C, G | Import & QA offen |
+| 1201–1300 n. Chr. | 1201 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 1301–1400 n. Chr. | 1301 n. Chr. | A, B, C, G | Import & QA offen |
+| 1301–1400 n. Chr. | 1301 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 1401–1500 n. Chr. | 1401 n. Chr. | A, B, C, G | Import & QA offen |
+| 1401–1500 n. Chr. | 1401 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 1501–1600 n. Chr. | 1501 n. Chr. | A, B, C, G | Import & QA offen |
+| 1501–1600 n. Chr. | 1501 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 1601–1700 n. Chr. | 1601 n. Chr. | A, B, C, G | Import & QA offen |
+| 1601–1700 n. Chr. | 1601 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 1701–1800 n. Chr. | 1701 n. Chr. | A, B, C, G | Import & QA offen |
+| 1701–1800 n. Chr. | 1701 n. Chr. | A, B, C, G | A importiert und geprüft (2026-11-29); B, C offen |
 
-| 1801–1900 n. Chr. | 1801 n. Chr. | A, B, C, D, G | Import & QA offen |
+| 1801–1900 n. Chr. | 1801 n. Chr. | A, B, C, D, G | A importiert und geprüft (2026-11-29); B, C offen; D ausgeschlossen |
 
-| 1901–2000 n. Chr. | 1901 n. Chr. | A, B, C, D, G | Import & QA offen |
+| 1901–2000 n. Chr. | 1901 n. Chr. | A, B, C, D, G | A importiert und geprüft (2026-11-29); B, C offen; D ausgeschlossen |
 
-| 2001–heute | 2001 + 2024 + aktueller Stand | A, C, D, E, F, H | Import & QA offen |
+| 2001–heute | 2001 + 2024 + aktueller Stand | A, C, D, E, F, H | A bis 2024 importiert und geprüft (2026-11-29); ab 2025 deklarierte Lücke, E/F offen; D ausgeschlossen |
 
 Quellenstand aus der ursprünglichen Spezifikation (25.11.2026); Aktualität, Lizenz und Datenabdeckung vor Import erneut prüfen.
+
+Abnahmebericht Cliopatria v0.2.2: [docs/atlas/acceptance-cliopatria-v0.2.2.md](atlas/acceptance-cliopatria-v0.2.2.md).

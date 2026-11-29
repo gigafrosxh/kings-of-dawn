@@ -1,0 +1,28 @@
+{
+  "dataset_id": "kod.atlas.cliopatria",
+  "dataset_version": "cliopatria-v0.2.2+kod1",
+  "source_id": "A",
+  "record_license": "CC-BY-4.0",
+  "fields": {
+    "key": "Name",
+    "name": "Name",
+    "from": "FromYear",
+    "to": "ToYear"
+  },
+  "years": "astronomical",
+  "to_inclusive": true,
+  "quality": "reconstructed",
+  "precision": "year",
+  "filter": {
+    "field": "Type",
+    "equals": "POLITY"
+  },
+  "gaps": [
+    {
+      "from": 2025,
+      "to": 10000,
+      "reason": "Cliopatria v0.2.2 endet 2024; aktuelle Grenzen (Natural Earth/geoBoundaries) folgen in einem späteren Import"
+    }
+  ],
+  "de_jure_name_prefix": "("
+}

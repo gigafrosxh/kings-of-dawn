@@ -4,6 +4,7 @@
 //! rounded by the import tool. All predicates use exact integer arithmetic,
 //! so validation gives identical results on every platform.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 /// Micro-degrees per degree.
@@ -204,26 +205,129 @@ impl Ring {
         inside
     }
 
-    fn touches(&self, other: &Ring) -> bool {
-        self.edges().any(|(a, b)| {
-            other
-                .edges()
-                .any(|(c, d)| boxes_overlap(a, b, c, d) && segments_touch(a, b, c, d))
-        })
+    /// Contact between two rings: `None` when they cross or share an edge
+    /// segment, otherwise the set of single points where they touch.
+    fn contact_points(&self, other: &Ring) -> Option<BTreeSet<Point>> {
+        let mut points = BTreeSet::new();
+        for (a, b) in self.edges() {
+            for (c, d) in other.edges() {
+                if !boxes_overlap(a, b, c, d) || !segments_touch(a, b, c, d) {
+                    continue;
+                }
+                let (o1, o2) = (orient(a, b, c), orient(a, b, d));
+                let (o3, o4) = (orient(c, d, a), orient(c, d, b));
+                if o1 == 0 && o2 == 0 {
+                    // Collinear: a shared stretch is not allowed, one shared end point is.
+                    let shared: BTreeSet<Point> = [a, b]
+                        .into_iter()
+                        .filter(|&p| on_segment(c, d, p))
+                        .chain([c, d].into_iter().filter(|&p| on_segment(a, b, p)))
+                        .collect();
+                    if shared.len() != 1 {
+                        return None;
+                    }
+                    points.extend(shared);
+                    continue;
+                }
+                if o1 != 0 && o2 != 0 && o3 != 0 && o4 != 0 {
+                    return None; // proper crossing
+                }
+                // Touch at exactly one point: an end point lying on the other segment.
+                let p = if o1 == 0 && on_segment(a, b, c) {
+                    c
+                } else if o2 == 0 && on_segment(a, b, d) {
+                    d
+                } else if o3 == 0 && on_segment(c, d, a) {
+                    a
+                } else {
+                    b
+                };
+                points.insert(p);
+            }
+        }
+        // Touching at a point is only harmless if the rings do not cross there.
+        for &p in &points {
+            if self.crosses_at(other, p) {
+                return None;
+            }
+        }
+        Some(points)
+    }
+
+    /// `true` when `other` passes from inside to outside of `self` at the shared point `p`.
+    fn crosses_at(&self, other: &Ring, p: Point) -> bool {
+        // Neighbours of `p` on `other` (previous and next distinct vertices or
+        // the edge end points when `p` lies inside an edge).
+        let n = other.0.len() - 1;
+        let mut sides = Vec::new();
+        for i in 0..n {
+            let (a, b) = (other.0[i], other.0[i + 1]);
+            if a == p {
+                sides.push(b);
+                sides.push(other.0[(i + n - 1) % n]);
+            } else if orient(a, b, p) == 0 && on_segment(a, b, p) && b != p {
+                sides.push(a);
+                sides.push(b);
+            }
+        }
+        let mut inside = false;
+        let mut outside = false;
+        for q in sides {
+            // Probe the midpoint direction with doubled coordinates to stay integral.
+            let mid = Point::new(
+                ((i64::from(p.lon) + i64::from(q.lon)) / 2) as i32,
+                ((i64::from(p.lat) + i64::from(q.lat)) / 2) as i32,
+            );
+            if mid == p {
+                continue;
+            }
+            if self.contains_strictly(mid) {
+                inside = true;
+            } else if !self.on_boundary(mid) {
+                outside = true;
+            }
+        }
+        inside && outside
+    }
+
+    fn on_boundary(&self, p: Point) -> bool {
+        self.edges()
+            .any(|(a, b)| orient(a, b, p) == 0 && on_segment(a, b, p))
     }
 }
 
 impl Polygon {
-    /// Validates all rings and that every hole lies strictly inside the exterior.
+    /// Validates all rings (OGC simple-feature rules): every hole lies inside
+    /// the exterior and may touch it, or another hole, in at most one point.
     pub fn validate(&self) -> Result<(), GeometryError> {
         self.exterior.validate()?;
         for (k, hole) in self.holes.iter().enumerate() {
             hole.validate()?;
-            if hole.touches(&self.exterior) || !self.exterior.contains_strictly(hole.0[0]) {
+            let touch = self
+                .exterior
+                .contact_points(hole)
+                .ok_or(GeometryError::HoleOutside)?;
+            if touch.len() > 1 {
                 return Err(GeometryError::HoleOutside);
             }
-            if self.holes[..k].iter().any(|h| h.touches(hole)) {
-                return Err(GeometryError::SelfIntersection);
+            let probe = hole.0.iter().find(|p| !touch.contains(p));
+            if !probe.is_some_and(|&p| self.exterior.contains_strictly(p)) {
+                return Err(GeometryError::HoleOutside);
+            }
+            for h in &self.holes[..k] {
+                match h.contact_points(hole) {
+                    Some(t)
+                        if t.len() <= 1
+                            && !hole
+                                .0
+                                .iter()
+                                .any(|p| !t.contains(p) && h.contains_strictly(*p))
+                            && !h
+                                .0
+                                .iter()
+                                .any(|p| !t.contains(p) && hole.contains_strictly(*p)) => {}
+                    _ => return Err(GeometryError::SelfIntersection),
+                }
             }
         }
         Ok(())
@@ -329,6 +433,58 @@ mod tests {
             holes: vec![square(8, 8, 4)],
         };
         assert_eq!(crossing.validate(), Err(GeometryError::HoleOutside));
+    }
+
+    #[test]
+    fn hole_may_touch_exterior_in_one_point() {
+        // OGC: a hole touching the shell at a single vertex is valid (Cliopatria has 588).
+        let one = Polygon {
+            exterior: square(0, 0, 10),
+            holes: vec![ring(&[(0, 5), (3, 4), (3, 6), (0, 5)])],
+        };
+        assert_eq!(one.validate(), Ok(()));
+        // Vertex of the hole lying inside an exterior edge counts as one point too.
+        let mid_edge = Polygon {
+            exterior: square(0, 0, 10),
+            holes: vec![ring(&[(5, 0), (6, 2), (4, 2), (5, 0)])],
+        };
+        assert_eq!(mid_edge.validate(), Ok(()));
+        let two = Polygon {
+            exterior: square(0, 0, 10),
+            holes: vec![ring(&[(0, 2), (3, 5), (0, 8), (1, 5), (0, 2)])],
+        };
+        assert_eq!(
+            two.validate(),
+            Err(GeometryError::HoleOutside),
+            "two contacts split the interior"
+        );
+        let shared_edge = Polygon {
+            exterior: square(0, 0, 10),
+            holes: vec![ring(&[(0, 2), (3, 2), (3, 4), (0, 4), (0, 2)])],
+        };
+        assert_eq!(shared_edge.validate(), Err(GeometryError::HoleOutside));
+        let poke_out = Polygon {
+            exterior: square(0, 0, 10),
+            holes: vec![ring(&[(5, 5), (12, 5), (5, 6), (5, 5)])],
+        };
+        assert_eq!(poke_out.validate(), Err(GeometryError::HoleOutside));
+    }
+
+    #[test]
+    fn holes_may_touch_each_other_in_one_point() {
+        let ok = Polygon {
+            exterior: square(0, 0, 10),
+            holes: vec![
+                ring(&[(2, 2), (4, 2), (4, 4), (2, 2)]),
+                ring(&[(4, 4), (6, 4), (6, 6), (4, 4)]),
+            ],
+        };
+        assert_eq!(ok.validate(), Ok(()));
+        let nested = Polygon {
+            exterior: square(0, 0, 10),
+            holes: vec![square(2, 2, 6), square(4, 4, 1)],
+        };
+        assert_eq!(nested.validate(), Err(GeometryError::SelfIntersection));
     }
 
     #[test]

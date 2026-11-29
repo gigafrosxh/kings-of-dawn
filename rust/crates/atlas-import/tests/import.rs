@@ -22,7 +22,7 @@ fn run() -> (kod_atlas::Atlas, kod_atlas_import::import::ImportReport) {
 fn imports_valid_features_and_reports_the_rest() {
     let (atlas, report) = run();
     assert_eq!(report.features, 8);
-    assert_eq!(report.imported, 3);
+    assert_eq!(report.imported, 4, "s7 keeps its polity assertion");
     let excluded: Vec<(&str, &str)> = report
         .excluded
         .iter()
@@ -42,13 +42,22 @@ fn imports_valid_features_and_reports_the_rest() {
     );
     assert!(reason("s5").contains("missing Name"));
     assert!(reason("s6").contains("year 0"));
-    assert!(reason("s7").contains("invalid geometry"));
     assert!(reason("s8").contains("unsupported geometry"));
-    assert_eq!(report.excluded.len(), 5);
+    assert_eq!(report.excluded.len(), 4);
+    // Invalid geometry: the polity exists, its territory is missing and reported.
+    assert_eq!(report.missing_territory.len(), 1);
+    assert_eq!(report.missing_territory[0].record, "s7");
+    assert!(
+        report.missing_territory[0]
+            .reason
+            .contains("invalid geometry")
+    );
     assert_eq!(atlas.borders().len(), 3);
+    assert_eq!(atlas.polities().len(), 4);
     // Polity ids follow the sorted keys of imported features.
     assert_eq!(report.polity_ids.get("alpha"), Some(&PolityId::new(1)));
     assert_eq!(report.polity_ids.get("beta"), Some(&PolityId::new(2)));
+    assert_eq!(report.polity_ids.get("epsilon"), Some(&PolityId::new(3)));
 }
 
 #[test]
@@ -145,4 +154,50 @@ fn rejects_non_geojson() {
         import_geojson("{", &cfg),
         Err(ImportError::Json(_))
     ));
+}
+
+#[test]
+fn degenerate_parts_are_removed_and_reported() {
+    let cfg = parse_config(CONFIG, MANIFEST).unwrap();
+    let doc = r#"{"type":"FeatureCollection","features":[
+      {"type":"Feature","properties":{"Id":"d1","Key":"k","Name":"Testland","From":1,"To":5},
+       "geometry":{"type":"MultiPolygon","coordinates":[
+         [[[0,0],[10,0],[10,10],[0,10],[0,0]]],
+         [[[20,20],[20.0000001,20],[20,20.0000001],[20,20]]]]}}]}"#;
+    let (atlas, report) = import_geojson(doc, &cfg).unwrap();
+    assert_eq!(report.repaired, vec![("d1".to_string(), 1)]);
+    assert_eq!(atlas.borders()[0].geometry.0.len(), 1);
+}
+
+#[test]
+fn composite_names_go_to_de_jure_and_gaps_are_declared() {
+    let cfg_text = CONFIG.replace(
+        "\"precision\": \"year\"",
+        "\"precision\": \"year\", \"de_jure_name_prefix\": \"(\", \"gaps\": [{\"from\": 400, \"to\": 500, \"reason\": \"Testlücke\"}]",
+    );
+    let cfg = parse_config(&cfg_text, MANIFEST).unwrap();
+    let doc = FIXTURE.replace("\"Testbund Beta\"", "\"(Testbund Beta)\"");
+    let (atlas, _) = import_geojson(&doc, &cfg).unwrap();
+    let beta = atlas
+        .borders()
+        .iter()
+        .find(|b| b.source.record == "s3")
+        .unwrap();
+    assert_eq!(beta.layer, Layer::DeJure);
+    assert!(matches!(atlas.state_at(450).coverage, Coverage::Gap(_)));
+}
+
+/// Acceptance on the real Cliopatria import. The data is not in the
+/// repository (license: shipped only as built asset); run with
+/// `KOD_ATLAS_KODA=<path to cliopatria.koda> cargo test -- --ignored`.
+#[test]
+#[ignore = "needs KOD_ATLAS_KODA (real Cliopatria import)"]
+fn cliopatria_acceptance() {
+    let path = std::env::var("KOD_ATLAS_KODA").expect("set KOD_ATLAS_KODA");
+    let atlas = kod_atlas::Atlas::from_canonical_bytes(&std::fs::read(path).unwrap()).unwrap();
+    let results = kod_atlas::acceptance::check(&atlas, 2026, CellGrid::new(100, 100).unwrap());
+    assert_eq!(results.len(), 24);
+    for r in &results {
+        assert!(r.failures.is_empty(), "{r}");
+    }
 }

@@ -23,8 +23,11 @@
       "files": [
         {
           "name": "cliopatria-v0.2.2.zip",
-          "size": "300.0 MB",
-          "sha256": null
+          "size": "299979890 bytes",
+          "sha256": "5bd7db6df02f142818cfe9cf8ed92f30ba4331b43c178cfd963c96822e607c44",
+          "md5_zenodo": "39a86fd2e1e2334e09a6330d31714df7",
+          "downloaded": "2026-11-29",
+          "contents": "Seshat-Global-History-Databank-cliopatria-04b4e06; LICENSE.md: CC BY 4.0, no sub-sources with other terms"
         }
       ],
       "license": "CC-BY-4.0",
