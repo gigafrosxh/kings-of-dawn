@@ -1,0 +1,18 @@
+{"type": "FeatureCollection", "features": [
+ {"type": "Feature", "properties": {"Id": "s1", "Key": "alpha", "Name": "Testreich Alpha", "From": -100, "To": -1},
+  "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]]}},
+ {"type": "Feature", "properties": {"Id": "s2", "Key": "alpha", "Name": "Testreich Alpha II", "From": 1, "To": 200},
+  "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [20.0000001, 0], [20.0000002, 0], [20, 20], [0, 20], [0, 0]], [[5, 5], [6, 5], [6, 6], [5, 6], [5, 5]]]}},
+ {"type": "Feature", "properties": {"Id": "s3", "Key": "beta", "Name": "Testbund Beta", "From": 100, "To": 300},
+  "geometry": {"type": "MultiPolygon", "coordinates": [[[[30, 0], [40, 0], [40, 10], [30, 10], [30, 0]]], [[[50, 0], [55, 0], [55, 5], [50, 5], [50, 0]]]]}},
+ {"type": "Feature", "properties": {"Id": "s4", "Key": "alpha", "Name": "Testreich Alpha", "From": 150, "To": 250},
+  "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}},
+ {"type": "Feature", "properties": {"Id": "s5", "Key": "gamma", "From": 1, "To": 2},
+  "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}},
+ {"type": "Feature", "properties": {"Id": "s6", "Key": "delta", "Name": "Testland Delta", "From": 0, "To": 5},
+  "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}},
+ {"type": "Feature", "properties": {"Id": "s7", "Key": "epsilon", "Name": "Testland Epsilon", "From": 1, "To": 5},
+  "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [4, 4], [4, 0], [0, 2], [0, 0]]]}},
+ {"type": "Feature", "properties": {"Id": "s8", "Key": "zeta", "Name": "Testland Zeta", "From": 1, "To": 5},
+  "geometry": {"type": "Point", "coordinates": [1, 1]}}
+]}

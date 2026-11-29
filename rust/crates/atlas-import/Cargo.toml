@@ -1,0 +1,16 @@
+[package]
+name = "kod-atlas-import"
+version = "0.2.0"
+description = "Offline import of GeoJSON polity data into the F-02 atlas format, with license filtering and an explicit import report."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[[bin]]
+name = "kod-atlas-import"
+path = "src/main.rs"
+
+[dependencies]
+kod-atlas = { path = "../atlas" }
+kod-core = { path = "../core" }
+kod-scenario = { path = "../scenario" }

@@ -1,0 +1,3 @@
+{"dataset_id": "kod.fixture.import", "dataset_version": "1", "source_id": "A", "record_license": "CC-BY-4.0",
+ "fields": {"key": "Key", "name": "Name", "from": "From", "to": "To", "record": "Id"},
+ "years": "historical", "to_inclusive": true, "quality": "synthetic", "precision": "year"}
