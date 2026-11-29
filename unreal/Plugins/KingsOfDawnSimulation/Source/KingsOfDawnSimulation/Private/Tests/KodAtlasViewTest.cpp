@@ -53,18 +53,45 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 	const FVector2D Size(800.0, 400.0);
 	TestEqual(TEXT("south-west"), SKodAtlasMap::CellAtLocal(Size, FVector2D(0.5, 399.5), 100, 100), 0);
 	TestEqual(TEXT("north-east"), SKodAtlasMap::CellAtLocal(Size, FVector2D(799.5, 0.5), 100, 100), 9999);
-	TestEqual(TEXT("outside"), SKodAtlasMap::CellAtLocal(FVector2D(1000.0, 400.0), FVector2D(50.0, 200.0), 100, 100), INDEX_NONE);
+	TestEqual(TEXT("outside"), SKodAtlasMap::CellAtLocal(Size, FVector2D(-5.0, 200.0), 100, 100), INDEX_NONE);
+	// A 1186 x 880 widget (scenario screen) is filled: at zoom 1 the full height shows, centred.
+	const FVector2D Tall(1186.0, 880.0);
+	TestEqual(TEXT("fill: top centre"), SKodAtlasMap::UvAtLocal(Tall, FVector2D(593.0, 0.0), 1.0, FVector2D(0.5, 0.5)), FVector2D(0.5, 0.0));
+	// Zoom 2 around the centre: the widget centre still maps to world UV (0.5, 0.5), the corner to 0.25.
+	TestEqual(TEXT("zoomed centre"), SKodAtlasMap::UvAtLocal(Size, FVector2D(400.0, 200.0), 2.0, FVector2D(0.5, 0.5)), FVector2D(0.5, 0.5));
+	TestEqual(TEXT("zoomed corner"), SKodAtlasMap::UvAtLocal(Size, FVector2D(0.0, 0.0), 2.0, FVector2D(0.5, 0.5)), FVector2D(0.25, 0.25));
 
-	// Rendering: size and layer switch.
+	// Rendering (#86): high-resolution image from the polygons, layers differ.
 	TArray<FColor> Pixels;
 	int32 W = 0, H = 0;
 	VM->SetYear(476);
-	VM->RenderPixels(12, Pixels, W, H);
-	TestEqual(TEXT("image size"), FIntPoint(W, H), FIntPoint(1200, 600));
+	VM->RenderMap(Pixels, W, H);
+	TestEqual(TEXT("image size"), FIntPoint(W, H), FIntPoint(4096, 2048));
 	TArray<FColor> DeJure;
 	VM->SetLayer(EKodAtlasLayer::DeJure);
-	VM->RenderPixels(12, DeJure, W, H);
+	VM->RenderMap(DeJure, W, H);
 	TestTrue(TEXT("layers differ"), Pixels != DeJure);
+	VM->SetLayer(EKodAtlasLayer::DeFacto);
+
+	// Land/sea basemap (#87): known points, every year (also in the 2026 gap).
+	auto UV = [](double Lon, double Lat) { return FVector2D((Lon + 180.0) / 360.0, (90.0 - Lat) / 180.0); };
+	TestTrue(TEXT("basemap present"), VM->HasLand());
+	TestFalse(TEXT("mid Atlantic is sea"), VM->IsLandAtUV(UV(-40.0, 30.0)));
+	TestTrue(TEXT("Sahara is land"), VM->IsLandAtUV(UV(10.0, 23.0)));
+	TestTrue(TEXT("Australia is land"), VM->IsLandAtUV(UV(134.0, -25.0)));
+	TestTrue(TEXT("Amazon is land"), VM->IsLandAtUV(UV(-60.0, -5.0)));
+
+	// Pixel-accurate picking: a click on Rome in AD 101 hits the Roman Empire, not sea.
+	VM->SetYear(101);
+	const uint32 AtRome = VM->SelectAtUV(UV(12.5, 41.9));
+	const FKodAtlasPolity* RomeRuler = VM->FindPolity(AtRome);
+	TestNotNull(TEXT("Rome ruled in 101"), RomeRuler);
+	if (RomeRuler)
+	{
+		TestTrue(TEXT("Rome is Roman"), RomeRuler->Name.Contains(TEXT("Roman")));
+	}
+	TestEqual(TEXT("polity under cursor"), VM->PolityAtUV(UV(12.5, 41.9)), AtRome);
+	VM->SetYear(476);
 
 	// Panel texts.
 	TSharedRef<SKodAtlasPanel> Panel = SNew(SKodAtlasPanel).ViewModel(VM);

@@ -64,3 +64,9 @@ F-02 verlangt zeitabhängige Grenzen mit Herkunftsnachweis, getrennte Ebenen fü
 - **Filter und Ebenen je Quelle:** Ein `filter` (z. B. `Type = POLITY`) schließt Bündnisse aus. Mit `de_jure_name_prefix` landen übergeordnete Gesamtgebilde auf der Anspruchsebene.
 - **Deklarierte Lücken** stehen in der Import-Konfiguration (`gaps`).
 - **Abnahme:** `kod_atlas::acceptance` prüft die 22 Jahrhundert-Referenzjahre, 2024 und das aktuelle Jahr. Aufruf über `kod-atlas-import check`.
+
+## Nachtrag: Hochaufgelöste Karte und Land-Grundkarte (v0.2.6, #86, #87)
+
+- **Darstellung entkoppelt vom Simulationsraster:** `kod_atlas::render` rastert die Polygone in beliebiger Auflösung. Das Bild ist äquirektangulär, Zeile 0 liegt bei 90° N. Ein Pixel gehört zum Gebiet, wenn sein Mittelpunkt darin liegt (Gerade-Ungerade-Regel, ganzzahlig). Bei Überlappung gewinnt die niedrigste Staats-ID. Das 100 × 100-Raster bleibt für die Simulation bestehen.
+- **Land-Grundkarte:** Das Atlasformat ist jetzt Version 2 mit `basemap`, einer Liste von Landpolygonen mit Herkunft. Dateien im Format v1 bleiben lesbar. Die Grundkarte stammt aus Natural Earth Land 1:50m v5.1.2 (Quelle I, gemeinfrei, sha256 im Manifest). `kod-atlas-import land` fügt sie mit denselben Regeln hinzu: runden, Entartetes entfernen, Ungültiges ausschließen, alles protokolliert. `build-atlas.sh` prüft dabei die Prüfsumme.
+- **FFI:** `kod_atlas_render`, Id-Bild je Ebene, und `kod_atlas_render_land`, Landmaske. Beide sind additiv, ABI v1 bleibt.

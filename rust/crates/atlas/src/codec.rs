@@ -5,7 +5,7 @@
 
 use kod_core::codec::{Decode, DecodeError, Decoder, Encode, Encoder};
 
-use crate::atlas::Atlas;
+use crate::atlas::{Atlas, BasemapFeature};
 use crate::geometry::{MultiPolygon, Point, Polygon, Ring};
 use crate::interval::ValidityInterval;
 use crate::model::{
@@ -15,7 +15,7 @@ use crate::model::{
 
 /// Magic + format version of the atlas file.
 const MAGIC: [u8; 4] = *b"KODA";
-const FORMAT_VERSION: u16 = 1;
+const FORMAT_VERSION: u16 = 2;
 
 impl Encode for ValidityInterval {
     fn encode(&self, enc: &mut Encoder) {
@@ -231,6 +231,23 @@ impl Encode for Atlas {
         enc.put(&self.polities);
         enc.put(&self.borders);
         enc.put(&self.gaps);
+        enc.put(&self.basemap);
+    }
+}
+
+impl Encode for BasemapFeature {
+    fn encode(&self, enc: &mut Encoder) {
+        enc.put(&self.geometry);
+        enc.put(&self.source);
+    }
+}
+
+impl Decode for BasemapFeature {
+    fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
+        Ok(Self {
+            geometry: dec.get()?,
+            source: dec.get()?,
+        })
     }
 }
 
@@ -240,7 +257,8 @@ impl Decode for Atlas {
             return Err(DecodeError::Invalid("not an atlas file"));
         }
         let version: u16 = dec.get()?;
-        if version != FORMAT_VERSION {
+        // v1 files (v0.2.0–v0.2.5) have no basemap; still readable.
+        if version != 1 && version != FORMAT_VERSION {
             return Err(DecodeError::Invalid("unsupported atlas format version"));
         }
         let dataset_id = dec.get()?;
@@ -251,6 +269,7 @@ impl Decode for Atlas {
         let polities = dec.get()?;
         let borders = dec.get()?;
         let gaps = dec.get()?;
+        let basemap: Vec<BasemapFeature> = if version >= 2 { dec.get()? } else { Vec::new() };
         let atlas = Atlas::new(
             dataset_id,
             dataset_version,
@@ -259,6 +278,7 @@ impl Decode for Atlas {
             borders,
             gaps,
         )
+        .and_then(|a| a.with_basemap(Vec::new(), basemap))
         .map_err(|_| DecodeError::Invalid("atlas invariants violated"))?;
         Ok(atlas)
     }

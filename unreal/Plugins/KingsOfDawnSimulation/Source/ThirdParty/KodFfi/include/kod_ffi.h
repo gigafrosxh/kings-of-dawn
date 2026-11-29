@@ -50,6 +50,16 @@
 #define KOD_ATLAS_CELL_CONFLICT 4
 
 /**
+ * Layer selector for [`kod_atlas_render`]: de facto (Herrschaft).
+ */
+#define KOD_ATLAS_LAYER_DE_FACTO 0
+
+/**
+ * Layer selector for [`kod_atlas_render`]: de jure (Anspruch).
+ */
+#define KOD_ATLAS_LAYER_DE_JURE 1
+
+/**
  * Offset between scenario ids of separate data runs of one atlas polity
  * (`scenario_id % KOD_SCENARIO_RUN_ID_STRIDE` = atlas polity id, #79).
  */
@@ -468,6 +478,38 @@ enum KodStatus kod_atlas_year_json(const struct KodAtlas *h,
                                    uint8_t *buf,
                                    size_t cap,
                                    size_t *out_len);
+
+/**
+ * High-resolution map image of `year` straight from the border polygons
+ * (#86): `width` × `height` polity ids (u32, 0 = none), row-major, row 0 at
+ * 90° N, column 0 at 180° W; pixel centres are sampled. Two-call pattern.
+ *
+ * # Safety
+ * `h` live handle; `ids` null or valid for `cap` entries; `out_count` valid.
+ */
+enum KodStatus kod_atlas_render(const struct KodAtlas *h,
+                                int32_t year,
+                                uint32_t layer,
+                                uint32_t width,
+                                uint32_t height,
+                                uint32_t *ids,
+                                size_t cap,
+                                size_t *out_count);
+
+/**
+ * Land mask of the basemap (#87): `width` × `height` bytes, 1 = land,
+ * 0 = sea, same layout as [`kod_atlas_render`]. All zero when the atlas has
+ * no basemap. Two-call pattern.
+ *
+ * # Safety
+ * `h` live handle; `mask` null or valid for `cap` bytes; `out_count` valid.
+ */
+enum KodStatus kod_atlas_render_land(const struct KodAtlas *h,
+                                     uint32_t width,
+                                     uint32_t height,
+                                     uint8_t *mask,
+                                     size_t cap,
+                                     size_t *out_count);
 
 /**
  * Creates a setup against the synthetic M0 fixture atlas (tests only).

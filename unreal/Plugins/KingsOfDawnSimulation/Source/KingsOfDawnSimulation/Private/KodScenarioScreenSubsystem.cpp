@@ -79,13 +79,11 @@ void UKodScenarioScreenSubsystem::Show(APlayerController* PC)
 			[
 				SNew(SKodAtlasMap)
 				.Brush(&MapBrush)
-				.Cols(static_cast<int32>(FKodAtlasViewModel::Cols))
-				.Rows(static_cast<int32>(FKodAtlasViewModel::Rows))
-				.OnCellClicked_Lambda([WeakThis](int32 Cell)
+				.OnMapClicked_Lambda([WeakThis](FVector2D UV)
 				{
 					if (WeakThis.IsValid())
 					{
-						WeakThis->SelectCell(Cell);
+						WeakThis->SelectAtUV(UV);
 					}
 				})
 			]
@@ -140,18 +138,19 @@ void UKodScenarioScreenSubsystem::UpdateMapTexture()
 	}
 }
 
-void UKodScenarioScreenSubsystem::SelectCell(int32 CellId)
+void UKodScenarioScreenSubsystem::SelectAtUV(const FVector2D& UV)
 {
-	if (!MapViewModel.IsValid() || !ViewModel.IsValid() || !MapViewModel->GetCells().IsValidIndex(CellId))
+	if (!MapViewModel.IsValid() || !ViewModel.IsValid())
 	{
 		return;
 	}
-	const uint32 Ruler = MapViewModel->GetCells()[CellId].DeFacto;
+	const uint32 Ruler = MapViewModel->PolityAtUV(UV);
 	for (const FKodPolityItem& P : ViewModel->GetView().Polities)
 	{
 		if (Ruler != 0 && FKodAtlasViewModel::AtlasPolityOf(P.Id) == Ruler)
 		{
-			ViewModel->SelectPolity(P.Id);
+			const uint32 Id = P.Id; // the view is rebuilt by the command
+			ViewModel->SelectPolity(Id);
 			return;
 		}
 	}

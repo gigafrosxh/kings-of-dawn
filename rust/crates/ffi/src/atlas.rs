@@ -333,3 +333,102 @@ pub unsafe extern "C" fn kod_atlas_year_json(
         })
     }
 }
+
+/// Layer selector for [`kod_atlas_render`]: de facto (Herrschaft).
+pub const KOD_ATLAS_LAYER_DE_FACTO: u32 = 0;
+/// Layer selector for [`kod_atlas_render`]: de jure (Anspruch).
+pub const KOD_ATLAS_LAYER_DE_JURE: u32 = 1;
+
+/// High-resolution map image of `year` straight from the border polygons
+/// (#86): `width` × `height` polity ids (u32, 0 = none), row-major, row 0 at
+/// 90° N, column 0 at 180° W; pixel centres are sampled. Two-call pattern.
+///
+/// # Safety
+/// `h` live handle; `ids` null or valid for `cap` entries; `out_count` valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_atlas_render(
+    h: *const KodAtlas,
+    year: i32,
+    layer: u32,
+    width: u32,
+    height: u32,
+    ids: *mut u32,
+    cap: usize,
+    out_count: *mut usize,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_atlas(h, |a| {
+            let layer = match layer {
+                KOD_ATLAS_LAYER_DE_FACTO => Layer::DeFacto,
+                KOD_ATLAS_LAYER_DE_JURE => Layer::DeJure,
+                _ => {
+                    set_error("unknown layer");
+                    return KodStatus::InvalidArgument;
+                }
+            };
+            if out_count.is_null() {
+                set_error("null out_count");
+                return KodStatus::NullPointer;
+            }
+            if width == 0
+                || height == 0
+                || width > kod_atlas::render::MAX_SIDE
+                || height > kod_atlas::render::MAX_SIDE
+            {
+                set_error(format!("invalid image size {width}x{height}"));
+                return KodStatus::InvalidArgument;
+            }
+            let n = width as usize * height as usize;
+            out_count.write(n);
+            if ids.is_null() || cap < n {
+                set_error(format!("buffer too small: need {n} pixels"));
+                return KodStatus::BufferTooSmall;
+            }
+            let state = a.state_at(year);
+            let img = kod_atlas::render::render_layer(&state, layer, width, height)
+                .expect("size checked");
+            std::ptr::copy_nonoverlapping(img.as_ptr(), ids, n);
+            KodStatus::Ok
+        })
+    }
+}
+
+/// Land mask of the basemap (#87): `width` × `height` bytes, 1 = land,
+/// 0 = sea, same layout as [`kod_atlas_render`]. All zero when the atlas has
+/// no basemap. Two-call pattern.
+///
+/// # Safety
+/// `h` live handle; `mask` null or valid for `cap` bytes; `out_count` valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_atlas_render_land(
+    h: *const KodAtlas,
+    width: u32,
+    height: u32,
+    mask: *mut u8,
+    cap: usize,
+    out_count: *mut usize,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_atlas(h, |a| {
+            if out_count.is_null() {
+                set_error("null out_count");
+                return KodStatus::NullPointer;
+            }
+            let polys: Vec<kod_atlas::MultiPolygon> =
+                a.basemap().iter().map(|f| f.geometry.clone()).collect();
+            let Some(img) = kod_atlas::render::render_mask(&polys, width, height) else {
+                set_error(format!("invalid image size {width}x{height}"));
+                return KodStatus::InvalidArgument;
+            };
+            out_count.write(img.len());
+            if mask.is_null() || cap < img.len() {
+                set_error(format!("buffer too small: need {} bytes", img.len()));
+                return KodStatus::BufferTooSmall;
+            }
+            std::ptr::copy_nonoverlapping(img.as_ptr(), mask, img.len());
+            KodStatus::Ok
+        })
+    }
+}

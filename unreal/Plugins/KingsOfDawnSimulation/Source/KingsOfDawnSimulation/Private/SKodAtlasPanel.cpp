@@ -19,54 +19,139 @@
 void SKodAtlasMap::Construct(const FArguments& InArgs)
 {
 	Brush = InArgs._Brush;
-	Cols = InArgs._Cols;
-	Rows = InArgs._Rows;
-	OnCellClicked = InArgs._OnCellClicked;
+	OnMapClicked = InArgs._OnMapClicked;
 }
 
-FSlateRect SKodAtlasMap::MapRect(const FVector2D& Size)
+FVector2D SKodAtlasMap::Span(const FVector2D& Size, double InZoom)
 {
-	// Equirectangular world: width = 2 * height, centred.
-	const double W = FMath::Min(Size.X, Size.Y * 2.0);
-	const double H = W / 2.0;
-	const double X = (Size.X - W) / 2.0;
-	const double Y = (Size.Y - H) / 2.0;
-	return FSlateRect(X, Y, X + W, Y + H);
+	// The map fills the whole widget. At zoom 1 the world height fits; a wider
+	// widget shows the full width instead (never more than the world).
+	const double Aspect = Size.Y > 0.0 ? Size.X / Size.Y : 2.0;
+	const double Fit = FMath::Max(1.0, Aspect / 2.0); // zoom at which the width fits
+	const double Z = FMath::Max(InZoom, Fit);
+	return FVector2D(Aspect / 2.0 / Z, 1.0 / Z);
+}
+
+void SKodAtlasMap::SetView(double InZoom, const FVector2D& InCenter)
+{
+	Zoom = InZoom;
+	Center = InCenter;
+	ClampView(LastSize);
+}
+
+void SKodAtlasMap::ClampView(const FVector2D& Size)
+{
+	Zoom = FMath::Clamp(Zoom, 1.0, 16.0);
+	const FVector2D Half = Span(Size, Zoom) / 2.0;
+	Center.X = FMath::Clamp(Center.X, Half.X, 1.0 - Half.X);
+	Center.Y = FMath::Clamp(Center.Y, Half.Y, 1.0 - Half.Y);
+}
+
+FVector2D SKodAtlasMap::UvAtLocal(const FVector2D& Size, const FVector2D& Local, double InZoom, const FVector2D& InCenter)
+{
+	if (Local.X < 0.0 || Local.Y < 0.0 || Local.X >= Size.X || Local.Y >= Size.Y)
+	{
+		return FVector2D(-1.0, -1.0);
+	}
+	const FVector2D Rel(Local.X / Size.X - 0.5, Local.Y / Size.Y - 0.5);
+	return InCenter + Rel * Span(Size, InZoom);
 }
 
 int32 SKodAtlasMap::CellAtLocal(const FVector2D& Size, const FVector2D& Local, int32 InCols, int32 InRows)
 {
-	const FSlateRect R = MapRect(Size);
-	if (Local.X < R.Left || Local.X >= R.Right || Local.Y < R.Top || Local.Y >= R.Bottom)
+	const FVector2D UV = UvAtLocal(Size, Local, 1.0, FVector2D(0.5, 0.5));
+	if (UV.X < 0.0 || UV.X >= 1.0 || UV.Y < 0.0 || UV.Y >= 1.0)
 	{
 		return INDEX_NONE;
 	}
-	const int32 Col = FMath::Clamp(FMath::FloorToInt32((Local.X - R.Left) / R.GetSize().X * InCols), 0, InCols - 1);
-	const int32 FromTop = FMath::Clamp(FMath::FloorToInt32((Local.Y - R.Top) / R.GetSize().Y * InRows), 0, InRows - 1);
+	const int32 Col = FMath::Clamp(FMath::FloorToInt32(UV.X * InCols), 0, InCols - 1);
+	const int32 FromTop = FMath::Clamp(FMath::FloorToInt32(UV.Y * InRows), 0, InRows - 1);
 	return (InRows - 1 - FromTop) * InCols + Col;
 }
 
 int32 SKodAtlasMap::OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&, FSlateWindowElementList& Out, int32 LayerId, const FWidgetStyle&, bool) const
 {
-	const FSlateRect R = MapRect(Geometry.GetLocalSize());
-	FSlateDrawElement::MakeBox(Out, LayerId, Geometry.ToPaintGeometry(), KodStyle::White(), ESlateDrawEffect::None, FLinearColor(0.004f, 0.006f, 0.008f, 1.f));
+	const FVector2D Size = Geometry.GetLocalSize();
+	if (Size != LastSize)
+	{
+		LastSize = Size;
+		const_cast<SKodAtlasMap*>(this)->ClampView(Size);
+	}
+	FSlateDrawElement::MakeBox(Out, LayerId, Geometry.ToPaintGeometry(), KodStyle::White(), ESlateDrawEffect::None, FLinearColor(0.10f, 0.18f, 0.27f, 1.f));
 	if (Brush)
 	{
-		FSlateDrawElement::MakeBox(Out, LayerId + 1,
-			Geometry.ToPaintGeometry(R.GetSize(), FSlateLayoutTransform(R.GetTopLeft())),
-			Brush, ESlateDrawEffect::None, FLinearColor::White);
+		ViewBrush = *Brush;
+		const FVector2D Half = Span(Size, Zoom) / 2.0;
+		ViewBrush.SetUVRegion(FBox2f(FVector2f(Center - Half), FVector2f(Center + Half)));
+		FSlateDrawElement::MakeBox(Out, LayerId + 1, Geometry.ToPaintGeometry(), &ViewBrush, ESlateDrawEffect::None, FLinearColor::White);
 	}
 	return LayerId + 1;
 }
 
 FReply SKodAtlasMap::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
 {
-	if (Event.GetEffectingButton() != EKeys::LeftMouseButton)
+	if (Event.GetEffectingButton() != EKeys::LeftMouseButton && Event.GetEffectingButton() != EKeys::RightMouseButton)
 	{
 		return FReply::Unhandled();
 	}
-	const int32 Cell = CellAtLocal(Geometry.GetLocalSize(), Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition()), Cols, Rows);
-	OnCellClicked.ExecuteIfBound(Cell);
+	bPressed = true;
+	bDragged = false;
+	PressLocal = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
+	PressCenter = Center;
+	return FReply::Handled().CaptureMouse(SharedThis(this));
+}
+
+FReply SKodAtlasMap::OnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	if (!bPressed)
+	{
+		return FReply::Unhandled();
+	}
+	const FVector2D Local = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
+	const FVector2D Delta = Local - PressLocal;
+	if (!bDragged && Delta.Size() < 4.0)
+	{
+		return FReply::Handled();
+	}
+	bDragged = true;
+	const FVector2D Size = Geometry.GetLocalSize();
+	Center = PressCenter - FVector2D(Delta.X / Size.X, Delta.Y / Size.Y) * Span(Size, Zoom);
+	ClampView(Size);
+	return FReply::Handled();
+}
+
+FReply SKodAtlasMap::OnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	if (!bPressed)
+	{
+		return FReply::Unhandled();
+	}
+	bPressed = false;
+	if (!bDragged && Event.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		const FVector2D UV = UvAtLocal(Geometry.GetLocalSize(), Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition()), Zoom, Center);
+		if (UV.X >= 0.0)
+		{
+			OnMapClicked.ExecuteIfBound(UV);
+		}
+	}
+	return FReply::Handled().ReleaseMouseCapture();
+}
+
+FReply SKodAtlasMap::OnMouseWheel(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	const FVector2D Local = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
+	const FVector2D Before = UvAtLocal(Geometry.GetLocalSize(), Local, Zoom, Center);
+	const FVector2D Size = Geometry.GetLocalSize();
+	Zoom *= Event.GetWheelDelta() > 0.f ? 1.25 : 0.8;
+	ClampView(Size);
+	if (Before.X >= 0.0)
+	{
+		// Keep the point under the cursor in place.
+		const FVector2D After = UvAtLocal(Size, Local, Zoom, Center);
+		Center += Before - After;
+		ClampView(Size);
+	}
 	return FReply::Handled();
 }
 
@@ -102,13 +187,11 @@ void SKodAtlasPanel::Construct(const FArguments& InArgs)
 				[
 					SNew(SKodAtlasMap)
 					.Brush(MapBrush)
-					.Cols(static_cast<int32>(FKodAtlasViewModel::Cols))
-					.Rows(static_cast<int32>(FKodAtlasViewModel::Rows))
-					.OnCellClicked_Lambda([WeakVM](int32 Cell)
+					.OnMapClicked_Lambda([WeakVM](FVector2D UV)
 					{
 						if (TSharedPtr<FKodAtlasViewModel> VM = WeakVM.Pin())
 						{
-							VM->SelectCell(Cell);
+							VM->SelectAtUV(UV);
 						}
 					})
 				]
@@ -216,24 +299,19 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 TArray<FText> SKodAtlasPanel::GetSelectionTexts() const
 {
 	const FKodAtlasViewModel& VM = *ViewModel;
-	const int32 Id = VM.GetSelectedCell();
-	if (Id == INDEX_NONE)
+	if (!VM.HasSelectedPoint())
 	{
-		return {LOCTEXT("NoSelection", "Zelle auf der Karte anklicken")};
+		return {LOCTEXT("NoSelection", "Ort auf der Karte anklicken (Mausrad: Zoom, Ziehen: verschieben)")};
 	}
-	const FKodAtlasCell& Cell = VM.GetCells()[Id];
-	const FKodAtlasPolity* Ruler = VM.FindPolity(Cell.DeFacto);
-	const FKodAtlasPolity* Claim = VM.FindPolity(Cell.DeJure);
+	const FVector2D LonLat = VM.GetSelectedLonLat();
+	const FVector2D UV((LonLat.X + 180.0) / 360.0, (90.0 - LonLat.Y) / 180.0);
+	const FKodAtlasPolity* Ruler = VM.FindPolity(VM.PolityAtUV(UV, false));
+	const FKodAtlasPolity* Claim = VM.FindPolity(VM.PolityAtUV(UV, true));
 	TArray<FText> Lines = {
-		FText::Format(LOCTEXT("Cell", "Zelle {0}"), FText::AsNumber(Id, &FNumberFormattingOptions::DefaultNoGrouping())),
-		Ruler ? FText::FromString(Ruler->Name) : LOCTEXT("NoRuler", "Kein Herrscher in den Daten"),
-		Claim ? FText::FromString(Claim->Name) : LOCTEXT("NoClaim", "Kein Anspruch"),
-		(Cell.Flags & 1) ? LOCTEXT("Uncertain", "Grenze unsicher") : LOCTEXT("Certain", "Grenze laut Quelle"),
+		FText::FromString(FString::Printf(TEXT("%.1f° %s, %.1f° %s"), FMath::Abs(LonLat.Y), LonLat.Y >= 0 ? TEXT("N") : TEXT("S"), FMath::Abs(LonLat.X), LonLat.X >= 0 ? TEXT("O") : TEXT("W"))),
+		Ruler ? FText::FromString(Ruler->Name) : (VM.IsLandAtUV(UV) ? LOCTEXT("NoRuler", "Land ohne Herrscher in den Daten") : LOCTEXT("Sea", "Meer")),
+		Claim ? FText::Format(LOCTEXT("ClaimOf", "Anspruch: {0}"), FText::FromString(Claim->Name)) : LOCTEXT("NoClaim", "Kein Anspruch"),
 	};
-	if (Cell.Flags & 4)
-	{
-		Lines.Add(LOCTEXT("Conflict", "Überlappung mehrerer Herrscher (gemeldet)"));
-	}
 	if (Ruler)
 	{
 		Lines.Add(FText::FromString(FString::Printf(TEXT("Quelle %s · %s · %s"), *Ruler->Source, *Ruler->Record, *Ruler->License)));

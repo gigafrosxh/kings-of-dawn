@@ -432,3 +432,99 @@ fn ring(v: &Value) -> Result<Ring, String> {
     }
     Ok(Ring(pts))
 }
+
+/// Result of a basemap (land) import.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LandReport {
+    /// Features in the input.
+    pub features: usize,
+    /// Features kept.
+    pub imported: usize,
+    /// Features whose degenerate parts were removed: (record, rings removed).
+    pub repaired: Vec<(String, usize)>,
+    /// Excluded features with reasons.
+    pub excluded: Vec<Exclusion>,
+}
+
+impl fmt::Display for LandReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "land features: {}", self.features)?;
+        writeln!(f, "land imported: {}", self.imported)?;
+        writeln!(f, "land repaired: {}", self.repaired.len())?;
+        writeln!(f, "land excluded: {}", self.excluded.len())?;
+        for e in &self.excluded {
+            writeln!(f, "  {}: {}", e.record, e.reason)?;
+        }
+        Ok(())
+    }
+}
+
+/// Adds a land basemap (#87) from a GeoJSON FeatureCollection of land polygons
+/// (e.g. Natural Earth `ne_50m_land`). Same rules as polity geometry: rounding
+/// to micro-degrees, degenerate parts removed and reported, invalid features
+/// excluded and reported.
+pub fn add_land(
+    atlas: Atlas,
+    input: &str,
+    source: SourceEntry,
+    record_license: &str,
+) -> Result<(Atlas, LandReport), ImportError> {
+    let doc = json::parse(input).map_err(ImportError::Json)?;
+    if doc.get("type").and_then(Value::as_str) != Some("FeatureCollection") {
+        return Err(ImportError::NotFeatureCollection);
+    }
+    let features = doc
+        .get("features")
+        .and_then(Value::as_arr)
+        .ok_or(ImportError::NotFeatureCollection)?;
+    let mut report = LandReport {
+        features: features.len(),
+        ..LandReport::default()
+    };
+    let mut basemap = Vec::new();
+    for (i, f) in features.iter().enumerate() {
+        let record = format!("feature-{i}");
+        let parsed = f
+            .get("geometry")
+            .ok_or_else(|| "missing geometry".to_string())
+            .and_then(geometry);
+        let mut g = match parsed {
+            Ok(g) => g,
+            Err(reason) => {
+                report.excluded.push(Exclusion { record, reason });
+                continue;
+            }
+        };
+        let dropped = drop_degenerate(&mut g);
+        if dropped > 0 {
+            report.repaired.push((record.clone(), dropped));
+        }
+        if g.0.is_empty() {
+            report.excluded.push(Exclusion {
+                record,
+                reason: "only degenerate parts".into(),
+            });
+            continue;
+        }
+        if let Err(e) = g.validate() {
+            report.excluded.push(Exclusion {
+                record,
+                reason: format!("invalid geometry after rounding: {e}"),
+            });
+            continue;
+        }
+        basemap.push(kod_atlas::BasemapFeature {
+            geometry: g,
+            source: SourceRef {
+                source: source.id.clone(),
+                record,
+                license: record_license.to_string(),
+            },
+        });
+    }
+    report.imported = basemap.len();
+    let atlas = atlas
+        .with_basemap(vec![source], basemap)
+        .map_err(ImportError::Atlas)?;
+    Ok((atlas, report))
+}

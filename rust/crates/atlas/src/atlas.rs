@@ -21,6 +21,17 @@ pub struct Atlas {
     pub(crate) polities: Vec<PolityAssertion>,
     pub(crate) borders: Vec<BorderVersion>,
     pub(crate) gaps: Vec<CoverageGap>,
+    /// Land/sea basemap (#87): land polygons drawn in every year, with their source.
+    pub(crate) basemap: Vec<BasemapFeature>,
+}
+
+/// One land polygon of the basemap (e.g. Natural Earth land), with provenance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BasemapFeature {
+    /// Territory.
+    pub geometry: crate::geometry::MultiPolygon,
+    /// Provenance (source, record, license); must be shippable like borders.
+    pub source: SourceRef,
 }
 
 /// A violated atlas invariant.
@@ -46,6 +57,8 @@ pub enum AtlasError {
     DuplicateBorder(BorderId),
     /// Invalid geometry.
     Geometry(BorderId, GeometryError),
+    /// A basemap feature (index) has an invalid geometry.
+    Basemap(usize, GeometryError),
     /// A coverage gap is empty or has no reason.
     InvalidGap(i32, i32),
 }
@@ -77,6 +90,7 @@ impl fmt::Display for AtlasError {
             Self::OverlappingBorders(a, b) => write!(f, "{a} and {b} overlap in time"),
             Self::DuplicateBorder(b) => write!(f, "duplicate border {b}"),
             Self::Geometry(b, e) => write!(f, "{b}: {e}"),
+            Self::Basemap(i, e) => write!(f, "basemap feature {i}: {e}"),
             Self::InvalidGap(from, to) => write!(f, "invalid coverage gap [{from}, {to})"),
         }
     }
@@ -128,6 +142,7 @@ impl Atlas {
             polities,
             borders,
             gaps,
+            basemap: Vec::new(),
         };
         let errors = atlas.violations();
         if errors.is_empty() {
@@ -135,6 +150,29 @@ impl Atlas {
         } else {
             Err(errors)
         }
+    }
+
+    /// Returns the atlas with a land basemap. Every feature needs a shippable
+    /// source of this atlas' manifest (add it with `extra_sources`) and a valid geometry.
+    pub fn with_basemap(
+        mut self,
+        extra_sources: Vec<crate::model::SourceEntry>,
+        basemap: Vec<BasemapFeature>,
+    ) -> Result<Self, Vec<AtlasError>> {
+        self.manifest.sources.extend(extra_sources);
+        self.manifest.sources.sort_by(|a, b| a.id.cmp(&b.id));
+        self.basemap = basemap;
+        let errors = self.violations();
+        if errors.is_empty() {
+            Ok(self)
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// Land/sea basemap (empty when the atlas has none).
+    pub fn basemap(&self) -> &[BasemapFeature] {
+        &self.basemap
     }
 
     pub(crate) fn violations(&self) -> Vec<AtlasError> {
@@ -148,7 +186,8 @@ impl Atlas {
             .polities
             .iter()
             .map(|p| &p.source)
-            .chain(self.borders.iter().map(|b| &b.source));
+            .chain(self.borders.iter().map(|b| &b.source))
+            .chain(self.basemap.iter().map(|f| &f.source));
         for r in refs {
             if let Some(e) = self.check_source(r) {
                 errors.push(e);
@@ -179,6 +218,11 @@ impl Atlas {
                 if o.polity == b.polity && o.layer == b.layer && o.interval.overlaps(b.interval) {
                     errors.push(AtlasError::OverlappingBorders(b.id, o.id));
                 }
+            }
+        }
+        for (i, f) in self.basemap.iter().enumerate() {
+            if let Err(e) = f.geometry.validate() {
+                errors.push(AtlasError::Basemap(i, e));
             }
         }
         for g in &self.gaps {
