@@ -64,6 +64,13 @@ public:
 	/** Raster of `Year` (astronomical) on a Cols x Rows grid, row 0 = south. */
 	EKodStatus Raster(int32 Year, uint32 Cols, uint32 Rows, TArray<FKodAtlasCell>& OutCells, FKodAtlasYear& OutYear) const;
 
+	/** High-resolution polity id image of `Year` (#86): Width x Height, row 0 = 90° N; 0 = none.
+	 *  `bDeJure` selects the claim layer. */
+	EKodStatus Render(int32 Year, bool bDeJure, uint32 Width, uint32 Height, TArray<uint32>& OutIds) const;
+
+	/** Land mask of the basemap (#87): 1 = land, 0 = sea; all 0 without basemap. */
+	EKodStatus RenderLand(uint32 Width, uint32 Height, TArray<uint8>& OutMask) const;
+
 	/** JSON snapshot of `Year`: coverage, gap reason, polities with provenance, credits. */
 	EKodStatus YearJson(int32 Year, FString& OutJson) const;
 

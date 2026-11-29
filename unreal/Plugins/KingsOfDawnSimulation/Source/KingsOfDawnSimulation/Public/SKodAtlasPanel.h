@@ -3,39 +3,60 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Styling/SlateBrush.h"
 #include "Widgets/SLeafWidget.h"
 
 class FKodAtlasViewModel;
 class SVerticalBox;
 struct FSlateBrush;
 
-DECLARE_DELEGATE_OneParam(FOnKodAtlasCellClicked, int32 /*CellId*/);
+/** Map click: UV of the clicked point on the whole world map (0..1, v = 0 at 90° N). */
+DECLARE_DELEGATE_OneParam(FOnKodAtlasMapClicked, FVector2D /*UV*/);
 
-/** Draws the map texture with a 2:1 aspect and reports the clicked cell. */
+/**
+ * Draws the world map texture (2:1) with zoom (mouse wheel, up to 16x) and pan
+ * (drag), and reports clicks as world UV (#86).
+ */
 class KINGSOFDAWNSIMULATION_API SKodAtlasMap : public SLeafWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SKodAtlasMap) {}
 		SLATE_ARGUMENT(const FSlateBrush*, Brush)
-		SLATE_ARGUMENT(int32, Cols)
-		SLATE_ARGUMENT(int32, Rows)
-		SLATE_EVENT(FOnKodAtlasCellClicked, OnCellClicked)
+		SLATE_EVENT(FOnKodAtlasMapClicked, OnMapClicked)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Culling, FSlateWindowElementList& Out, int32 LayerId, const FWidgetStyle& Style, bool bParentEnabled) const override;
 	virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(800.0, 400.0); }
 	virtual FReply OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
+	virtual FReply OnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event) override;
+	virtual FReply OnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event) override;
+	virtual FReply OnMouseWheel(const FGeometry& Geometry, const FPointerEvent& Event) override;
 
-	/** Cell under a local position (row 0 = south), INDEX_NONE outside the map. */
+	/** Zoom factor (1 = whole world) and view centre in world UV. */
+	void SetView(double InZoom, const FVector2D& InCenter);
+	double GetZoom() const { return Zoom; }
+	FVector2D GetCenter() const { return Center; }
+
+	/** World UV under a local position for the given view, or (-1,-1) outside the map. */
+	static FVector2D UvAtLocal(const FVector2D& LocalSize, const FVector2D& Local, double Zoom, const FVector2D& Center);
+	/** Simulation cell under a local position at zoom 1 (row 0 = south), INDEX_NONE outside. */
 	static int32 CellAtLocal(const FVector2D& LocalSize, const FVector2D& Local, int32 Cols, int32 Rows);
 
 private:
-	static FSlateRect MapRect(const FVector2D& LocalSize);
+	/** Visible part of the world in UV for a widget size and zoom (map fills the widget). */
+	static FVector2D Span(const FVector2D& LocalSize, double Zoom);
+	void ClampView(const FVector2D& LocalSize);
+	mutable FVector2D LastSize = FVector2D(800.0, 400.0);
 	const FSlateBrush* Brush = nullptr;
-	int32 Cols = 100;
-	int32 Rows = 100;
-	FOnKodAtlasCellClicked OnCellClicked;
+	mutable FSlateBrush ViewBrush;
+	double Zoom = 1.0;
+	FVector2D Center = FVector2D(0.5, 0.5);
+	bool bPressed = false;
+	bool bDragged = false;
+	FVector2D PressLocal = FVector2D::ZeroVector;
+	FVector2D PressCenter = FVector2D::ZeroVector;
+	FOnKodAtlasMapClicked OnMapClicked;
 };
 
 class KINGSOFDAWNSIMULATION_API SKodAtlasPanel : public SCompoundWidget

@@ -294,3 +294,80 @@ mod scenario_with_atlas {
         assert_eq!(KOD_SCENARIO_RUN_ID_STRIDE, 0x0100_0000);
     }
 }
+
+#[test]
+fn high_resolution_render_and_land() {
+    let h = open();
+    let (w, hh) = (720u32, 360u32);
+    let mut n = 0usize;
+    assert_eq!(
+        unsafe {
+            kod_atlas_render(
+                h,
+                500,
+                KOD_ATLAS_LAYER_DE_FACTO,
+                w,
+                hh,
+                ptr::null_mut(),
+                0,
+                &mut n,
+            )
+        },
+        KodStatus::BufferTooSmall
+    );
+    let mut ids = vec![0u32; n];
+    assert_eq!(
+        unsafe {
+            kod_atlas_render(
+                h,
+                500,
+                KOD_ATLAS_LAYER_DE_FACTO,
+                w,
+                hh,
+                ids.as_mut_ptr(),
+                n,
+                &mut n,
+            )
+        },
+        KodStatus::Ok
+    );
+    // Testreich square 0..20 E, 0..20 N: pixel at 10 E, 10 N (2 px per degree).
+    let px =
+        |lon: u32, lat: u32| ((90 - lat) * 2) as usize * w as usize + ((180 + lon) * 2) as usize;
+    assert_eq!(ids[px(10, 10)], 1);
+    assert_eq!(ids[px(30, 10)], 0);
+    assert_eq!(
+        ids.iter().filter(|&&v| v == 1).count(),
+        40 * 40,
+        "20 x 20 degrees at 2 px/degree"
+    );
+    let mut jure = vec![0u32; n];
+    assert_eq!(
+        unsafe {
+            kod_atlas_render(
+                h,
+                500,
+                KOD_ATLAS_LAYER_DE_JURE,
+                w,
+                hh,
+                jure.as_mut_ptr(),
+                n,
+                &mut n,
+            )
+        },
+        KodStatus::Ok
+    );
+    assert_eq!(jure[px(30, 30)], 2, "de jure composite");
+    assert_eq!(
+        unsafe { kod_atlas_render(h, 500, 7, w, hh, ids.as_mut_ptr(), n, &mut n) },
+        KodStatus::InvalidArgument
+    );
+    // No basemap in this atlas: land mask is all sea.
+    let mut mask = vec![9u8; n];
+    assert_eq!(
+        unsafe { kod_atlas_render_land(h, w, hh, mask.as_mut_ptr(), n, &mut n) },
+        KodStatus::Ok
+    );
+    assert!(mask.iter().all(|&m| m == 0));
+    unsafe { kod_atlas_destroy(h) };
+}

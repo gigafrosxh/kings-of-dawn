@@ -93,15 +93,6 @@ FColor FKodAtlasViewModel::PolityColor(uint32 PolityId)
 	return FLinearColor(Hue, Sat, Val).HSVToLinearRGB().ToFColor(true);
 }
 
-uint32 FKodAtlasViewModel::OwnerOf(int32 CellId) const
-{
-	if (!Cells.IsValidIndex(CellId))
-	{
-		return 0;
-	}
-	return Layer == EKodAtlasLayer::DeFacto ? Cells[CellId].DeFacto : Cells[CellId].DeJure;
-}
-
 bool FKodAtlasViewModel::Refresh()
 {
 	if (!Atlas.IsValid())
@@ -149,81 +140,138 @@ bool FKodAtlasViewModel::Refresh()
 	{
 		SelectedCell = INDEX_NONE;
 	}
+	if (Land.Num() == 0)
+	{
+		TArray<uint8> Mask;
+		if (Atlas.RenderLand(ImageWidth, ImageHeight, Mask) == EKodStatus::Ok && Mask.Contains(1))
+		{
+			Land = MoveTemp(Mask);
+		}
+	}
+	RenderIds();
 	Changed.Broadcast();
 	return true;
 }
 
-void FKodAtlasViewModel::RenderPixels(int32 Scale, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const
+int32 FKodAtlasViewModel::PixelIndex(const FVector2D& UV) const
 {
-	// Equirectangular 360° x 180°: cells are twice as wide as high.
-	const int32 CellW = FMath::Max(2, Scale);
-	const int32 CellH = FMath::Max(1, Scale / 2);
-	OutWidth = static_cast<int32>(Cols) * CellW;
-	OutHeight = static_cast<int32>(Rows) * CellH;
-	OutPixels.SetNumUninitialized(OutWidth * OutHeight);
-	const FColor Sea(10, 14, 18);
-	const FColor Grid(16, 21, 26);
-	const FColor Conflict(200, 40, 30);
-	const FColor Selection(235, 190, 90);
-	for (int32 Row = 0; Row < static_cast<int32>(Rows); ++Row)
+	if (UV.X < 0.0 || UV.X >= 1.0 || UV.Y < 0.0 || UV.Y >= 1.0)
 	{
-		for (int32 Col = 0; Col < static_cast<int32>(Cols); ++Col)
+		return INDEX_NONE;
+	}
+	const int32 X = FMath::Clamp(FMath::FloorToInt32(UV.X * ImageWidth), 0, static_cast<int32>(ImageWidth) - 1);
+	const int32 Y = FMath::Clamp(FMath::FloorToInt32(UV.Y * ImageHeight), 0, static_cast<int32>(ImageHeight) - 1);
+	return Y * static_cast<int32>(ImageWidth) + X;
+}
+
+uint32 FKodAtlasViewModel::PolityAtUV(const FVector2D& UV, bool bDeJure) const
+{
+	const TArray<uint32>& Ids = bDeJure ? IdsDeJure : IdsDeFacto;
+	const int32 I = PixelIndex(UV);
+	return Ids.IsValidIndex(I) ? Ids[I] : 0;
+}
+
+bool FKodAtlasViewModel::IsLandAtUV(const FVector2D& UV) const
+{
+	const int32 I = PixelIndex(UV);
+	return Land.Num() == 0 || (Land.IsValidIndex(I) && Land[I] != 0);
+}
+
+uint32 FKodAtlasViewModel::SelectAtUV(const FVector2D& UV)
+{
+	if (PixelIndex(UV) == INDEX_NONE)
+	{
+		bHasSelectedPoint = false;
+		SelectedPolity = 0;
+		SelectedCell = INDEX_NONE;
+		Changed.Broadcast();
+		return 0;
+	}
+	SelectedLonLat = FVector2D(UV.X * 360.0 - 180.0, 90.0 - UV.Y * 180.0);
+	bHasSelectedPoint = true;
+	SelectedPolity = PolityAtUV(UV);
+	const int32 Col = FMath::Clamp(FMath::FloorToInt32(UV.X * Cols), 0, static_cast<int32>(Cols) - 1);
+	const int32 Row = FMath::Clamp(static_cast<int32>(Rows) - 1 - FMath::FloorToInt32(UV.Y * Rows), 0, static_cast<int32>(Rows) - 1);
+	SelectedCell = Row * static_cast<int32>(Cols) + Col;
+	Changed.Broadcast();
+	return SelectedPolity;
+}
+
+bool FKodAtlasViewModel::RenderIds()
+{
+	const bool bOk = Atlas.Render(Year, false, ImageWidth, ImageHeight, IdsDeFacto) == EKodStatus::Ok
+		&& Atlas.Render(Year, true, ImageWidth, ImageHeight, IdsDeJure) == EKodStatus::Ok;
+	if (!bOk)
+	{
+		UE_LOG(LogKodSimulation, Error, TEXT("Atlas render failed for %d"), Year);
+	}
+	if (bHasSelectedPoint)
+	{
+		const FVector2D UV((SelectedLonLat.X + 180.0) / 360.0, (90.0 - SelectedLonLat.Y) / 180.0);
+		SelectedPolity = PolityAtUV(UV);
+	}
+	return bOk;
+}
+
+void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const
+{
+	OutWidth = static_cast<int32>(ImageWidth);
+	OutHeight = static_cast<int32>(ImageHeight);
+	const int32 W = OutWidth, H = OutHeight;
+	OutPixels.SetNumUninitialized(W * H);
+	const TArray<uint32>& Ids = Layer == EKodAtlasLayer::DeFacto ? IdsDeFacto : IdsDeJure;
+	const bool bIds = Ids.Num() == W * H;
+	const bool bLand = Land.Num() == W * H;
+	const FColor Sea(26, 46, 68), SeaNearCoast(34, 60, 84), Coast(58, 50, 38), Neutral(168, 158, 128);
+	const FColor Gold(235, 190, 90);
+	auto IsLand = [&](int32 I) { return !bLand || Land[I] != 0; };
+	auto IdAt = [&](int32 I) { return bIds && IsLand(I) ? Ids[I] : 0u; };
+	// Colour cache: a handful of hundred polities per year.
+	TMap<uint32, FColor> Colors;
+	uint32 LastId = 0;
+	FColor LastColor;
+	for (int32 Y = 0; Y < H; ++Y)
+	{
+		for (int32 X = 0; X < W; ++X)
 		{
-			const int32 Id = Row * Cols + Col;
-			const uint32 Owner = OwnerOf(Id);
-			const FKodAtlasCell& Cell = Cells.IsValidIndex(Id) ? Cells[Id] : FKodAtlasCell();
-			const bool bUncertain = (Cell.Flags & 1) != 0;
-			const bool bConflict = Layer == EKodAtlasLayer::DeFacto && (Cell.Flags & 4) != 0;
-			const bool bSelected = Id == SelectedCell;
-			const bool bHighlight = HighlightPolity != 0 && Cell.DeFacto == HighlightPolity;
-			const uint32 West = Col > 0 ? OwnerOf(Id - 1) : Owner;
-			const uint32 East = Col + 1 < static_cast<int32>(Cols) ? OwnerOf(Id + 1) : Owner;
-			const uint32 South = Row > 0 ? OwnerOf(Id - static_cast<int32>(Cols)) : Owner;
-			const uint32 North = Row + 1 < static_cast<int32>(Rows) ? OwnerOf(Id + static_cast<int32>(Cols)) : Owner;
-			FColor Base = Owner ? PolityColor(Owner) : Sea;
-			if (bHighlight)
+			const int32 I = Y * W + X;
+			const int32 R = X + 1 < W ? I + 1 : I, L = X > 0 ? I - 1 : I, D = Y + 1 < H ? I + W : I, U = Y > 0 ? I - W : I;
+			FColor C;
+			if (!IsLand(I))
 			{
-				Base = FColor(FMath::Min(255, Base.R + 70), FMath::Min(255, Base.G + 60), FMath::Min(255, Base.B + 30));
+				C = (IsLand(R) || IsLand(L) || IsLand(D) || IsLand(U)) ? SeaNearCoast : Sea;
 			}
-			const FColor Dark(Base.R / 2, Base.G / 2, Base.B / 2);
-			// Image row 0 is north, grid row 0 is south.
-			const int32 Y0 = (static_cast<int32>(Rows) - 1 - Row) * CellH;
-			for (int32 Dy = 0; Dy < CellH; ++Dy)
+			else
 			{
-				for (int32 Dx = 0; Dx < CellW; ++Dx)
+				const bool bCoast = !IsLand(R) || !IsLand(L) || !IsLand(D) || !IsLand(U);
+				const uint32 Id = IdAt(I);
+				if (Id == 0)
 				{
-					const bool bTop = Dy == 0, bBottom = Dy == CellH - 1, bLeft = Dx == 0, bRight = Dx == CellW - 1;
-					const bool bEdge = bTop || bBottom || bLeft || bRight;
-					FColor C = Base;
-					if (Owner == 0)
+					C = bCoast ? Coast : Neutral;
+				}
+				else
+				{
+					if (Id != LastId)
 					{
-						C = (bLeft || bTop) ? Grid : Sea;
+						FColor* Cached = Colors.Find(Id);
+						LastColor = Cached ? *Cached : Colors.Add(Id, PolityColor(Id));
+						LastId = Id;
 					}
-					else if ((bLeft && West != Owner) || (bRight && East != Owner) || (bTop && North != Owner) || (bBottom && South != Owner))
+					C = LastColor;
+					const bool bEdge = IdAt(R) != Id || IdAt(L) != Id || IdAt(D) != Id || IdAt(U) != Id;
+					const bool bMarked = Id == HighlightPolity || Id == SelectedPolity;
+					if (bMarked)
 					{
-						C = Dark; // border between territories
+						C = FColor(FMath::Min(255, C.R + 60), FMath::Min(255, C.G + 55), FMath::Min(255, C.B + 30));
 					}
-					else if (bUncertain && ((Dx + Dy) % 4 == 0))
+					if (bEdge)
 					{
-						C = Dark; // hatched: uncertain border
+						C = bMarked ? Gold : (bCoast ? Coast : FColor(C.R * 2 / 5, C.G * 2 / 5, C.B * 2 / 5));
 					}
-					if (bConflict && bEdge)
-					{
-						C = Conflict;
-					}
-					const bool bOuterHighlight = bHighlight && ((bLeft && West != HighlightPolity) || (bRight && East != HighlightPolity) || (bTop && North != HighlightPolity) || (bBottom && South != HighlightPolity));
-					if (bOuterHighlight)
-					{
-						C = FColor(235, 190, 90);
-					}
-					if (bSelected && bEdge)
-					{
-						C = Selection;
-					}
-					C.A = 255;
-					OutPixels[(Y0 + Dy) * OutWidth + Col * CellW + Dx] = C;
 				}
 			}
+			C.A = 255;
+			OutPixels[I] = C;
 		}
 	}
 }

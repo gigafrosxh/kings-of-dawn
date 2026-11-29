@@ -40,6 +40,9 @@ public:
 	/** Grid of the map cells (shared with the map prototype #60 and the F-02 acceptance). */
 	static constexpr uint32 Cols = 100;
 	static constexpr uint32 Rows = 100;
+	/** Resolution of the rendered map image (#86), equirectangular, row 0 = 90° N. */
+	static constexpr uint32 ImageWidth = 4096;
+	static constexpr uint32 ImageHeight = 2048;
 	/** Earliest year of the Cliopatria data (3400 BC, astronomical). */
 	static constexpr int32 MinYear = -3399;
 
@@ -76,6 +79,19 @@ public:
 	void SelectCell(int32 CellId);
 	int32 GetSelectedCell() const { return SelectedCell; }
 
+	/** Selects the point at map UV (0..1, v = 0 north): pixel-accurate polity, plus its grid cell.
+	 *  Returns the de facto polity there (0 = none). */
+	uint32 SelectAtUV(const FVector2D& UV);
+	/** De facto / de jure polity at map UV (pixel-accurate, #86). */
+	uint32 PolityAtUV(const FVector2D& UV, bool bDeJure = false) const;
+	/** Selected map position in degrees (lon, lat); valid when HasSelectedPoint(). */
+	FVector2D GetSelectedLonLat() const { return SelectedLonLat; }
+	bool HasSelectedPoint() const { return bHasSelectedPoint; }
+	/** True when the atlas carries a land/sea basemap (#87). */
+	bool HasLand() const { return Land.Num() > 0; }
+	/** Land at map UV (always true without basemap). */
+	bool IsLandAtUV(const FVector2D& UV) const;
+
 	/** Reference years of the F-02 acceptance: 100 BC, AD 1, 101 ... 2001, 2024, current year. */
 	TArray<int32> ReferenceYears() const;
 
@@ -83,16 +99,18 @@ public:
 	static FString YearLabel(int32 AstronomicalYear);
 	/** Stable, muted colour of a polity id. */
 	static FColor PolityColor(uint32 PolityId);
-	/** Map image: `Scale` x `Scale/2` pixels per cell, north up; borders, hatching for
-	 *  uncertain cells and red edges for reported overlaps. */
-	void RenderPixels(int32 Scale, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const;
+	/** Map image ImageWidth x ImageHeight from the atlas polygons (#86) on the land/sea basemap
+	 *  (#87): sea, coastlines, neutral land, polity colours with border lines, highlight and
+	 *  selection in gold. */
+	void RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const;
 
 	DECLARE_MULTICAST_DELEGATE(FOnChanged);
 	FOnChanged& OnChanged() { return Changed; }
 
 private:
 	bool Refresh();
-	uint32 OwnerOf(int32 CellId) const;
+	bool RenderIds();
+	int32 PixelIndex(const FVector2D& UV) const;
 
 	FKodAtlas Atlas;
 	int32 Year = 0;
@@ -105,5 +123,11 @@ private:
 	FString GapReason;
 	int32 SelectedCell = INDEX_NONE;
 	uint32 HighlightPolity = 0;
+	uint32 SelectedPolity = 0;
+	FVector2D SelectedLonLat = FVector2D::ZeroVector;
+	bool bHasSelectedPoint = false;
+	TArray<uint32> IdsDeFacto;
+	TArray<uint32> IdsDeJure;
+	TArray<uint8> Land;
 	FOnChanged Changed;
 };

@@ -125,3 +125,28 @@ EKodStatus FKodAtlas::YearJson(int32 Year, FString& OutJson) const
 	}
 	return AtlasStatus(Status);
 }
+
+EKodStatus FKodAtlas::Render(int32 Year, bool bDeJure, uint32 Width, uint32 Height, TArray<uint32>& OutIds) const
+{
+	size_t Count = 0;
+	OutIds.SetNumUninitialized(static_cast<int32>(Width * Height));
+	const KodStatus Status = kod_atlas_render(Atlas, Year, bDeJure ? KOD_ATLAS_LAYER_DE_JURE : KOD_ATLAS_LAYER_DE_FACTO,
+		Width, Height, OutIds.GetData(), static_cast<size_t>(OutIds.Num()), &Count);
+	if (Status != KOD_STATUS_OK)
+	{
+		OutIds.Reset();
+	}
+	return AtlasStatus(Status);
+}
+
+EKodStatus FKodAtlas::RenderLand(uint32 Width, uint32 Height, TArray<uint8>& OutMask) const
+{
+	size_t Count = 0;
+	OutMask.SetNumUninitialized(static_cast<int32>(Width * Height));
+	const KodStatus Status = kod_atlas_render_land(Atlas, Width, Height, OutMask.GetData(), static_cast<size_t>(OutMask.Num()), &Count);
+	if (Status != KOD_STATUS_OK)
+	{
+		OutMask.Reset();
+	}
+	return AtlasStatus(Status);
+}

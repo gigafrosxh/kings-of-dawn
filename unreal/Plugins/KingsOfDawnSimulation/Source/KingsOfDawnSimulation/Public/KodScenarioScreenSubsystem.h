@@ -29,8 +29,8 @@ public:
 	TSharedPtr<FKodScenarioViewModel> GetViewModel() const { return ViewModel; }
 	TSharedPtr<FKodAtlasViewModel> GetMapViewModel() const { return MapViewModel; }
 
-	/** Map click: selects the scenario polity that rules `CellId` in the chosen year (#79). */
-	void SelectCell(int32 CellId);
+	/** Map click: selects the scenario polity that rules the point at world UV in the chosen year (#79, #86). */
+	void SelectAtUV(const FVector2D& UV);
 
 private:
 	void Show(APlayerController* PC);

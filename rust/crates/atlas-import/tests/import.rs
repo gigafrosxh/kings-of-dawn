@@ -244,3 +244,29 @@ fn shipped_source_without_attribution_is_refused() {
     );
     assert!(source_from_manifest(&manifest, "A", "CC-BY-4.0").is_err());
 }
+
+#[test]
+fn land_basemap_is_added_and_survives_the_codec() {
+    let (atlas, _) = run();
+    let manifest = MANIFEST;
+    let src = source_from_manifest(manifest, "I", "Public-Domain").unwrap();
+    let land = r#"{"type":"FeatureCollection","features":[
+      {"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":[[[-10,-10],[10,-10],[10,10],[-10,10],[-10,-10]]]}},
+      {"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[1,1]}}]}"#;
+    let (atlas, report) =
+        kod_atlas_import::import::add_land(atlas, land, src, "Public-Domain").unwrap();
+    assert_eq!(
+        (report.features, report.imported, report.excluded.len()),
+        (2, 1, 1)
+    );
+    assert_eq!(atlas.basemap().len(), 1);
+    assert!(
+        atlas.manifest().get("I").is_some(),
+        "basemap source is credited"
+    );
+    let back = kod_atlas::Atlas::from_canonical_bytes(&atlas.to_canonical_bytes()).unwrap();
+    assert_eq!(back, atlas);
+    let mask = kod_atlas::render::render_mask(back.basemap().iter().map(|f| &f.geometry), 360, 180)
+        .unwrap();
+    assert_eq!(mask.iter().filter(|&&m| m == 1).count(), 400);
+}

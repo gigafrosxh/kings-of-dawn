@@ -27,12 +27,13 @@ pub mod geometry;
 pub mod interval;
 pub mod model;
 pub mod raster;
+pub mod render;
 pub mod scenario;
 
 mod atlas;
 mod codec;
 
-pub use atlas::{Atlas, AtlasError, Coverage, YearState};
+pub use atlas::{Atlas, AtlasError, BasemapFeature, Coverage, YearState};
 pub use geometry::{GeometryError, MultiPolygon, Point, Polygon, Ring};
 pub use interval::ValidityInterval;
 pub use model::{

@@ -22,10 +22,20 @@ Die Kartenansicht zeigt den ausgelieferten Atlas (`Content/Atlas/cliopatria.koda
 - **Datenlücken** werden mit ihrem Grund angezeigt (z. B. 2026: Cliopatria endet 2024). Es wird nichts interpoliert.
 - **Quellen:** Name, Version und Attribution aus dem Manifest, wie ADR-0004 es verlangt.
 
+## Darstellung (ab v0.2.6, #86/#87)
+
+- **Auflösung:** Die Karte wird direkt aus den Atlas-Polygonen gerastert, mit 4096 × 2048 Pixeln für die ganze Welt (`kod_atlas_render`, Pixelmittelpunkte, exakt ganzzahlig). Das 100 × 100-Raster bleibt nur für die Simulation (`SpatialCell`).
+- **Land und Meer:** Die Grundkarte ist Natural Earth Land 1:50m v5.1.2 (gemeinfrei, Quelle I im Manifest). Land, Meer und Küsten sind in jedem Jahr sichtbar. Land ohne Staat in den Daten erscheint neutral (sandfarben). Staatsflächen werden auf das Land beschnitten.
+- **Linien:** Grenzen zwischen Staaten sind dunkel, Küsten dunkelbraun, der gewählte oder hervorgehobene Staat ist golden umrandet.
+- **Bedienung:**
+  - Mausrad zoomt (bis 16×) um den Mauszeiger, Ziehen verschiebt die Karte.
+  - Ein Klick wählt pixelgenau den Staat und zeigt Herrscher, Anspruch und Quelle.
+  - In der Szenariowahl wählt der Klick das Land.
+
 ## Grenzen dieser Version
 
-- Die Karte hat noch keine Land/Meer-Maske und kein Gelände. Gebiete ohne Herrscher in den Daten erscheinen dunkel. Küstenlinien aus Natural Earth (Quelle E) folgen später.
-- Die Auflösung ist auf das 100 × 100-Spielraster begrenzt. Kleine Staaten können darin verschwinden, wenn kein Zellmittelpunkt in ihrem Gebiet liegt.
-- Der 3D-Prototyp aus #60 (`MapPrototypeMode`, Instanzen je Farbe) bleibt als Rendering-Benchmark erhalten. Die Atlas-Karte nutzt stattdessen eine Textur je Jahr, weil Instanzgruppen je Farbe mit rund 200 Staaten nicht skalieren.
+- Noch kein Gelände, keine Städte und keine Namensbeschriftung auf der Karte (F-03, #13).
+- Unsichere Grenzen sind in der hochaufgelösten Ansicht noch nicht schraffiert.
+- Der 3D-Prototyp aus #60 (`MapPrototypeMode`) bleibt als Rendering-Benchmark erhalten.
 
-![Kartenansicht 101 n. Chr. (verpackter Build)](../screenshots/f02-atlas-101.png)
+![Kartenansicht 1066 n. Chr.](../screenshots/f02-atlas-1066-hires.png)

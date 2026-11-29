@@ -4,21 +4,15 @@
 #include "KodAtlasViewModel.h"
 #include "Styling/SlateBrush.h"
 
-namespace
-{
-	/** Pixels per cell horizontally (cells are 2:1 in an equirectangular map). */
-	constexpr int32 PixelsPerCell = 12;
-}
-
 void KodUpdateMapTexture(const FKodAtlasViewModel& ViewModel, TObjectPtr<UTexture2D>& Texture, FSlateBrush& Brush)
 {
 	TArray<FColor> Pixels;
 	int32 W = 0, H = 0;
-	ViewModel.RenderPixels(PixelsPerCell, Pixels, W, H);
+	ViewModel.RenderMap(Pixels, W, H);
 	if (!Texture || Texture->GetSizeX() != W || Texture->GetSizeY() != H)
 	{
 		Texture = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8, TEXT("KodAtlasMap"));
-		Texture->Filter = TF_Nearest;
+		Texture->Filter = TF_Bilinear; // smooth edges when zoomed (#86)
 		Texture->SRGB = true;
 		Texture->NeverStream = true;
 		Brush.SetResourceObject(Texture);

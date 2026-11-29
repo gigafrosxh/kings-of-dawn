@@ -186,6 +186,34 @@
       "decision": "reference",
       "conditions": [],
       "notes": "De facto / de jure handling; our cartographic decision must be documented per dispute. Page not re-checked in this review."
+    },
+    {
+      "id": "I",
+      "name": "Natural Earth Land 1:50m",
+      "url": "https://www.naturalearthdata.com/downloads/50m-physical-vectors/50m-land/",
+      "version": "5.1.2",
+      "retrieved": "2026-11-29",
+      "license": "Public-Domain",
+      "commercial_use": true,
+      "share_alike": false,
+      "obligations": [
+        "none; optional credit 'Made with Natural Earth'"
+      ],
+      "attribution": "Made with Natural Earth (https://www.naturalearthdata.com). Landflächen 1:50m, Version 5.1.2. Gemeinfrei (Public Domain).",
+      "decision": "bundle",
+      "conditions": [],
+      "files": [
+        {
+          "name": "ne_50m_land.geojson",
+          "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_50m_land.geojson",
+          "size": "1636166 bytes",
+          "sha256": "e874b27a51d146452be360cafb3cc50c86001074a67d534113e6534682f9826b",
+          "downloaded": "2026-11-29",
+          "contents": "LICENSE.md of the release: everything public domain"
+        }
+      ],
+      "coverage": "global land polygons (land/sea basemap, coastlines) for every year (#87)",
+      "notes": "Basemap only, no political borders. Rounded to micro-degrees on import."
     }
   ]
 }
