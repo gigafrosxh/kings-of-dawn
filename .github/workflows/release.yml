@@ -1,0 +1,64 @@
+name: Spielrelease
+run-name: ${{ inputs.tag }} · ${{ inputs.publish && 'Veröffentlichen' || 'Entwurf prüfen' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version des vorbereiteten Release-Entwurfs (z. B. v0.3.0)
+        required: true
+        type: string
+      sha256:
+        description: SHA-256 des lokal geprüften Shipping-DMG
+        required: true
+        type: string
+      publish:
+        description: Nach erfolgreicher Prüfung veröffentlichen (Abnahme laut INFO.md erfüllt)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Entwurf und Download prüfen
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Version, Release Notes und Paket prüfen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          EXPECTED: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v0\.[0-9]+\.[0-9]+$ && "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          git merge-base --is-ancestor "$commit" HEAD
+          git show "$commit:unreal/Config/DefaultEngine.ini" | grep -Fx "VersionInfo=${TAG#v}" > /dev/null
+          dmg="KingsOfDawn-$TAG-macos-arm64-shipping.dmg"
+          gh release view "$TAG" --json isDraft,body,assets | jq -e --arg dmg "$dmg" '
+            .isDraft and (.body | test("\\S")) and
+            (([.assets[].name] | sort) == ([$dmg,"SHA256SUMS.txt"] | sort))'
+          gh release download "$TAG" --dir "$RUNNER_TEMP/package"
+          cd "$RUNNER_TEMP/package"
+          printf '%s  %s\n' "$EXPECTED" "$dmg" | diff - SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
+          printf '### %s\n\nCommit `%s`  \nPaket `%s`  \nSHA-256 `%s`\n' "$TAG" "$commit" "$dmg" "$EXPECTED" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Release freigeben
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: gh release edit "$TAG" --draft=false
