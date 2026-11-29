@@ -24,5 +24,6 @@
       "reason": "Cliopatria v0.2.2 endet 2024; aktuelle Grenzen (Natural Earth/geoBoundaries) folgen in einem späteren Import"
     }
   ],
-  "de_jure_name_prefix": "("
+  "de_jure_name_prefix": "(",
+  "modifications": "Koordinaten auf Mikrograd gerundet; nur Einträge vom Typ POLITY (Bündnisse entfernt); Gesamtgebilde „(…)“ als Anspruchsebene; Teilflächen ohne Fläche entfernt; im Spiel auf ein 100 × 100-Raster abgebildet."
 }

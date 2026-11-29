@@ -50,12 +50,18 @@ pub fn source_from_manifest(
     }
     let decision =
         SourceDecision::parse(str_field(src, "decision")?).ok_or("manifest: unknown decision")?;
+    // Display text for the in-game credits (#76); the obligations are instructions,
+    // not credits. Required for every source whose data may ship.
+    let attribution = match src.get("attribution").and_then(Value::as_str) {
+        Some(text) if !text.trim().is_empty() => text,
+        _ if decision.may_ship() => {
+            return Err(format!(
+                "manifest: source {source_id} has no attribution text"
+            ));
+        }
+        _ => "",
+    };
     let commercial_use = matches!(src.get("commercial_use"), Some(Value::Bool(true)));
-    let obligations: Vec<&str> = src
-        .get("obligations")
-        .and_then(Value::as_arr)
-        .map(|a| a.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
     Ok(SourceEntry {
         id: source_id.to_string(),
         name: str_field(src, "name")?.to_string(),
@@ -63,7 +69,7 @@ pub fn source_from_manifest(
         decision,
         commercial_use,
         shippable_licenses: vec![record_license.to_string()],
-        attribution: obligations.join("; "),
+        attribution: attribution.to_string(),
     })
 }
 
@@ -86,7 +92,11 @@ pub fn parse_config(config: &str, manifest: &str) -> Result<ImportConfig, String
     let c = json::parse(config).map_err(|e| format!("config: {e}"))?;
     let f = c.get("fields").ok_or("config: missing fields")?;
     let record_license = str_field(&c, "record_license")?;
-    let source = source_from_manifest(manifest, str_field(&c, "source_id")?, record_license)?;
+    let mut source = source_from_manifest(manifest, str_field(&c, "source_id")?, record_license)?;
+    // CC BY requires marking changes; the import config states what this import changed.
+    if let Some(changes) = c.get("modifications").and_then(Value::as_str) {
+        source.attribution = format!("{} Verändert: {}", source.attribution, changes);
+    }
     let years = match str_field(&c, "years")? {
         "historical" => YearConvention::Historical,
         "astronomical" => YearConvention::Astronomical,

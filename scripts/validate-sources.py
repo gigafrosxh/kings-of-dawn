@@ -52,6 +52,8 @@ def validate(manifest: dict) -> list[str]:
                 errors.append(f"{sid}: {decision} requires conditions")
             if not src.get("version"):
                 errors.append(f"{sid}: shipped source needs a version")
+            if not str(src.get("attribution", "")).strip():
+                errors.append(f"{sid}: shipped source needs an attribution text (shown in game, #76)")
         if "NC" in str(src.get("license", "")).split("-") and decision != "exclude":
             errors.append(f"{sid}: non-commercial license must be excluded")
         for f in src.get("files", []):
@@ -82,6 +84,11 @@ def self_test() -> list[str]:
     dup = copy.deepcopy(good)
     dup["sources"].append(copy.deepcopy(dup["sources"][0]))
     cases["duplicate id"] = dup
+    noattr = copy.deepcopy(good)
+    for s in noattr["sources"]:
+        if s["id"] == "A":
+            s.pop("attribution", None)
+    cases["shipped source without attribution"] = noattr
     for name, manifest in cases.items():
         if not validate(manifest):
             failures.append(f"accepted invalid manifest: {name}")
