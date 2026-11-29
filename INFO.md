@@ -75,6 +75,13 @@ Abnahmekriterium / Regressionstest:
 - [ ] Keine offenen bestätigten Bugs in diesem Versions-Milestone; letzter Testlauf ohne neue Befunde.
 - [ ] Feature-Issue und Versions-Milestone geschlossen; erst jetzt nächstes Feature freigeben.
 
+### Veröffentlichung auf GitHub
+
+1. Den abgenommenen Commit auf `main` taggen und den Tag pushen. Mit `scripts/package-mac.sh` das Shipping-DMG und `SHA256SUMS.txt` aus genau diesem Stand bauen.
+2. Auf GitHub einen Release-Entwurf für den Tag anlegen und beide Dateien anhängen. Die Release Notes beschreiben Änderungen für Spieler, Installation, Datenquellen, bestandene Prüfungen und bekannte Einschränkungen.
+3. Unter **Actions → Spielrelease → Run workflow** auf `main` den Tag und die SHA-256 des lokal geprüften DMG eintragen. Der Standardlauf prüft den Entwurf und lädt die Anhänge zur Kontrolle herunter. Das Ergebnis steht in der Laufzusammenfassung.
+4. Sobald die Freigabe gemäß Abschnitt 5 für die jeweilige Stufe vorliegt, den Workflow mit **Nach erfolgreicher Prüfung veröffentlichen** starten. Anschließend den veröffentlichten Download gemäß Abschnitt 2 testen und Befunde im Versions-Milestone dokumentieren.
+
 ## 6. Roadmap v0.1–v0.42
 
 Reihenfolge nach Abhängigkeiten, nicht nach F-ID. Vorwärtsabhängigkeiten werden ausschließlich über klar begrenzte Schnittstellen und Test-Fixtures entkoppelt (kein vorgezogener Vollausbau eines späteren Features). Dazu zählen insbesondere F-01/F-02, F-12/F-15, F-19/F-16 und F-16/F-21. M0 stellt außerdem die minimale Simulationsuhr/Persistenz und UI-Basis bereit; der vollständige Funktionsumfang folgt in der jeweiligen Feature-Version. Beim späteren Anschluss muss der echte Adapter die Fixtures ersetzen und Regressionstests bestehen. Ein nicht erfülltes Abnahmekriterium darf nicht als bestanden deklariert werden; falls ein Feature ohne spätere Abhängigkeit nicht vollständig abnehmbar ist, vor Release den Umfang/Vertrag transparent dokumentieren und klären.
