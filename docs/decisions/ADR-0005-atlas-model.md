@@ -37,3 +37,21 @@ F-02 verlangt zeitabhängige Grenzen mit Herkunftsnachweis, getrennte Ebenen fü
 - **Ebenen:** de facto ergibt höchstens einen Herrscher je Zelle. de jure ergibt eine sortierte Liste von Anspruchstellern, Ansprüche dürfen sich überlappen. `uncertain` wird gesetzt, sobald eine beteiligte Grenze unsicher ist (schraffierte Darstellung).
 - **Keine stille Auflösung:** Überlappende de-facto-Grenzen werden im `RasterReport` mit allen Grenz-IDs gemeldet. Für ein deterministisches Ergebnis gewinnt die niedrigste Staats-ID. Jahre mit Lücke oder ohne Daten werden als `year_gap` markiert.
 - **Herkunft:** Jede Zelle führt die Grenz-ID, die ihren de-facto-Herrscher gesetzt hat. Über `Atlas::provenance` führt sie zur Quelle zurück.
+
+## Nachtrag: Import-Pipeline (Schritt 2, Issue #12)
+
+- **Werkzeug:** Crate `kod-atlas-import`, CLI `kod-atlas-import <config.json> <manifest.json> <input.geojson> <output.koda> [report.txt]`. Externe Abhängigkeiten gibt es keine. JSON liest ein eigener Parser, der Zahlen als Text behält, damit Koordinaten exakt in Mikrograd umgerechnet werden (kaufmännisch gerundet, ohne Gleitkomma).
+- **Konfiguration:** Eine JSON-Datei je Quelle legt fest:
+  - die Feldnamen für Schlüssel, Name, Von, Bis und Datensatz-ID;
+  - die Jahreszählung (`historical` ohne Jahr 0, oder `astronomical`) und ob das Bis-Jahr inklusiv ist;
+  - Datengüte und Präzision.
+  Lizenz, Entscheidung und Attribution kommen aus `data/sources/manifest.json`. Die Datensatzlizenz muss dort für die Quelle eingetragen sein.
+- **Keine stille Reparatur:** Ein Feature wird ausgeschlossen und mit Grund im Bericht aufgeführt, wenn
+  - Felder fehlen,
+  - es auf Jahr 0 fällt oder sein Intervall leer ist,
+  - der Geometrietyp nicht unterstützt wird,
+  - die Geometrie nach dem Runden ungültig ist,
+  - oder es sich mit einem anderen Feature desselben Staats zeitlich überschneidet.
+  Erhalten bleibt nur das Entfernen doppelter Punkte, die erst durch das Runden entstehen.
+- **IDs:** Staats-IDs folgen den sortierten Schlüsseln (ab 1), Grenz-IDs der sortierten Reihenfolge nach Staat und Intervall. Eine dauerhafte ID-Registry über Datensatzversionen hinweg folgt mit den echten Daten.
+- Die Feldnamen der Cliopatria-Konfiguration werden erst nach dem Download gegen das echte Archiv festgelegt. Bis dahin prüft eine synthetische Fixture die Pipeline.

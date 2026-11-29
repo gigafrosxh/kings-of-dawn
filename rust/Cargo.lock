@@ -11,6 +11,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kod-atlas-import"
+version = "0.2.0"
+dependencies = [
+ "kod-atlas",
+ "kod-core",
+ "kod-scenario",
+]
+
+[[package]]
 name = "kod-core"
 version = "0.1.0"
 dependencies = [
