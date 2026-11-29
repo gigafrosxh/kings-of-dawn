@@ -9,6 +9,7 @@
 //! - [`model`]: [`SourceManifest`], [`PolityAssertion`], [`BorderVersion`].
 //! - [`Atlas`]: validated container with year queries that never interpolate.
 //! - [`raster`]: year state onto the map's [`raster::SpatialCell`] grid.
+//! - [`scenario`]: F-01 [`kod_scenario::atlas::AtlasSource`] view.
 //!
 //! Rules enforced by [`Atlas::new`]:
 //! - only sources whose manifest decision allows shipping and whose license
@@ -25,6 +26,7 @@ pub mod geometry;
 pub mod interval;
 pub mod model;
 pub mod raster;
+pub mod scenario;
 
 mod atlas;
 mod codec;

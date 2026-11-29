@@ -418,3 +418,53 @@ mod raster {
         );
     }
 }
+
+mod scenario_view {
+    use super::*;
+    use kod_atlas::scenario::{ScenarioView, ScenarioViewError};
+    use kod_scenario::atlas::{AtlasSnapshot, AtlasSource};
+
+    #[test]
+    fn feeds_f01_snapshot() {
+        let view = ScenarioView::new(&sample()).unwrap();
+        let snap = AtlasSnapshot::capture(&view).expect("checksum follows the F-01 contract");
+        assert_eq!(snap.dataset.id, "kod.atlas.test");
+        let at_550: Vec<u32> = snap.polities_at(550).map(|p| p.id.get()).collect();
+        assert_eq!(at_550, vec![1, 2]);
+        assert!(snap.gap_at(650).is_some());
+    }
+
+    #[test]
+    fn merges_contiguous_renames() {
+        let mut renamed = polity(1, "Neuer Name", 1000, 1200);
+        renamed.quality = DataQuality::Synthetic;
+        let a = build(
+            vec![polity(1, "Alter Name", 0, 1000), renamed],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+        let recs = ScenarioView::new(&a).unwrap().polities();
+        assert_eq!(recs.len(), 1);
+        assert_eq!((recs[0].valid_from, recs[0].valid_to), (0, 1200));
+        assert_eq!(recs[0].name, "Neuer Name");
+    }
+
+    #[test]
+    fn refuses_to_bridge_gaps() {
+        let a = build(
+            vec![polity(1, "A", 0, 100), polity(1, "A", 200, 300)],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(
+            ScenarioView::new(&a).unwrap_err(),
+            vec![ScenarioViewError::NonContiguous {
+                polity: PolityId::new(1),
+                gap_from: 100,
+                gap_to: 200
+            }]
+        );
+    }
+}
