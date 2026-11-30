@@ -72,6 +72,7 @@ bool FKodPolityUiTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("polity colour (plain or highlighted)"), Got.R >= Expected.R && Got.G >= Expected.G && Got.B >= Expected.B && Got != FColor(168, 158, 128, 255));
 	TSharedRef<SKodAtlasPanel> Panel = SNew(SKodAtlasPanel).ViewModel(VM);
 	TestTrue(TEXT("states details"), Panel->GetDetailTexts()[2].ToString().StartsWith(TEXT("Staaten")));
+	TestEqual(TEXT("states content"), Panel->GetDetailTexts()[4].ToString(), FString(TEXT("1 Staaten im Spielstand")));
 	return true;
 }
 

@@ -600,7 +600,11 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 			: (VM.GetMapMode() == EKodAtlasMapMode::LandAndSea ? LOCTEXT("LandSeaMode", "Land und Meer")
 				: (VM.GetLayer() == EKodAtlasLayer::DeFacto ? LOCTEXT("DeFacto", "Herrschaft (de facto)") : LOCTEXT("DeJure", "Anspruch (de jure)"))),
 		Coverage,
-		VM.GetMapMode() == EKodAtlasMapMode::Economy || VM.GetMapMode() == EKodAtlasMapMode::Culture
+		VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetPolityRegistry()
+			? FText::Format(LOCTEXT("StateCounts", "{0} Staaten im Spielstand"), FText::AsNumber(VM.GetPolityRegistry()->GetPolities().FilterByPredicate([](const FKodPolityInfo& P) { return P.Status != 2; }).Num()))
+		: VM.GetMapMode() == EKodAtlasMapMode::Admin && VM.GetGeoEditor()
+			? FText::Format(LOCTEXT("UnitCounts", "{0} Verwaltungseinheiten"), FText::AsNumber(VM.GetGeoEditor()->GetUnits().Num()))
+		: VM.GetMapMode() == EKodAtlasMapMode::Economy || VM.GetMapMode() == EKodAtlasMapMode::Culture
 			? FText::Format(LOCTEXT("CountryCounts", "{0} heutige Staaten mit Wert"), CountriesWithValue(VM))
 			: FText::Format(LOCTEXT("Counts", "{0} Staaten · {1} Zellen · {2} Überlappungen"), Y.Polities, Y.OwnedCells, Y.ConflictCells),
 	};
