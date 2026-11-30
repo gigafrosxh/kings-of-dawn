@@ -34,6 +34,8 @@ scripts/build-ffi.sh
 scripts/build-atlas.sh "$cache"
 scripts/stage-gebco-terrain.sh "$(dirname "$cache")/gebco-2026"
 scripts/stage-data-asset.sh K "$(dirname "$cache")/koppen-geiger-v2"
+scripts/stage-data-asset.sh L "$(dirname "$cache")/country-layer"
+scripts/stage-data-asset.sh M "$(dirname "$cache")/country-layer"
 rm -rf unreal/Saved/StagedBuilds
 "$ue/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun \
   -project="$PWD/unreal/KingsOfDawn.uproject" -platform=Mac -clientconfig="$config" \

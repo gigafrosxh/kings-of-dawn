@@ -45,6 +45,20 @@ doi:10.1038/s41597-023-02549-6; Daten doi:10.6084/m9.figshare.21789074.v2,
 lizenziert unter CC BY 4.0. Verwendet: 0,1°-Karte 1991–2020 (heutiges
 Klima, keine historische Rekonstruktion).
 
+Natural Earth Admin 0 Countries 1:50m v5.1.1 (naturalearthdata.com), Public
+Domain. Heutige Ländergrenzen für die Modi Wirtschaft und Sprachen.
+
+Maddison Project Database, version 2023: Bolt, J. und van Zanden, J. L.
+(2024). Maddison style estimates of the evolution of the world economy: A new
+2023 update. Journal of Economic Surveys, doi:10.1111/joes.12618; Daten
+doi:10.34894/INZBF2, lizenziert unter CC BY 4.0. Verwendet: BIP pro Kopf
+heutiger Staaten, nur veröffentlichte Werte.
+
+Hammarström, H., Forkel, R., Haspelmath, M. und Bank, S. (2026). Glottolog
+5.4. Leipzig: Max-Planck-Institut für evolutionäre Anthropologie.
+doi:10.5281/zenodo.596479, lizenziert unter CC BY 4.0. Verwendet: Anzahl der
+Sprachen je Sprachfamilie und heutigem Staat (keine Sprecherzahlen).
+
 Hinweise zu Drittanbieter-Software (Unreal Engine u. a.) stehen im
 Installationsordner unter NOTICES.txt.
 

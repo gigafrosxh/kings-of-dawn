@@ -233,6 +233,12 @@ bool FKodAtlasViewModel::SetCountryLayer(const TArray<uint8>& Index, int32 Width
 	CountryIndex = Index;
 	CountryWidth = Width;
 	CountryHeight = Height;
+	FamilyRanks.Reset();
+	const TArray<TPair<FString, int32>> Leading = GetLeadingFamilies(MAX_int32);
+	for (int32 Rank = 0; Rank < Leading.Num(); ++Rank)
+	{
+		FamilyRanks.Add(Leading[Rank].Key, Rank);
+	}
 	AddRasterSources();
 	Changed.Broadcast();
 	return true;
@@ -248,17 +254,25 @@ bool FKodAtlasViewModel::HasLanguageData() const
 	return HasCountryLayer() && Countries.ContainsByPredicate([](const FKodAtlasCountry& C) { return C.LanguageFamilies.Num() > 0; });
 }
 
-FColor FKodAtlasViewModel::FamilyColor(const FString& Family)
+FColor FKodAtlasViewModel::FamilyColor(const FString& Family) const
 {
-	// Hue from a stable FNV-1a hash of the name; medium saturation and value stay readable.
+	// Categorical palette (readable on the dark map) for the leading families.
+	static const FColor Palette[] = {
+		FColor(78, 161, 214), FColor(240, 135, 60), FColor(98, 190, 110), FColor(222, 88, 98), FColor(166, 120, 210), FColor(230, 200, 80),
+		FColor(70, 200, 190), FColor(236, 140, 196), FColor(150, 110, 80), FColor(180, 210, 90), FColor(120, 140, 230), FColor(200, 170, 140)};
+	if (const int32* Rank = FamilyRanks.Find(Family); Rank && *Rank < UE_ARRAY_COUNT(Palette))
+	{
+		return Palette[*Rank];
+	}
+	// Others: hue from a stable FNV-1a hash of the name, muted so the palette stands out.
 	uint32 Hash = 2166136261u;
 	for (const TCHAR Ch : Family)
 	{
 		Hash = (Hash ^ static_cast<uint32>(Ch)) * 16777619u;
 	}
 	const uint8 Hue = static_cast<uint8>(Hash & 0xFF);
-	const uint8 Sat = static_cast<uint8>(110 + ((Hash >> 8) % 70));
-	const uint8 Val = static_cast<uint8>(170 + ((Hash >> 16) % 60));
+	const uint8 Sat = static_cast<uint8>(60 + ((Hash >> 8) % 50));
+	const uint8 Val = static_cast<uint8>(130 + ((Hash >> 16) % 50));
 	return FLinearColor::MakeFromHSV8(Hue, Sat, Val).ToFColor(true);
 }
 

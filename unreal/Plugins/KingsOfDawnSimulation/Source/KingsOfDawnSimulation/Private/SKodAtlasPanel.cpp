@@ -501,6 +501,21 @@ FText EconomyViewText(const FKodAtlasViewModel& VM)
 }
 }
 
+namespace
+{
+/** Countries with a value in the active country mode (economy: data year; culture: languages). */
+int32 CountriesWithValue(const FKodAtlasViewModel& VM)
+{
+	const int32 DataYear = VM.GetEconomyDataYear();
+	int32 Count = 0;
+	for (int32 Index = 1; const FKodAtlasCountry* C = VM.GetCountry(Index); ++Index)
+	{
+		Count += VM.GetMapMode() == EKodAtlasMapMode::Culture ? (C->LanguageFamilies.Num() > 0) : C->GdpPerCapita.Contains(DataYear);
+	}
+	return Count;
+}
+}
+
 TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 {
 	const FKodAtlasViewModel& VM = *ViewModel;
@@ -535,7 +550,9 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 			: (VM.GetMapMode() == EKodAtlasMapMode::LandAndSea ? LOCTEXT("LandSeaMode", "Land und Meer")
 				: (VM.GetLayer() == EKodAtlasLayer::DeFacto ? LOCTEXT("DeFacto", "Herrschaft (de facto)") : LOCTEXT("DeJure", "Anspruch (de jure)"))),
 		Coverage,
-		FText::Format(LOCTEXT("Counts", "{0} Staaten · {1} Zellen · {2} Überlappungen"), Y.Polities, Y.OwnedCells, Y.ConflictCells),
+		VM.GetMapMode() == EKodAtlasMapMode::Economy || VM.GetMapMode() == EKodAtlasMapMode::Culture
+			? FText::Format(LOCTEXT("CountryCounts", "{0} heutige Staaten mit Wert"), CountriesWithValue(VM))
+			: FText::Format(LOCTEXT("Counts", "{0} Staaten · {1} Zellen · {2} Überlappungen"), Y.Polities, Y.OwnedCells, Y.ConflictCells),
 	};
 }
 
@@ -780,7 +797,7 @@ void SKodAtlasPanel::Rebuild()
 		for (const TPair<FString, int32>& F : VM.GetLeadingFamilies(8))
 		{
 			Legend->AddSlot().AutoHeight()[LegendRow(FText::Format(LOCTEXT("FamilyLead", "{0} ({1} Staaten)"), FText::FromString(F.Key), FText::AsNumber(F.Value)),
-				FSlateColor(FLinearColor(FKodAtlasViewModel::FamilyColor(F.Key))))];
+				FSlateColor(FLinearColor(VM.FamilyColor(F.Key))))];
 		}
 		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("FamilyNoData", "keine Sprachen zugeordnet"), FSlateColor(FLinearColor(FColor(120, 120, 120))))];
 		Legend->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
