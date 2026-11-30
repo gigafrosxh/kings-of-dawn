@@ -17,6 +17,7 @@ kod-atlas = { path = "../atlas" }
 kod-geography = { path = "../geography" }
 kod-polity = { path = "../polity" }
 kod-scenario = { path = "../scenario" }
+kod-symbol = { path = "../symbol" }
 
 [features]
 # Exports kod_test_panic for the C smoke test. Never enable in shipped builds.

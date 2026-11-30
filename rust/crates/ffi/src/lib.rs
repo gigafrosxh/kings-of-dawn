@@ -23,6 +23,7 @@ pub mod atlas;
 pub mod geography;
 pub mod polity;
 pub mod scenario;
+pub mod symbol;
 
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};

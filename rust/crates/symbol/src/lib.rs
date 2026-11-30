@@ -12,6 +12,7 @@
 pub mod model;
 pub mod render;
 pub mod svg;
+pub mod text;
 
 use std::collections::BTreeMap;
 
