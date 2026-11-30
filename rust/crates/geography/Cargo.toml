@@ -1,0 +1,10 @@
+[package]
+name = "kod-geography"
+version = "0.1.0"
+description = "F-04 geography and province editor: administrative units, cell ownership, terrain, deposits and undoable edit transactions."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
