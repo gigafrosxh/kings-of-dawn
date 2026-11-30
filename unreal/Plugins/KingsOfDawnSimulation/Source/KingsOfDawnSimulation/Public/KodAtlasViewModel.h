@@ -21,6 +21,17 @@ enum class EKodAtlasMapMode : uint8
 	Terrain,
 	/** Present-day Köppen-Geiger climate 1991–2020 (Beck et al. 2023), not historical. */
 	Climate,
+	/** GDP per capita of present-day countries (Maddison Project Database 2023), not historical borders. */
+	Economy,
+};
+
+/** A present-day country of the country layer (Natural Earth Admin 0) with its published series. */
+struct KINGSOFDAWNSIMULATION_API FKodAtlasCountry
+{
+	FString Code; // ISO 3166-1 alpha-3 (Natural Earth fallback for -99)
+	FString Name;
+	/** GDP per capita in 2011 international dollars by year, only published values. */
+	TMap<int32, double> GdpPerCapita;
 };
 
 /** A polity valid in the current year, with provenance. */
@@ -90,6 +101,19 @@ public:
 	static FString ClimateCode(int32 ClassId);
 	static FString ClimateName(int32 ClassId);
 	static FColor ClimateColor(int32 ClassId);
+	/** Takes the country index raster (0 = none, 1..N) and countries.json from scripts/build-country-data.py. */
+	bool SetCountryLayer(const TArray<uint8>& CountryIndex, int32 Width, int32 Height, const FString& CountriesJson);
+	bool HasCountryLayer() const { return CountryWidth > 0 && CountryHeight > 0 && CountryIndex.Num() == CountryWidth * CountryHeight; }
+	/** True when at least one country has a Maddison series (economy mode selectable). */
+	bool HasEconomyData() const;
+	/** Latest Maddison year <= the selected year with any value; INDEX_NONE if none. */
+	int32 GetEconomyDataYear() const;
+	/** Country index at map UV (0 = none); false when no layer or outside the map. */
+	bool GetCountryAtUV(const FVector2D& UV, int32& OutIndex) const;
+	const FKodAtlasCountry* GetCountry(int32 Index) const { return Countries.IsValidIndex(Index - 1) ? &Countries[Index - 1] : nullptr; }
+	/** Legend class 0..4 of a GDP per capita value (<1k, <3k, <10k, <30k, >=30k) and its colour. */
+	static int32 GdpClass(double Value);
+	static FColor GdpClassColor(int32 Class);
 
 	const TArray<FKodAtlasCell>& GetCells() const { return Cells; }
 	const FKodAtlasYear& GetYearInfo() const { return YearInfo; }
@@ -164,6 +188,10 @@ private:
 	TArray<uint8> ClimateClasses;
 	int32 ClimateWidth = 0;
 	int32 ClimateHeight = 0;
+	TArray<uint8> CountryIndex;
+	int32 CountryWidth = 0;
+	int32 CountryHeight = 0;
+	TArray<FKodAtlasCountry> Countries;
 	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;

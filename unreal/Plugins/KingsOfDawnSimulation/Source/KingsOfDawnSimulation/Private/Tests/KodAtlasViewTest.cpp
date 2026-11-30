@@ -138,6 +138,39 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("climate view"), CD[2].ToString().StartsWith(TEXT("Klima heute")));
 	}
 
+	{
+		// Economy mode (F-03): synthetic 4 x 2 country raster, west half country 1, east half country 2 (no series).
+		TSharedRef<FKodAtlasViewModel> EconVM = MakeShared<FKodAtlasViewModel>(2026);
+		FKodAtlas EconAtlas;
+		EconAtlas.LoadFile(FKodAtlas::DefaultPath());
+		EconVM->Initialize(MoveTemp(EconAtlas), 1955);
+		const FString Json = TEXT("{\"countries\":[{\"index\":1,\"iso_a3\":\"AAA\",\"name\":\"Land A\",\"gdppc\":{\"1950\":2500,\"1960\":12000}},")
+			TEXT("{\"index\":2,\"iso_a3\":\"BBB\",\"name\":\"Land B\"}]}");
+		const TArray<uint8> Index = {1, 1, 2, 2, 1, 1, 2, 2};
+		TestFalse(TEXT("index beyond country list rejected"), EconVM->SetCountryLayer({3, 0, 0, 0, 0, 0, 0, 0}, 4, 2, Json));
+		TestFalse(TEXT("economy mode needs data"), (EconVM->SetMapMode(EKodAtlasMapMode::Economy), EconVM->GetMapMode() == EKodAtlasMapMode::Economy));
+		TestTrue(TEXT("country layer"), EconVM->SetCountryLayer(Index, 4, 2, Json));
+		TestTrue(TEXT("economy data"), EconVM->HasEconomyData());
+		TestTrue(TEXT("Maddison credited"), EconVM->GetSources().ContainsByPredicate([](const FKodAtlasSource& S) { return S.Id == TEXT("M"); }));
+		EconVM->SetMapMode(EKodAtlasMapMode::Economy);
+		TestTrue(TEXT("economy mode"), EconVM->GetMapMode() == EKodAtlasMapMode::Economy);
+		TestEqual(TEXT("latest published year <= 1955"), EconVM->GetEconomyDataYear(), 1950);
+		int32 Country = 0;
+		TestTrue(TEXT("country west"), EconVM->GetCountryAtUV(FVector2D(0.1, 0.5), Country) && Country == 1);
+		TestEqual(TEXT("gdp class 2500"), FKodAtlasViewModel::GdpClass(2500.0), 1);
+		TArray<FColor> EconPixels;
+		int32 EW = 0, EH = 0;
+		EconVM->RenderMap(EconPixels, EW, EH);
+		TestEqual(TEXT("west coloured by 1950 value"), EconPixels[(EH / 2) * EW + EW / 8], FKodAtlasViewModel::GdpClassColor(1));
+		TestEqual(TEXT("east without series grey"), EconPixels[(EH / 2) * EW + EW * 5 / 8], FColor(120, 120, 120));
+		EconVM->SetYear(1100);
+		TestEqual(TEXT("no value before first year"), EconVM->GetEconomyDataYear(), static_cast<int32>(INDEX_NONE));
+		TSharedRef<SKodAtlasPanel> EconPanel = SNew(SKodAtlasPanel).ViewModel(EconVM);
+		const TArray<FText> ED = EconPanel->GetDetailTexts();
+		TestTrue(TEXT("economy dataset"), ED[1].ToString().StartsWith(TEXT("Maddison")));
+		TestFalse(TEXT("no LOD in economy mode"), EconVM->RenderDetail(Seam, Detail));
+	}
+
 	// Land/sea basemap (#87): known points, every year (also in the 2026 gap).
 	auto UV = [](double Lon, double Lat) { return FVector2D((Lon + 180.0) / 360.0, (90.0 - Lat) / 180.0); };
 	TestTrue(TEXT("basemap present"), VM->HasLand());
