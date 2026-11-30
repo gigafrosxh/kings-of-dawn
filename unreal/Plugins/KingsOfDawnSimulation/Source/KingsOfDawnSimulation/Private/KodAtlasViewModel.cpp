@@ -126,7 +126,8 @@ void FKodAtlasViewModel::SetMapMode(EKodAtlasMapMode NewMode)
 	if (MapMode != NewMode)
 	{
 		if ((NewMode == EKodAtlasMapMode::Terrain && !HasTerrainRaster())
-			|| (NewMode == EKodAtlasMapMode::Climate && !HasClimateRaster()))
+			|| (NewMode == EKodAtlasMapMode::Climate && !HasClimateRaster())
+			|| (NewMode == EKodAtlasMapMode::Economy && !HasEconomyData()))
 		{
 			return;
 		}
@@ -170,9 +171,103 @@ bool FKodAtlasViewModel::SetClimateRaster(const TArray<uint8>& ClassIds, int32 W
 	return true;
 }
 
+bool FKodAtlasViewModel::SetCountryLayer(const TArray<uint8>& Index, int32 Width, int32 Height, const FString& CountriesJson)
+{
+	TSharedPtr<FJsonObject> Root;
+	const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
+	if (Width <= 0 || Height <= 0 || static_cast<int64>(Index.Num()) != static_cast<int64>(Width) * Height
+		|| !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(CountriesJson), Root) || !Root.IsValid()
+		|| !Root->TryGetArrayField(TEXT("countries"), Entries))
+	{
+		return false;
+	}
+	TArray<FKodAtlasCountry> Parsed;
+	for (int32 i = 0; i < Entries->Num(); ++i)
+	{
+		const TSharedPtr<FJsonObject> O = (*Entries)[i]->AsObject();
+		if (!O.IsValid() || O->GetIntegerField(TEXT("index")) != i + 1)
+		{
+			return false; // indices must be 1..N in order, matching the raster
+		}
+		FKodAtlasCountry C;
+		C.Code = O->GetStringField(TEXT("iso_a3"));
+		C.Name = O->GetStringField(TEXT("name"));
+		const TSharedPtr<FJsonObject>* Gdp = nullptr;
+		if (O->TryGetObjectField(TEXT("gdppc"), Gdp))
+		{
+			for (const auto& Pair : (*Gdp)->Values)
+			{
+				double Value = 0.0;
+				if (Pair.Value->TryGetNumber(Value) && Value > 0.0)
+				{
+					C.GdpPerCapita.Add(FCString::Atoi(*Pair.Key), Value);
+				}
+			}
+		}
+		Parsed.Add(MoveTemp(C));
+	}
+	const int32 Count = Parsed.Num();
+	if (Index.ContainsByPredicate([Count](uint8 I) { return I > Count; }))
+	{
+		return false;
+	}
+	Countries = MoveTemp(Parsed);
+	CountryIndex = Index;
+	CountryWidth = Width;
+	CountryHeight = Height;
+	AddRasterSources();
+	Changed.Broadcast();
+	return true;
+}
+
+bool FKodAtlasViewModel::HasEconomyData() const
+{
+	return HasCountryLayer() && Countries.ContainsByPredicate([](const FKodAtlasCountry& C) { return C.GdpPerCapita.Num() > 0; });
+}
+
+int32 FKodAtlasViewModel::GetEconomyDataYear() const
+{
+	int32 Best = INDEX_NONE;
+	for (const FKodAtlasCountry& C : Countries)
+	{
+		for (const auto& Pair : C.GdpPerCapita)
+		{
+			if (Pair.Key <= Year && (Best == INDEX_NONE || Pair.Key > Best))
+			{
+				Best = Pair.Key;
+			}
+		}
+	}
+	return Best;
+}
+
+bool FKodAtlasViewModel::GetCountryAtUV(const FVector2D& UV, int32& OutIndex) const
+{
+	if (!HasCountryLayer() || UV.X < 0.0 || UV.X >= 1.0 || UV.Y < 0.0 || UV.Y >= 1.0)
+	{
+		return false;
+	}
+	const int32 X = FMath::Clamp(FMath::FloorToInt32(UV.X * CountryWidth), 0, CountryWidth - 1);
+	const int32 Y = FMath::Clamp(FMath::FloorToInt32(UV.Y * CountryHeight), 0, CountryHeight - 1);
+	OutIndex = CountryIndex[Y * CountryWidth + X];
+	return true;
+}
+
+int32 FKodAtlasViewModel::GdpClass(double Value)
+{
+	return Value < 1000.0 ? 0 : Value < 3000.0 ? 1 : Value < 10000.0 ? 2 : Value < 30000.0 ? 3 : 4;
+}
+
+FColor FKodAtlasViewModel::GdpClassColor(int32 Class)
+{
+	// Sequential, colour-blind-safe ramp (dark violet to yellow).
+	static const FColor Ramp[] = {FColor(68, 1, 84), FColor(59, 82, 139), FColor(33, 145, 140), FColor(94, 201, 98), FColor(253, 231, 37)};
+	return Ramp[FMath::Clamp(Class, 0, 4)];
+}
+
 void FKodAtlasViewModel::AddRasterSources()
 {
-	Sources.RemoveAll([](const FKodAtlasSource& Source) { return Source.Id == TEXT("J") || Source.Id == TEXT("K"); });
+	Sources.RemoveAll([](const FKodAtlasSource& Source) { return Source.Id == TEXT("J") || Source.Id == TEXT("K") || Source.Id == TEXT("M"); });
 	if (HasTerrainRaster())
 	{
 		Sources.Add({TEXT("J"), TEXT("GEBCO"), TEXT("2026"),
@@ -182,6 +277,11 @@ void FKodAtlasViewModel::AddRasterSources()
 	{
 		Sources.Add({TEXT("K"), TEXT("Köppen-Geiger (Beck et al. 2023)"), TEXT("1991–2020"),
 			TEXT("Beck, H. E. et al. (2023): High-resolution (1 km) Köppen-Geiger maps for 1901–2099 based on constrained CMIP6 projections. Scientific Data 10, 724, doi:10.1038/s41597-023-02549-6. Daten: doi:10.6084/m9.figshare.21789074.v2, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Verwendet: 0,1°-Karte 1991–2020 (heutiges Klima, keine historische Rekonstruktion).")});
+	}
+	if (HasEconomyData())
+	{
+		Sources.Add({TEXT("M"), TEXT("Maddison Project Database"), TEXT("2023"),
+			TEXT("Maddison Project Database, version 2023: Bolt, J. and van Zanden, J. L. (2024), Maddison style estimates of the evolution of the world economy: A new 2023 update, Journal of Economic Surveys, 1–41, doi:10.1111/joes.12618. Daten: doi:10.34894/INZBF2, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Verwendet: BIP pro Kopf (2011er internationale Dollar) heutiger Staaten, Ländergrenzen von Natural Earth (Public Domain); keine historischen Grenzen.")});
 	}
 }
 
@@ -606,6 +706,60 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 		}
 		return;
 	}
+	if (MapMode == EKodAtlasMapMode::Economy && HasEconomyData())
+	{
+		// Present-day countries coloured by the GDP class of the data year; land without a
+		// country or a published value stays neutral grey, sea as in the other modes.
+		const int32 DataYear = GetEconomyDataYear();
+		TArray<FColor> CountryColor;
+		CountryColor.Init(FColor(120, 120, 120), Countries.Num() + 1);
+		for (int32 i = 0; i < Countries.Num(); ++i)
+		{
+			if (const double* Value = Countries[i].GdpPerCapita.Find(DataYear))
+			{
+				CountryColor[i + 1] = GdpClassColor(GdpClass(*Value));
+			}
+		}
+		const FColor Sea(26, 46, 68), SeaNearCoast(34, 60, 84), NoData(120, 120, 120);
+		const bool bLand = Land.Num() == W * H;
+		auto IndexAt = [&](int32 X, int32 Y)
+		{
+			const int32 CX = FMath::Min(CountryWidth - 1, static_cast<int32>(static_cast<int64>(X) * CountryWidth / W));
+			const int32 CY = FMath::Min(CountryHeight - 1, static_cast<int32>(static_cast<int64>(Y) * CountryHeight / H));
+			return CountryIndex[CY * CountryWidth + CX];
+		};
+		auto IsLand = [&](int32 X, int32 Y) { return bLand ? Land[Y * W + X] != 0 : IndexAt(X, Y) != 0; };
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			for (int32 X = 0; X < W; ++X)
+			{
+				FColor Out;
+				const uint8 C = IndexAt(X, Y);
+				if (C != 0)
+				{
+					Out = CountryColor[C];
+					const bool bEdge = (X + 1 < W && IndexAt(X + 1, Y) != C) || (Y + 1 < H && IndexAt(X, Y + 1) != C);
+					if (bEdge)
+					{
+						Out = FColor(Out.R * 3 / 5, Out.G * 3 / 5, Out.B * 3 / 5);
+					}
+				}
+				else if (IsLand(X, Y))
+				{
+					Out = NoData;
+				}
+				else
+				{
+					const bool bNearLand = (X > 0 && IsLand(X - 1, Y)) || (X + 1 < W && IsLand(X + 1, Y))
+						|| (Y > 0 && IsLand(X, Y - 1)) || (Y + 1 < H && IsLand(X, Y + 1));
+					Out = bNearLand ? SeaNearCoast : Sea;
+				}
+				Out.A = 255;
+				OutPixels[Y * W + X] = Out;
+			}
+		}
+		return;
+	}
 	if (MapMode == EKodAtlasMapMode::Terrain && HasTerrainRaster())
 	{
 		for (int32 Y = 0; Y < H; ++Y)
@@ -665,9 +819,10 @@ FKodAtlasWindow FKodAtlasViewModel::DetailWindow(double MinU, double MinV, doubl
 
 bool FKodAtlasViewModel::RenderDetail(const FKodAtlasWindow& Win, TArray<FColor>& OutPixels) const
 {
-	if (!IsReady() || Win.Width == 0 || Win.Height == 0 || (MapMode == EKodAtlasMapMode::Terrain || MapMode == EKodAtlasMapMode::Climate))
+	if (!IsReady() || Win.Width == 0 || Win.Height == 0 || (MapMode == EKodAtlasMapMode::Terrain || MapMode == EKodAtlasMapMode::Climate
+		|| MapMode == EKodAtlasMapMode::Economy))
 	{
-		return false; // terrain and climate rasters have no finer source than the base image
+		return false; // terrain, climate and country rasters have no finer source than the base image
 	}
 	TArray<uint32> Ids;
 	TArray<uint8> LandCut;

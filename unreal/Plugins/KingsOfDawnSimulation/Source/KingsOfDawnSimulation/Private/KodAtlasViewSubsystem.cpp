@@ -73,12 +73,28 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	{
 		UE_LOG(LogKodSimulation, Warning, TEXT("Atlas view: Köppen-Geiger climate raster missing at %s"), *ClimatePath);
 	}
+	// Present-day country layer (Natural Earth Admin 0) with Maddison series; optional.
+	TArray<uint8> CountryBytes;
+	FString CountriesJson;
+	const FString CountryDir = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Atlas"));
+	if (FFileHelper::LoadFileToArray(CountryBytes, *FPaths::Combine(CountryDir, TEXT("ne_admin0_3600x1800_u8.raw")))
+		&& FFileHelper::LoadFileToString(CountriesJson, *FPaths::Combine(CountryDir, TEXT("countries.json"))))
+	{
+		if (!ViewModel->SetCountryLayer(CountryBytes, 3600, 1800, CountriesJson))
+		{
+			UE_LOG(LogKodSimulation, Error, TEXT("Atlas view: invalid country layer in %s"), *CountryDir);
+		}
+	}
+	else
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("Atlas view: country layer missing in %s"), *CountryDir);
+	}
 	ViewModel->SetHighlightPolity(HighlightPolity);
 	UpdateTexture();
 	ChangedHandle = ViewModel->OnChanged().AddUObject(this, &UKodAtlasViewSubsystem::UpdateTexture);
 
 	TSharedRef<SKodAtlasPanel> Panel = SNew(SKodAtlasPanel).ViewModel(ViewModel).MapBrush(&MapBrush);
-	// Packaged-game checks: -KodAtlasMode=terrain|climate (GEBCO / Köppen raster staged and loaded).
+	// Packaged-game checks: -KodAtlasMode=terrain|climate|economy (GEBCO / Köppen / country layer staged and loaded).
 	FString MapModeArg;
 	if (FParse::Value(FCommandLine::Get(), TEXT("KodAtlasMode="), MapModeArg) && MapModeArg.Equals(TEXT("terrain"), ESearchCase::IgnoreCase))
 	{
@@ -87,6 +103,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	else if (MapModeArg.Equals(TEXT("climate"), ESearchCase::IgnoreCase))
 	{
 		ViewModel->SetMapMode(EKodAtlasMapMode::Climate);
+	}
+	else if (MapModeArg.Equals(TEXT("economy"), ESearchCase::IgnoreCase))
+	{
+		ViewModel->SetMapMode(EKodAtlasMapMode::Economy);
 	}
 	// Packaged-game checks of zoom LOD: -KodAtlasZoom=8 -KodAtlasLon=12.5 -KodAtlasLat=41.9
 	double StartZoom = 1.0, Lon = 0.0, Lat = 0.0;

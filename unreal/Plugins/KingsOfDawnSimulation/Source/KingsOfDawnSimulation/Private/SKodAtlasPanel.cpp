@@ -348,6 +348,24 @@ void SKodAtlasPanel::Construct(const FArguments& InArgs)
 								}
 								return;
 							}
+							if (VM->GetMapMode() == EKodAtlasMapMode::Economy)
+							{
+								int32 Index = 0;
+								const FKodAtlasCountry* Country = VM->GetCountryAtUV(UV, Index) ? VM->GetCountry(Index) : nullptr;
+								if (!Country)
+								{
+									HoverLine->SetText(VM->IsLandAtUV(UV) ? LOCTEXT("MapHoverNoCountry", "Land ohne Staat in den Länderdaten") : LOCTEXT("MapHoverEconomySea", "Meer"));
+									return;
+								}
+								const int32 DataYear = VM->GetEconomyDataYear();
+								const double* Value = Country->GdpPerCapita.Find(DataYear);
+								HoverLine->SetText(Value
+									? FText::Format(LOCTEXT("MapHoverGdp", "{0} · BIP pro Kopf {1} $ (2011) · {2} · heutige Grenzen"),
+										FText::FromString(Country->Name), FText::AsNumber(FMath::RoundToInt(*Value)), FText::AsNumber(DataYear, &FNumberFormattingOptions::DefaultNoGrouping()))
+									: FText::Format(LOCTEXT("MapHoverGdpMissing", "{0} · kein Maddison-Wert für {1}"),
+										FText::FromString(Country->Name), FText::AsNumber(DataYear, &FNumberFormattingOptions::DefaultNoGrouping())));
+								return;
+							}
 							if (VM->GetMapMode() == EKodAtlasMapMode::LandAndSea)
 							{
 								HoverLine->SetText(VM->IsLandAtUV(UV) ? LOCTEXT("MapHoverLandOnly", "Land · Natural Earth") : LOCTEXT("MapHoverSeaOnly", "Meer · Natural Earth"));
@@ -448,6 +466,18 @@ TSharedRef<SWidget> SKodAtlasPanel::Row(const FText& Label, const FText& Value, 
 		];
 }
 
+namespace
+{
+/** "BIP pro Kopf 1950" or, before the first published year, the reason there is no value. */
+FText EconomyViewText(const FKodAtlasViewModel& VM)
+{
+	const int32 DataYear = VM.GetEconomyDataYear();
+	return DataYear == INDEX_NONE
+		? LOCTEXT("EconomyNoYear", "BIP pro Kopf: kein Wert bis zu diesem Jahr")
+		: FText::Format(LOCTEXT("EconomyYear", "BIP pro Kopf {0}"), FText::AsNumber(DataYear, &FNumberFormattingOptions::DefaultNoGrouping()));
+}
+}
+
 TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 {
 	const FKodAtlasViewModel& VM = *ViewModel;
@@ -462,7 +492,8 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 	// The dataset row names the source of the active map mode (#94): GEBCO is source "J",
 	// Köppen-Geiger "K"; the political modes use the atlas source.
 	const TCHAR* ModeSourceId = VM.GetMapMode() == EKodAtlasMapMode::Terrain ? TEXT("J")
-		: VM.GetMapMode() == EKodAtlasMapMode::Climate ? TEXT("K") : nullptr;
+		: VM.GetMapMode() == EKodAtlasMapMode::Climate ? TEXT("K")
+		: VM.GetMapMode() == EKodAtlasMapMode::Economy ? TEXT("M") : nullptr;
 	const FKodAtlasSource* Src = ModeSourceId
 		? VM.GetSources().FindByPredicate([ModeSourceId](const FKodAtlasSource& S) { return S.Id == ModeSourceId; })
 		: nullptr;
@@ -475,6 +506,7 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 		Src ? FText::FromString(FString::Printf(TEXT("%s %s"), *Src->Name, *Src->Version)) : LOCTEXT("NoSource", "–"),
 		VM.GetMapMode() == EKodAtlasMapMode::Terrain ? LOCTEXT("TerrainMode", "Gelände (GEBCO)")
 			: VM.GetMapMode() == EKodAtlasMapMode::Climate ? LOCTEXT("ClimateMode", "Klima heute (1991–2020)")
+			: VM.GetMapMode() == EKodAtlasMapMode::Economy ? EconomyViewText(VM)
 			: (VM.GetMapMode() == EKodAtlasMapMode::LandAndSea ? LOCTEXT("LandSeaMode", "Land und Meer")
 				: (VM.GetLayer() == EKodAtlasLayer::DeFacto ? LOCTEXT("DeFacto", "Herrschaft (de facto)") : LOCTEXT("DeJure", "Anspruch (de jure)"))),
 		Coverage,
@@ -625,6 +657,10 @@ void SKodAtlasPanel::Rebuild()
 	{
 		Modes->AddSlot(0, 1)[MakeButton(LOCTEXT("ModeClimate", "Klima"), [Weak]() { if (auto P = Weak.Pin()) P->SetMapMode(EKodAtlasMapMode::Climate); }, VM.GetMapMode() == EKodAtlasMapMode::Climate)];
 	}
+	if (VM.HasEconomyData())
+	{
+		Modes->AddSlot(1, 1)[MakeButton(LOCTEXT("ModeEconomy", "Wirtschaft"), [Weak]() { if (auto P = Weak.Pin()) P->SetMapMode(EKodAtlasMapMode::Economy); }, VM.GetMapMode() == EKodAtlasMapMode::Economy)];
+	}
 	Side->AddSlot().AutoHeight()[Section(LOCTEXT("MapMode", "Kartenmodus"), Modes)];
 
 	// Ebene.
@@ -697,6 +733,19 @@ void SKodAtlasPanel::Rebuild()
 			.Text(LOCTEXT("ClimateNote", "Heutiges Klima (1991–2020), keine historische Rekonstruktion. Hover zeigt die Köppen-Geiger-Klasse."))
 			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
 	}
+	else if (VM.GetMapMode() == EKodAtlasMapMode::Economy)
+	{
+		const FText Labels[] = {LOCTEXT("Gdp0", "unter 1.000 $"), LOCTEXT("Gdp1", "1.000 bis 3.000 $"), LOCTEXT("Gdp2", "3.000 bis 10.000 $"),
+			LOCTEXT("Gdp3", "10.000 bis 30.000 $"), LOCTEXT("Gdp4", "ab 30.000 $")};
+		for (int32 Class = 0; Class < 5; ++Class)
+		{
+			Legend->AddSlot().AutoHeight()[LegendRow(Labels[Class], FSlateColor(FLinearColor(FKodAtlasViewModel::GdpClassColor(Class))))];
+		}
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("GdpNoData", "kein Wert für dieses Jahr"), FSlateColor(FLinearColor(FColor(120, 120, 120))))];
+		Legend->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
+			.Text(LOCTEXT("EconomyNote", "BIP pro Kopf in internationalen Dollar von 2011 (Maddison Project Database 2023). Heutige Staatsgrenzen, keine historischen Staaten. Gezeigt wird das letzte veröffentlichte Jahr bis zum gewählten Jahr."))
+			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
+	}
 	else
 	{
 		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainDeep", "Tiefsee (< −2.000 m)"), FSlateColor(FLinearColor(FColor(9, 43, 65))))];
@@ -741,6 +790,10 @@ void SKodAtlasPanel::Rebuild()
 		else if (VM.GetMapMode() == EKodAtlasMapMode::Climate)
 		{
 			StatusLine->SetText(LOCTEXT("StatusClimate", "KLIMA HEUTE (1991–2020) · Köppen-Geiger, Beck et al. 2023 · CC BY 4.0"));
+		}
+		else if (VM.GetMapMode() == EKodAtlasMapMode::Economy)
+		{
+			StatusLine->SetText(FText::Format(LOCTEXT("StatusEconomy", "WIRTSCHAFT · {0} · heutige Staaten · Maddison Project Database 2023 · CC BY 4.0"), EconomyViewText(VM)));
 		}
 		else
 		{
