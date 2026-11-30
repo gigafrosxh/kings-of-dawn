@@ -225,6 +225,9 @@ fn secession_seats_identity_and_relations() {
 fn rejected_commands_leave_state_unchanged_and_encoding_roundtrips() {
     let mut s = PolityState::new(1..=4);
     let a = found(&mut s, "Alpha", vec![1]);
+    s.execute(&PolityCommand::RegisterTerritories(vec![4, 5]))
+        .unwrap();
+    assert!(s.territories.contains(&5));
     let before = s.clone();
     for c in [
         PolityCommand::Rename(a, " ".into()),
