@@ -169,6 +169,7 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 		TSharedRef<SKodAtlasPanel> EconPanel = SNew(SKodAtlasPanel).ViewModel(EconVM);
 		const TArray<FText> ED = EconPanel->GetDetailTexts();
 		TestTrue(TEXT("economy dataset"), ED[1].ToString().StartsWith(TEXT("Maddison")));
+		TestEqual(TEXT("economy content"), ED[4].ToString(), FString(TEXT("0 heutige Staaten mit Wert")));
 		TestFalse(TEXT("no LOD in economy mode"), EconVM->RenderDetail(Seam, Detail));
 
 		// Culture mode (Glottolog): country 1 coloured by its leading family, country 2 without languages grey.
@@ -179,13 +180,13 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("families parsed"), EconVM->GetCountry(1)->LanguageFamilies.Num(), 2);
 		TestEqual(TEXT("language count"), EconVM->GetCountry(1)->LanguageCount, 3);
 		EconVM->RenderMap(EconPixels, EW, EH);
-		TestEqual(TEXT("west coloured by leading family"), EconPixels[(EH / 2) * EW + EW / 8], FKodAtlasViewModel::FamilyColor(TEXT("Familie Eins")));
+		TestEqual(TEXT("west coloured by leading family"), EconPixels[(EH / 2) * EW + EW / 8], EconVM->FamilyColor(TEXT("Familie Eins")));
 		TestEqual(TEXT("east without languages grey"), EconPixels[(EH / 2) * EW + EW * 5 / 8], FColor(120, 120, 120));
 		const TArray<TPair<FString, int32>> Leading = EconVM->GetLeadingFamilies(8);
 		TestTrue(TEXT("legend family"), Leading.Num() == 1 && Leading[0].Key == TEXT("Familie Eins"));
 		TSharedRef<SKodAtlasPanel> CulturePanel = SNew(SKodAtlasPanel).ViewModel(EconVM);
 		TestTrue(TEXT("culture dataset"), CulturePanel->GetDetailTexts()[1].ToString().StartsWith(TEXT("Glottolog")));
-		TestNotEqual(TEXT("distinct family colours"), FKodAtlasViewModel::FamilyColor(TEXT("Familie Eins")), FKodAtlasViewModel::FamilyColor(TEXT("Familie Zwei")));
+		TestNotEqual(TEXT("distinct family colours"), EconVM->FamilyColor(TEXT("Familie Eins")), EconVM->FamilyColor(TEXT("Familie Zwei")));
 	}
 
 	// Land/sea basemap (#87): known points, every year (also in the 2026 gap).

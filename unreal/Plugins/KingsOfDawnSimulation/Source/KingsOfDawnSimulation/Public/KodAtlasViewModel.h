@@ -121,8 +121,9 @@ public:
 	static FColor GdpClassColor(int32 Class);
 	/** True when at least one country has Glottolog language data (culture mode selectable). */
 	bool HasLanguageData() const;
-	/** Stable colour of a language family name. */
-	static FColor FamilyColor(const FString& Family);
+	/** Colour of a language family: distinct palette for the 12 families leading in most
+	 *  countries (legend order), a stable muted hash colour for all others. */
+	FColor FamilyColor(const FString& Family) const;
 	/** Families leading in the most countries, descending (legend of the culture mode). */
 	TArray<TPair<FString, int32>> GetLeadingFamilies(int32 MaxCount) const;
 
@@ -203,6 +204,7 @@ private:
 	int32 CountryWidth = 0;
 	int32 CountryHeight = 0;
 	TArray<FKodAtlasCountry> Countries;
+	TMap<FString, int32> FamilyRanks;
 	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;
