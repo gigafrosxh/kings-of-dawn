@@ -8,15 +8,15 @@
 
 namespace
 {
-	struct FUtf8
+	struct FSymbolUtf8
 	{
-		explicit FUtf8(const FString& S) : Conv(*S) {}
+		explicit FSymbolUtf8(const FString& S) : Conv(*S) {}
 		const uint8* Ptr() const { return reinterpret_cast<const uint8*>(Conv.Get()); }
 		size_t Len() const { return static_cast<size_t>(Conv.Length()); }
 		FTCHARToUTF8 Conv;
 	};
 
-	FString FromUtf8(const TArray<uint8>& Bytes)
+	FString SymbolFromUtf8(const TArray<uint8>& Bytes)
 	{
 		const FUTF8ToTCHAR Conv(reinterpret_cast<const ANSICHAR*>(Bytes.GetData()), Bytes.Num());
 		return FString(Conv.Length(), Conv.Get());
@@ -51,7 +51,7 @@ FString FKodSymbolRegistry::GetText(uint32 Owner, uint8 Slot) const
 	TArray<uint8> Bytes;
 	Bytes.SetNumUninitialized(static_cast<int32>(Len));
 	kod_symbol_get_text(Handle, Owner, Slot, Bytes.GetData(), Len, &Len);
-	return FromUtf8(Bytes);
+	return SymbolFromUtf8(Bytes);
 }
 
 FString FKodSymbolRegistry::ExportSvg(uint32 Owner, uint8 Slot) const
@@ -64,7 +64,7 @@ FString FKodSymbolRegistry::ExportSvg(uint32 Owner, uint8 Slot) const
 	TArray<uint8> Bytes;
 	Bytes.SetNumUninitialized(static_cast<int32>(Len));
 	kod_symbol_export_svg(Handle, Owner, Slot, Bytes.GetData(), Len, &Len);
-	return FromUtf8(Bytes);
+	return SymbolFromUtf8(Bytes);
 }
 
 uint32 FKodSymbolRegistry::GetRevision(uint32 Owner) const
@@ -91,7 +91,7 @@ TArray<uint8> FKodSymbolRegistry::RenderText(const FString& Text, int32 Width, i
 	TArray<uint8> Rgba;
 	Rgba.SetNumUninitialized(Width * Height * 4);
 	size_t Len = 0;
-	const FUtf8 T(Text);
+	const FSymbolUtf8 T(Text);
 	if (kod_symbol_render_text(T.Ptr(), T.Len(), Width, Height, Rgba.GetData(), Rgba.Num(), &Len) != KOD_STATUS_OK)
 	{
 		OutError = FKodSimulationHandle::LastError();
@@ -130,21 +130,21 @@ bool FKodSymbolRegistry::Finish(EKodStatus Status, uint32 Code)
 bool FKodSymbolRegistry::SetText(uint32 Owner, uint8 Slot, const FString& Text)
 {
 	uint32 Code = 0;
-	const FUtf8 T(Text);
+	const FSymbolUtf8 T(Text);
 	return Finish(static_cast<EKodStatus>(kod_symbol_set(Handle, Owner, Slot, T.Ptr(), T.Len(), &Code)), Code);
 }
 
 bool FKodSymbolRegistry::ImportSvg(uint32 Owner, uint8 Slot, const FString& Svg, const FString& License, const FString& Author, const FString& Source)
 {
 	uint32 Code = 0;
-	const FUtf8 S(Svg), L(License), A(Author), Q(Source);
+	const FSymbolUtf8 S(Svg), L(License), A(Author), Q(Source);
 	return Finish(static_cast<EKodStatus>(kod_symbol_import_svg(Handle, Owner, Slot, S.Ptr(), S.Len(), L.Ptr(), L.Len(), A.Ptr(), A.Len(), Q.Ptr(), Q.Len(), &Code)), Code);
 }
 
 bool FKodSymbolRegistry::SetAnthem(uint32 Owner, const FString& Title, const FString& File, const FString& License, const FString& Author)
 {
 	uint32 Code = 0;
-	const FUtf8 T(Title), F(File), L(License), A(Author);
+	const FSymbolUtf8 T(Title), F(File), L(License), A(Author);
 	return Finish(static_cast<EKodStatus>(kod_symbol_set_anthem(Handle, Owner, T.Ptr(), T.Len(), F.Ptr(), F.Len(), L.Ptr(), L.Len(), A.Ptr(), A.Len(), &Code)), Code);
 }
 
