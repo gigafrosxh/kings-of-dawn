@@ -144,7 +144,8 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 		FKodAtlas EconAtlas;
 		EconAtlas.LoadFile(FKodAtlas::DefaultPath());
 		EconVM->Initialize(MoveTemp(EconAtlas), 1955);
-		const FString Json = TEXT("{\"countries\":[{\"index\":1,\"iso_a3\":\"AAA\",\"name\":\"Land A\",\"gdppc\":{\"1950\":2500,\"1960\":12000}},")
+		const FString Json = TEXT("{\"countries\":[{\"index\":1,\"iso_a3\":\"AAA\",\"name\":\"Land A\",\"gdppc\":{\"1950\":2500,\"1960\":12000},")
+			TEXT("\"languages\":{\"total\":3,\"families\":[[\"Familie Eins\",2],[\"Familie Zwei\",1]]}},")
 			TEXT("{\"index\":2,\"iso_a3\":\"BBB\",\"name\":\"Land B\"}]}");
 		const TArray<uint8> Index = {1, 1, 2, 2, 1, 1, 2, 2};
 		TestFalse(TEXT("index beyond country list rejected"), EconVM->SetCountryLayer({3, 0, 0, 0, 0, 0, 0, 0}, 4, 2, Json));
@@ -169,6 +170,22 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 		const TArray<FText> ED = EconPanel->GetDetailTexts();
 		TestTrue(TEXT("economy dataset"), ED[1].ToString().StartsWith(TEXT("Maddison")));
 		TestFalse(TEXT("no LOD in economy mode"), EconVM->RenderDetail(Seam, Detail));
+
+		// Culture mode (Glottolog): country 1 coloured by its leading family, country 2 without languages grey.
+		TestTrue(TEXT("language data"), EconVM->HasLanguageData());
+		TestTrue(TEXT("Glottolog credited"), EconVM->GetSources().ContainsByPredicate([](const FKodAtlasSource& S) { return S.Id == TEXT("N"); }));
+		EconVM->SetMapMode(EKodAtlasMapMode::Culture);
+		TestTrue(TEXT("culture mode"), EconVM->GetMapMode() == EKodAtlasMapMode::Culture);
+		TestEqual(TEXT("families parsed"), EconVM->GetCountry(1)->LanguageFamilies.Num(), 2);
+		TestEqual(TEXT("language count"), EconVM->GetCountry(1)->LanguageCount, 3);
+		EconVM->RenderMap(EconPixels, EW, EH);
+		TestEqual(TEXT("west coloured by leading family"), EconPixels[(EH / 2) * EW + EW / 8], FKodAtlasViewModel::FamilyColor(TEXT("Familie Eins")));
+		TestEqual(TEXT("east without languages grey"), EconPixels[(EH / 2) * EW + EW * 5 / 8], FColor(120, 120, 120));
+		const TArray<TPair<FString, int32>> Leading = EconVM->GetLeadingFamilies(8);
+		TestTrue(TEXT("legend family"), Leading.Num() == 1 && Leading[0].Key == TEXT("Familie Eins"));
+		TSharedRef<SKodAtlasPanel> CulturePanel = SNew(SKodAtlasPanel).ViewModel(EconVM);
+		TestTrue(TEXT("culture dataset"), CulturePanel->GetDetailTexts()[1].ToString().StartsWith(TEXT("Glottolog")));
+		TestNotEqual(TEXT("distinct family colours"), FKodAtlasViewModel::FamilyColor(TEXT("Familie Eins")), FKodAtlasViewModel::FamilyColor(TEXT("Familie Zwei")));
 	}
 
 	// Land/sea basemap (#87): known points, every year (also in the 2026 gap).

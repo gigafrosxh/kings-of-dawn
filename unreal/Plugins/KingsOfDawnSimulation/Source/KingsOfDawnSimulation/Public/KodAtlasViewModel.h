@@ -23,6 +23,8 @@ enum class EKodAtlasMapMode : uint8
 	Climate,
 	/** GDP per capita of present-day countries (Maddison Project Database 2023), not historical borders. */
 	Economy,
+	/** Language families of present-day countries by number of Glottolog languages, not speakers. */
+	Culture,
 };
 
 /** A present-day country of the country layer (Natural Earth Admin 0) with its published series. */
@@ -32,6 +34,9 @@ struct KINGSOFDAWNSIMULATION_API FKodAtlasCountry
 	FString Name;
 	/** GDP per capita in 2011 international dollars by year, only published values. */
 	TMap<int32, double> GdpPerCapita;
+	/** Up to three language families with the most Glottolog languages in the country, descending. */
+	TArray<TPair<FString, int32>> LanguageFamilies;
+	int32 LanguageCount = 0;
 };
 
 /** A polity valid in the current year, with provenance. */
@@ -114,6 +119,12 @@ public:
 	/** Legend class 0..4 of a GDP per capita value (<1k, <3k, <10k, <30k, >=30k) and its colour. */
 	static int32 GdpClass(double Value);
 	static FColor GdpClassColor(int32 Class);
+	/** True when at least one country has Glottolog language data (culture mode selectable). */
+	bool HasLanguageData() const;
+	/** Stable colour of a language family name. */
+	static FColor FamilyColor(const FString& Family);
+	/** Families leading in the most countries, descending (legend of the culture mode). */
+	TArray<TPair<FString, int32>> GetLeadingFamilies(int32 MaxCount) const;
 
 	const TArray<FKodAtlasCell>& GetCells() const { return Cells; }
 	const FKodAtlasYear& GetYearInfo() const { return YearInfo; }

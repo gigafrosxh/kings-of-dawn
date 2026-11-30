@@ -127,7 +127,8 @@ void FKodAtlasViewModel::SetMapMode(EKodAtlasMapMode NewMode)
 	{
 		if ((NewMode == EKodAtlasMapMode::Terrain && !HasTerrainRaster())
 			|| (NewMode == EKodAtlasMapMode::Climate && !HasClimateRaster())
-			|| (NewMode == EKodAtlasMapMode::Economy && !HasEconomyData()))
+			|| (NewMode == EKodAtlasMapMode::Economy && !HasEconomyData())
+			|| (NewMode == EKodAtlasMapMode::Culture && !HasLanguageData()))
 		{
 			return;
 		}
@@ -204,6 +205,23 @@ bool FKodAtlasViewModel::SetCountryLayer(const TArray<uint8>& Index, int32 Width
 				}
 			}
 		}
+		const TSharedPtr<FJsonObject>* Languages = nullptr;
+		if (O->TryGetObjectField(TEXT("languages"), Languages))
+		{
+			C.LanguageCount = (*Languages)->GetIntegerField(TEXT("total"));
+			const TArray<TSharedPtr<FJsonValue>>* Families = nullptr;
+			if ((*Languages)->TryGetArrayField(TEXT("families"), Families))
+			{
+				for (const TSharedPtr<FJsonValue>& F : *Families)
+				{
+					const TArray<TSharedPtr<FJsonValue>>& Pair = F->AsArray();
+					if (Pair.Num() == 2)
+					{
+						C.LanguageFamilies.Emplace(Pair[0]->AsString(), static_cast<int32>(Pair[1]->AsNumber()));
+					}
+				}
+			}
+		}
 		Parsed.Add(MoveTemp(C));
 	}
 	const int32 Count = Parsed.Num();
@@ -223,6 +241,48 @@ bool FKodAtlasViewModel::SetCountryLayer(const TArray<uint8>& Index, int32 Width
 bool FKodAtlasViewModel::HasEconomyData() const
 {
 	return HasCountryLayer() && Countries.ContainsByPredicate([](const FKodAtlasCountry& C) { return C.GdpPerCapita.Num() > 0; });
+}
+
+bool FKodAtlasViewModel::HasLanguageData() const
+{
+	return HasCountryLayer() && Countries.ContainsByPredicate([](const FKodAtlasCountry& C) { return C.LanguageFamilies.Num() > 0; });
+}
+
+FColor FKodAtlasViewModel::FamilyColor(const FString& Family)
+{
+	// Hue from a stable FNV-1a hash of the name; medium saturation and value stay readable.
+	uint32 Hash = 2166136261u;
+	for (const TCHAR Ch : Family)
+	{
+		Hash = (Hash ^ static_cast<uint32>(Ch)) * 16777619u;
+	}
+	const uint8 Hue = static_cast<uint8>(Hash & 0xFF);
+	const uint8 Sat = static_cast<uint8>(110 + ((Hash >> 8) % 70));
+	const uint8 Val = static_cast<uint8>(170 + ((Hash >> 16) % 60));
+	return FLinearColor::MakeFromHSV8(Hue, Sat, Val).ToFColor(true);
+}
+
+TArray<TPair<FString, int32>> FKodAtlasViewModel::GetLeadingFamilies(int32 MaxCount) const
+{
+	TMap<FString, int32> Leads;
+	for (const FKodAtlasCountry& C : Countries)
+	{
+		if (C.LanguageFamilies.Num() > 0)
+		{
+			Leads.FindOrAdd(C.LanguageFamilies[0].Key)++;
+		}
+	}
+	TArray<TPair<FString, int32>> Sorted;
+	for (const auto& Pair : Leads)
+	{
+		Sorted.Emplace(Pair.Key, Pair.Value);
+	}
+	Sorted.Sort([](const TPair<FString, int32>& A, const TPair<FString, int32>& B) { return A.Value != B.Value ? A.Value > B.Value : A.Key < B.Key; });
+	if (Sorted.Num() > MaxCount)
+	{
+		Sorted.SetNum(MaxCount);
+	}
+	return Sorted;
 }
 
 int32 FKodAtlasViewModel::GetEconomyDataYear() const
@@ -267,7 +327,7 @@ FColor FKodAtlasViewModel::GdpClassColor(int32 Class)
 
 void FKodAtlasViewModel::AddRasterSources()
 {
-	Sources.RemoveAll([](const FKodAtlasSource& Source) { return Source.Id == TEXT("J") || Source.Id == TEXT("K") || Source.Id == TEXT("M"); });
+	Sources.RemoveAll([](const FKodAtlasSource& Source) { return Source.Id == TEXT("J") || Source.Id == TEXT("K") || Source.Id == TEXT("M") || Source.Id == TEXT("N"); });
 	if (HasTerrainRaster())
 	{
 		Sources.Add({TEXT("J"), TEXT("GEBCO"), TEXT("2026"),
@@ -282,6 +342,11 @@ void FKodAtlasViewModel::AddRasterSources()
 	{
 		Sources.Add({TEXT("M"), TEXT("Maddison Project Database"), TEXT("2023"),
 			TEXT("Maddison Project Database, version 2023: Bolt, J. and van Zanden, J. L. (2024), Maddison style estimates of the evolution of the world economy: A new 2023 update, Journal of Economic Surveys, 1–41, doi:10.1111/joes.12618. Daten: doi:10.34894/INZBF2, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Verwendet: BIP pro Kopf (2011er internationale Dollar) heutiger Staaten, Ländergrenzen von Natural Earth (Public Domain); keine historischen Grenzen.")});
+	}
+	if (HasLanguageData())
+	{
+		Sources.Add({TEXT("N"), TEXT("Glottolog"), TEXT("5.4"),
+			TEXT("Hammarström, Harald & Forkel, Robert & Haspelmath, Martin & Bank, Sebastian. 2026. Glottolog 5.4. Leipzig: Max Planck Institute for Evolutionary Anthropology. doi:10.5281/zenodo.596479, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Verwendet: Anzahl der Sprachen je Sprachfamilie und heutigem Staat (country_ids), keine Sprecherzahlen, keine historische Verbreitung.")});
 	}
 }
 
@@ -706,16 +771,24 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 		}
 		return;
 	}
-	if (MapMode == EKodAtlasMapMode::Economy && HasEconomyData())
+	if ((MapMode == EKodAtlasMapMode::Economy && HasEconomyData()) || (MapMode == EKodAtlasMapMode::Culture && HasLanguageData()))
 	{
-		// Present-day countries coloured by the GDP class of the data year; land without a
-		// country or a published value stays neutral grey, sea as in the other modes.
+		// Present-day countries coloured by the GDP class of the data year (economy) or by
+		// the family with the most Glottolog languages (culture); land without a country or
+		// a value stays neutral grey, sea as in the other modes.
 		const int32 DataYear = GetEconomyDataYear();
 		TArray<FColor> CountryColor;
 		CountryColor.Init(FColor(120, 120, 120), Countries.Num() + 1);
 		for (int32 i = 0; i < Countries.Num(); ++i)
 		{
-			if (const double* Value = Countries[i].GdpPerCapita.Find(DataYear))
+			if (MapMode == EKodAtlasMapMode::Culture)
+			{
+				if (Countries[i].LanguageFamilies.Num() > 0)
+				{
+					CountryColor[i + 1] = FamilyColor(Countries[i].LanguageFamilies[0].Key);
+				}
+			}
+			else if (const double* Value = Countries[i].GdpPerCapita.Find(DataYear))
 			{
 				CountryColor[i + 1] = GdpClassColor(GdpClass(*Value));
 			}
@@ -820,7 +893,7 @@ FKodAtlasWindow FKodAtlasViewModel::DetailWindow(double MinU, double MinV, doubl
 bool FKodAtlasViewModel::RenderDetail(const FKodAtlasWindow& Win, TArray<FColor>& OutPixels) const
 {
 	if (!IsReady() || Win.Width == 0 || Win.Height == 0 || (MapMode == EKodAtlasMapMode::Terrain || MapMode == EKodAtlasMapMode::Climate
-		|| MapMode == EKodAtlasMapMode::Economy))
+		|| MapMode == EKodAtlasMapMode::Economy || MapMode == EKodAtlasMapMode::Culture))
 	{
 		return false; // terrain, climate and country rasters have no finer source than the base image
 	}

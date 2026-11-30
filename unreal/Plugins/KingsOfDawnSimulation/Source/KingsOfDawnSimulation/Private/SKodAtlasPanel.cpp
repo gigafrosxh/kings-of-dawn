@@ -348,6 +348,29 @@ void SKodAtlasPanel::Construct(const FArguments& InArgs)
 								}
 								return;
 							}
+							if (VM->GetMapMode() == EKodAtlasMapMode::Culture)
+							{
+								int32 Index = 0;
+								const FKodAtlasCountry* Country = VM->GetCountryAtUV(UV, Index) ? VM->GetCountry(Index) : nullptr;
+								if (!Country)
+								{
+									HoverLine->SetText(VM->IsLandAtUV(UV) ? LOCTEXT("MapHoverNoCountryLang", "Land ohne Staat in den Länderdaten") : LOCTEXT("MapHoverCultureSea", "Meer"));
+									return;
+								}
+								if (Country->LanguageFamilies.Num() == 0)
+								{
+									HoverLine->SetText(FText::Format(LOCTEXT("MapHoverNoLanguages", "{0} · keine Glottolog-Sprachen zugeordnet"), FText::FromString(Country->Name)));
+									return;
+								}
+								TArray<FString> Parts;
+								for (const TPair<FString, int32>& F : Country->LanguageFamilies)
+								{
+									Parts.Add(FString::Printf(TEXT("%s %d"), *F.Key, F.Value));
+								}
+								HoverLine->SetText(FText::Format(LOCTEXT("MapHoverLanguages", "{0} · {1} Sprachen · {2} · Glottolog, heute"),
+									FText::FromString(Country->Name), FText::AsNumber(Country->LanguageCount), FText::FromString(FString::Join(Parts, TEXT(", ")))));
+								return;
+							}
 							if (VM->GetMapMode() == EKodAtlasMapMode::Economy)
 							{
 								int32 Index = 0;
@@ -493,7 +516,8 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 	// Köppen-Geiger "K"; the political modes use the atlas source.
 	const TCHAR* ModeSourceId = VM.GetMapMode() == EKodAtlasMapMode::Terrain ? TEXT("J")
 		: VM.GetMapMode() == EKodAtlasMapMode::Climate ? TEXT("K")
-		: VM.GetMapMode() == EKodAtlasMapMode::Economy ? TEXT("M") : nullptr;
+		: VM.GetMapMode() == EKodAtlasMapMode::Economy ? TEXT("M")
+		: VM.GetMapMode() == EKodAtlasMapMode::Culture ? TEXT("N") : nullptr;
 	const FKodAtlasSource* Src = ModeSourceId
 		? VM.GetSources().FindByPredicate([ModeSourceId](const FKodAtlasSource& S) { return S.Id == ModeSourceId; })
 		: nullptr;
@@ -507,6 +531,7 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 		VM.GetMapMode() == EKodAtlasMapMode::Terrain ? LOCTEXT("TerrainMode", "Gelände (GEBCO)")
 			: VM.GetMapMode() == EKodAtlasMapMode::Climate ? LOCTEXT("ClimateMode", "Klima heute (1991–2020)")
 			: VM.GetMapMode() == EKodAtlasMapMode::Economy ? EconomyViewText(VM)
+			: VM.GetMapMode() == EKodAtlasMapMode::Culture ? LOCTEXT("CultureMode", "Sprachfamilien heute (Glottolog)")
 			: (VM.GetMapMode() == EKodAtlasMapMode::LandAndSea ? LOCTEXT("LandSeaMode", "Land und Meer")
 				: (VM.GetLayer() == EKodAtlasLayer::DeFacto ? LOCTEXT("DeFacto", "Herrschaft (de facto)") : LOCTEXT("DeJure", "Anspruch (de jure)"))),
 		Coverage,
@@ -661,6 +686,10 @@ void SKodAtlasPanel::Rebuild()
 	{
 		Modes->AddSlot(1, 1)[MakeButton(LOCTEXT("ModeEconomy", "Wirtschaft"), [Weak]() { if (auto P = Weak.Pin()) P->SetMapMode(EKodAtlasMapMode::Economy); }, VM.GetMapMode() == EKodAtlasMapMode::Economy)];
 	}
+	if (VM.HasLanguageData())
+	{
+		Modes->AddSlot(2, 1)[MakeButton(LOCTEXT("ModeCulture", "Sprachen"), [Weak]() { if (auto P = Weak.Pin()) P->SetMapMode(EKodAtlasMapMode::Culture); }, VM.GetMapMode() == EKodAtlasMapMode::Culture)];
+	}
 	Side->AddSlot().AutoHeight()[Section(LOCTEXT("MapMode", "Kartenmodus"), Modes)];
 
 	// Ebene.
@@ -746,6 +775,18 @@ void SKodAtlasPanel::Rebuild()
 			.Text(LOCTEXT("EconomyNote", "BIP pro Kopf in internationalen Dollar von 2011 (Maddison Project Database 2023). Heutige Staatsgrenzen, keine historischen Staaten. Gezeigt wird das letzte veröffentlichte Jahr bis zum gewählten Jahr."))
 			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
 	}
+	else if (VM.GetMapMode() == EKodAtlasMapMode::Culture)
+	{
+		for (const TPair<FString, int32>& F : VM.GetLeadingFamilies(8))
+		{
+			Legend->AddSlot().AutoHeight()[LegendRow(FText::Format(LOCTEXT("FamilyLead", "{0} ({1} Staaten)"), FText::FromString(F.Key), FText::AsNumber(F.Value)),
+				FSlateColor(FLinearColor(FKodAtlasViewModel::FamilyColor(F.Key))))];
+		}
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("FamilyNoData", "keine Sprachen zugeordnet"), FSlateColor(FLinearColor(FColor(120, 120, 120))))];
+		Legend->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
+			.Text(LOCTEXT("CultureNote", "Farbe = Sprachfamilie mit den meisten Sprachen im heutigen Staat laut Glottolog. Gezählt werden Sprachen, nicht Sprecher; keine historische Verbreitung. Hover nennt die drei größten Familien."))
+			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
+	}
 	else
 	{
 		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainDeep", "Tiefsee (< −2.000 m)"), FSlateColor(FLinearColor(FColor(9, 43, 65))))];
@@ -794,6 +835,10 @@ void SKodAtlasPanel::Rebuild()
 		else if (VM.GetMapMode() == EKodAtlasMapMode::Economy)
 		{
 			StatusLine->SetText(FText::Format(LOCTEXT("StatusEconomy", "WIRTSCHAFT · {0} · heutige Staaten · Maddison Project Database 2023 · CC BY 4.0"), EconomyViewText(VM)));
+		}
+		else if (VM.GetMapMode() == EKodAtlasMapMode::Culture)
+		{
+			StatusLine->SetText(LOCTEXT("StatusCulture", "SPRACHFAMILIEN HEUTE · nach Anzahl der Sprachen je Staat · Glottolog 5.4 · CC BY 4.0"));
 		}
 		else
 		{
