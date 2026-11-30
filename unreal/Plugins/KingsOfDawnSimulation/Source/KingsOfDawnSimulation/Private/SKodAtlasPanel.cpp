@@ -663,9 +663,17 @@ void SKodAtlasPanel::Rebuild()
 				SNew(STextBlock).Text(Label).Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::Text)
 			];
 	};
-	TSharedRef<SVerticalBox> Legend = SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()[LegendRow(LOCTEXT("LegendSea", "Meer / Küste"), FSlateColor(FLinearColor(0.13f, 0.22f, 0.32f, 1.f)))]
-		+ SVerticalBox::Slot().AutoHeight()[LegendRow(LOCTEXT("LegendNeutral", "Land ohne erfassten Staat"), FSlateColor(FLinearColor(0.66f, 0.62f, 0.50f, 1.f)))];
+	// Only colours the active mode draws (#95): terrain has its own sea levels, and neither
+	// terrain nor climate draws the neutral land colour.
+	TSharedRef<SVerticalBox> Legend = SNew(SVerticalBox);
+	if (VM.GetMapMode() != EKodAtlasMapMode::Terrain)
+	{
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendSea", "Meer / Küste"), FSlateColor(FLinearColor(0.13f, 0.22f, 0.32f, 1.f)))];
+	}
+	if (VM.GetMapMode() == EKodAtlasMapMode::Political || VM.GetMapMode() == EKodAtlasMapMode::LandAndSea)
+	{
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendNeutral", "Land ohne erfassten Staat"), FSlateColor(FLinearColor(0.66f, 0.62f, 0.50f, 1.f)))];
+	}
 	if (VM.GetMapMode() == EKodAtlasMapMode::Political)
 	{
 		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendBorder", "Staatsgrenze"), FSlateColor(FLinearColor(0.20f, 0.19f, 0.17f, 1.f)))];
