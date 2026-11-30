@@ -1,0 +1,10 @@
+[package]
+name = "kod-person"
+version = "0.1.0"
+description = "F-08 persons, offices and careers: attributes, traits, relationships, appointments with office rules, source status and a deterministic generator for fictional persons."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
