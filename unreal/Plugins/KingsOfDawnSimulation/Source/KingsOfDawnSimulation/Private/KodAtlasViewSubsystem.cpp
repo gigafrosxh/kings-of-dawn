@@ -108,6 +108,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	{
 		ViewModel->SetMapMode(EKodAtlasMapMode::Economy);
 	}
+	else if (MapModeArg.Equals(TEXT("culture"), ESearchCase::IgnoreCase))
+	{
+		ViewModel->SetMapMode(EKodAtlasMapMode::Culture);
+	}
 	// Packaged-game checks of zoom LOD: -KodAtlasZoom=8 -KodAtlasLon=12.5 -KodAtlasLat=41.9
 	double StartZoom = 1.0, Lon = 0.0, Lat = 0.0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("KodAtlasZoom="), StartZoom))

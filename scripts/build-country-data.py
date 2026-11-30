@@ -4,6 +4,7 @@
 Inputs (verified downloads in the data cache, never committed):
   * Natural Earth 1:50m Admin 0 countries (ne_50m_admin_0_countries.zip, public domain)
   * optional: Maddison Project Database 2023 (mpd2023_web.xlsx, CC BY 4.0)
+  * optional: Glottolog 5.4 languoids (glottolog_languoid.csv.zip, CC BY 4.0)
 
 Outputs:
   * ne_admin0_3600x1800_u8.raw: uint8 country index per 0.1° cell (0 = no country),
@@ -12,12 +13,15 @@ Outputs:
     with --maddison, GDP per capita (2011 USD) and population (thousands) per year
     exactly as published. Countries without a Maddison series get no values; former
     states (e.g. SUN, YUG, CSK) are listed as unmatched in the report, not mapped.
+    With --glottolog, each country gets the language families with the most Glottolog
+    languages listed for it (country_ids). This counts languages, not speakers.
 
 Only the standard library and numpy are used, so CI can run --self-test.
 """
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import io
 import json
@@ -201,6 +205,24 @@ def read_maddison(path: Path) -> dict[str, dict]:
 
 # --- Build ---------------------------------------------------------------------------
 
+def read_glottolog(path: Path) -> dict[str, dict[str, int]]:
+    """Language counts per family and ISO 3166-1 alpha-2 country (level=language,
+    bookkeeping languoids excluded, isolates as their own family)."""
+    with zipfile.ZipFile(path) as z:
+        name = next(n for n in z.namelist() if n.endswith(".csv"))
+        rows = list(csv.DictReader(io.TextIOWrapper(z.open(name), encoding="utf-8")))
+    names = {r["id"]: r["name"] for r in rows}
+    counts: dict[str, dict[str, int]] = {}
+    for r in rows:
+        if r.get("level") != "language" or r.get("bookkeeping", "").lower() in ("true", "1"):
+            continue
+        family = names.get(r.get("family_id") or "", "") or f"{r['name']} (isolierte Sprache)"
+        for country in filter(None, (r.get("country_ids") or "").split()):
+            per = counts.setdefault(country, {})
+            per[family] = per.get(family, 0) + 1
+    return counts
+
+
 def country_code(rec: dict[str, str]) -> str:
     # ISO_A3 is -99 for some countries (France, Norway, Kosovo); ISO_A3_EH fills most.
     for key in ("ISO_A3", "ISO_A3_EH", "ADM0_A3"):
@@ -211,7 +233,7 @@ def country_code(rec: dict[str, str]) -> str:
 
 
 def build(countries_zip: Path, maddison: Path | None, out_dir: Path,
-          cols: int = COLS, rows: int = ROWS) -> dict:
+          cols: int = COLS, rows: int = ROWS, glottolog: Path | None = None) -> dict:
     features = read_countries_zip(countries_zip)
     features.sort(key=lambda f: f[0].get("ADM0_A3", ""))
     if len(features) > 255:
@@ -222,6 +244,7 @@ def build(countries_zip: Path, maddison: Path | None, out_dir: Path,
         mask = rasterize(rings, cols, rows)
         raster[mask & (raster == 0)] = i
         entries.append({"index": i, "adm0_a3": rec.get("ADM0_A3", ""), "iso_a3": country_code(rec),
+                        "iso_a2": next((rec[k] for k in ("ISO_A2", "ISO_A2_EH") if rec.get(k, "-99") != "-99"), ""),
                         "name": rec.get("NAME", rec.get("ADMIN", "")), "cells": int(mask.sum())})
     report = {"countries": len(entries), "cells_with_country": int((raster > 0).sum())}
     if maddison is not None:
@@ -236,6 +259,14 @@ def build(countries_zip: Path, maddison: Path | None, out_dir: Path,
         report["matched"] = len(used)
         report["maddison_unmatched"] = sorted(set(series) - used)
         report["countries_without_series"] = sorted(e["adm0_a3"] for e in entries if "gdppc" not in e)
+    if glottolog is not None:
+        counts = read_glottolog(glottolog)
+        for e in entries:
+            per = counts.get(e["iso_a2"])
+            if per:
+                top = sorted(per.items(), key=lambda kv: (-kv[1], kv[0]))
+                e["languages"] = {"total": sum(per.values()), "families": [[f, n] for f, n in top[:3]]}
+        report["countries_without_languages"] = sorted(e["adm0_a3"] for e in entries if "languages" not in e)
     out_dir.mkdir(parents=True, exist_ok=True)
     raw = out_dir / f"ne_admin0_{cols}x{rows}_u8.raw"
     raw.write_bytes(raster.tobytes())
@@ -276,7 +307,7 @@ def _write_fixture_zip(path: Path) -> None:
     shp.write(struct.pack("<2i4d4d", 1000, 5, -180, -90, 180, 90, 0, 0, 0, 0))
     for i, body in enumerate(records, start=1):
         shp.write(struct.pack(">2i", i, len(body) // 2) + body)
-    fields = [("ADM0_A3", 3), ("ISO_A3", 3), ("NAME", 10)]
+    fields = [("ADM0_A3", 3), ("ISO_A3", 3), ("ISO_A2", 3), ("NAME", 10)]
     dbf = io.BytesIO()
     header_len = 32 + 32 * len(fields) + 1
     record_len = 1 + sum(l for _, l in fields)
@@ -286,7 +317,8 @@ def _write_fixture_zip(path: Path) -> None:
     dbf.write(b"\x0d")
     for code in squares:
         iso = "-99" if code == "CCC" else code
-        dbf.write(b" " + code.encode() + iso.encode() + f"Land {code}".encode().ljust(10))
+        iso2 = {"AAA": "AA", "BBB": "BB", "CCC": "-99"}[code]
+        dbf.write(b" " + code.encode() + iso.encode() + iso2.encode().ljust(3) + f"Land {code}".encode().ljust(10))
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("fx/fx.shp", shp.getvalue())
         z.writestr("fx/fx.dbf", dbf.getvalue())
@@ -323,12 +355,29 @@ def _write_fixture_xlsx(path: Path) -> None:
         z.writestr("xl/worksheets/sheet2.xml", f'<worksheet xmlns="{m}"><sheetData>{sheet_rows}</sheetData></worksheet>')
 
 
+def _write_fixture_glottolog(path: Path) -> None:
+    rows = [["id", "family_id", "parent_id", "name", "bookkeeping", "level", "country_ids"],
+            ["fam1", "", "", "Familie Eins", "False", "family", ""],
+            ["fam2", "", "", "Familie Zwei", "False", "family", ""],
+            ["l1", "fam1", "fam1", "Sprache 1", "False", "language", "AA"],
+            ["l2", "fam1", "fam1", "Sprache 2", "False", "language", "AA BB"],
+            ["l3", "fam2", "fam2", "Sprache 3", "False", "language", "AA"],
+            ["l4", "", "", "Iso", "False", "language", "BB"],
+            ["d1", "fam2", "l3", "Dialekt", "False", "dialect", "AA"],
+            ["b1", "fam2", "fam2", "Buchhaltung", "True", "language", "AA"]]
+    buf = io.StringIO()
+    csv.writer(buf).writerows(rows)
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("languoid.csv", buf.getvalue())
+
+
 def self_test() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
         _write_fixture_zip(t / "countries.zip")
         _write_fixture_xlsx(t / "mpd.xlsx")
-        report = build(t / "countries.zip", t / "mpd.xlsx", t / "out", cols=360, rows=180)
+        _write_fixture_glottolog(t / "glottolog.zip")
+        report = build(t / "countries.zip", t / "mpd.xlsx", t / "out", cols=360, rows=180, glottolog=t / "glottolog.zip")
         raster = np.frombuffer((t / "out" / "ne_admin0_360x180_u8.raw").read_bytes(), np.uint8).reshape(180, 360)
         meta = json.loads((t / "out" / "countries.json").read_text(encoding="utf-8"))
         by_code = {c["adm0_a3"]: c for c in meta["countries"]}
@@ -346,6 +395,9 @@ def self_test() -> None:
         assert "gdppc" not in by_code["CCC"], "no invented series"
         assert report["maddison_unmatched"] == ["SUN"], report
         assert report["countries_without_series"] == ["CCC"], report
+        assert by_code["AAA"]["languages"] == {"total": 3, "families": [["Familie Eins", 2], ["Familie Zwei", 1]]}, by_code["AAA"]
+        assert by_code["BBB"]["languages"]["families"] == [["Familie Eins", 1], ["Iso (isolierte Sprache)", 1]]
+        assert report["countries_without_languages"] == ["CCC"], report
     print("self-test ok")
 
 
@@ -354,6 +406,7 @@ def main() -> None:
     parser.add_argument("countries_zip", type=Path, nargs="?")
     parser.add_argument("output_dir", type=Path, nargs="?")
     parser.add_argument("--maddison", type=Path, help="mpd2023_web.xlsx")
+    parser.add_argument("--glottolog", type=Path, help="glottolog_languoid.csv.zip")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -361,7 +414,7 @@ def main() -> None:
         return
     if not args.countries_zip or not args.output_dir:
         parser.error("countries_zip and output_dir are required")
-    report = build(args.countries_zip, args.maddison, args.output_dir)
+    report = build(args.countries_zip, args.maddison, args.output_dir, glottolog=args.glottolog)
     json.dump(report, sys.stdout, ensure_ascii=False, indent=1)
     print()
 
