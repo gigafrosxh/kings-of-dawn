@@ -520,6 +520,32 @@ pub unsafe extern "C" fn kod_geo_owners(
     }
 }
 
+/// Snapshot: land mask, one byte per cell (1 = land, 0 = sea).
+///
+/// # Safety
+/// `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_geo_land(
+    h: *mut KodGeo,
+    buf: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> KodStatus {
+    // SAFETY: forwarded.
+    unsafe {
+        with_geo(h, |g| {
+            let land: Vec<u8> = g
+                .sim
+                .state()
+                .cells
+                .iter()
+                .map(|c| u8::from(c.land))
+                .collect();
+            copy_out(&land, buf, cap, out_len)
+        })
+    }
+}
+
 /// Delta: cell ids (little-endian `u32`) whose owner changed in the last applied command.
 ///
 /// # Safety

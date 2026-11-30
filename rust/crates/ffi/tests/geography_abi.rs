@@ -79,6 +79,8 @@ fn edit_preview_delta_undo_and_save() {
     assert_eq!(u32s(&read(h, kod_geo_changed_cells)), cells);
     let owners = u32s(&read(h, kod_geo_owners));
     assert_eq!(owners.len(), 32);
+    let land = read(h, kod_geo_land);
+    assert_eq!((land.len(), land[0], land[2]), (32, 1, 0));
     assert_eq!((owners[0], owners[2]), (a, 0));
     let view = String::from_utf8(read(h, kod_geo_view_json)).unwrap();
     assert!(view.contains("\"name\":\"Westtal\""), "{view}");

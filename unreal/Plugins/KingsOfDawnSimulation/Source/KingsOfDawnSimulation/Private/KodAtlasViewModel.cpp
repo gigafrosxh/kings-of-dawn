@@ -1,6 +1,7 @@
 #include "KodAtlasViewModel.h"
 
 #include "Dom/JsonObject.h"
+#include "KodGeoEditor.h"
 #include "kod_ffi.h"
 #include "KingsOfDawnSimulationLog.h"
 #include "Serialization/JsonReader.h"
@@ -128,7 +129,8 @@ void FKodAtlasViewModel::SetMapMode(EKodAtlasMapMode NewMode)
 		if ((NewMode == EKodAtlasMapMode::Terrain && !HasTerrainRaster())
 			|| (NewMode == EKodAtlasMapMode::Climate && !HasClimateRaster())
 			|| (NewMode == EKodAtlasMapMode::Economy && !HasEconomyData())
-			|| (NewMode == EKodAtlasMapMode::Culture && !HasLanguageData()))
+			|| (NewMode == EKodAtlasMapMode::Culture && !HasLanguageData())
+			|| (NewMode == EKodAtlasMapMode::Admin && !(GeoEditor && GeoEditor->IsValid())))
 		{
 			return;
 		}
@@ -247,6 +249,54 @@ bool FKodAtlasViewModel::SetCountryLayer(const TArray<uint8>& Index, int32 Width
 bool FKodAtlasViewModel::HasEconomyData() const
 {
 	return HasCountryLayer() && Countries.ContainsByPredicate([](const FKodAtlasCountry& C) { return C.GdpPerCapita.Num() > 0; });
+}
+
+FKodAtlasViewModel::~FKodAtlasViewModel()
+{
+	if (GeoEditor)
+	{
+		GeoEditor->OnChanged().Remove(GeoChangedHandle);
+	}
+}
+
+void FKodAtlasViewModel::SetGeoEditor(TSharedPtr<FKodGeoEditor> Editor)
+{
+	if (GeoEditor)
+	{
+		GeoEditor->OnChanged().Remove(GeoChangedHandle);
+	}
+	GeoEditor = MoveTemp(Editor);
+	if (GeoEditor)
+	{
+		GeoChangedHandle = GeoEditor->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	else if (MapMode == EKodAtlasMapMode::Admin)
+	{
+		MapMode = EKodAtlasMapMode::Political;
+	}
+	Changed.Broadcast();
+}
+
+FColor FKodAtlasViewModel::AdminUnitColor(uint32 Unit) const
+{
+	if (!GeoEditor)
+	{
+		return FColor(168, 158, 128);
+	}
+	// Province hue from its id, sub-units differ in brightness so borders stay readable.
+	uint32 Province = Unit;
+	int32 Depth = 0;
+	while (const FKodGeoUnit* U = GeoEditor->FindUnit(Province))
+	{
+		if (U->Parent == 0 || ++Depth > 3)
+		{
+			break;
+		}
+		Province = U->Parent;
+	}
+	const uint8 Hue = static_cast<uint8>((Province * 47u + 11u) & 0xFF);
+	const uint8 Val = static_cast<uint8>(Unit == Province ? 200 : 150 + (Unit * 37u) % 90);
+	return FLinearColor::MakeFromHSV8(Hue, 120, Val).ToFColor(true);
 }
 
 bool FKodAtlasViewModel::HasLanguageData() const
@@ -785,6 +835,50 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 		}
 		return;
 	}
+	if (MapMode == EKodAtlasMapMode::Admin && GeoEditor && GeoEditor->IsValid())
+	{
+		// Editor cells: owner colour, darker unit borders, gold selection, neutral unknown land.
+		const int32 GC = GeoEditor->GetCols(), GR = GeoEditor->GetRows();
+		const TArray<uint32>& Owners = GeoEditor->GetOwners();
+		const TArray<uint8>& CellLand = GeoEditor->GetLand();
+		const FColor Sea(26, 46, 68), Unknown(168, 158, 128), Gold(235, 190, 90);
+		TMap<uint32, FColor> UnitColors;
+		auto CellAt = [&](int32 X, int32 Y)
+		{
+			return FMath::Min(GR - 1, static_cast<int32>(static_cast<int64>(Y) * GR / H)) * GC
+				+ FMath::Min(GC - 1, static_cast<int32>(static_cast<int64>(X) * GC / W));
+		};
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			for (int32 X = 0; X < W; ++X)
+			{
+				const int32 Cell = CellAt(X, Y);
+				FColor Out;
+				if (!CellLand.IsValidIndex(Cell) || CellLand[Cell] == 0)
+				{
+					Out = Sea;
+				}
+				else
+				{
+					const uint32 Owner = Owners.IsValidIndex(Cell) ? Owners[Cell] : 0;
+					Out = Owner == 0 ? Unknown : (UnitColors.Contains(Owner) ? UnitColors[Owner] : UnitColors.Add(Owner, AdminUnitColor(Owner)));
+					const int32 Right = X + 1 < W ? CellAt(X + 1, Y) : Cell, Down = Y + 1 < H ? CellAt(X, Y + 1) : Cell;
+					const bool bBorder = (Owners.IsValidIndex(Right) && Owners[Right] != Owner) || (Owners.IsValidIndex(Down) && Owners[Down] != Owner);
+					if (GeoEditor->IsSelected(Cell))
+					{
+						Out = FColor((Out.R + Gold.R * 2) / 3, (Out.G + Gold.G * 2) / 3, (Out.B + Gold.B * 2) / 3);
+					}
+					if (bBorder)
+					{
+						Out = FColor(Out.R / 2, Out.G / 2, Out.B / 2);
+					}
+				}
+				Out.A = 255;
+				OutPixels[Y * W + X] = Out;
+			}
+		}
+		return;
+	}
 	if ((MapMode == EKodAtlasMapMode::Economy && HasEconomyData()) || (MapMode == EKodAtlasMapMode::Culture && HasLanguageData()))
 	{
 		// Present-day countries coloured by the GDP class of the data year (economy) or by
@@ -907,7 +1001,7 @@ FKodAtlasWindow FKodAtlasViewModel::DetailWindow(double MinU, double MinV, doubl
 bool FKodAtlasViewModel::RenderDetail(const FKodAtlasWindow& Win, TArray<FColor>& OutPixels) const
 {
 	if (!IsReady() || Win.Width == 0 || Win.Height == 0 || (MapMode == EKodAtlasMapMode::Terrain || MapMode == EKodAtlasMapMode::Climate
-		|| MapMode == EKodAtlasMapMode::Economy || MapMode == EKodAtlasMapMode::Culture))
+		|| MapMode == EKodAtlasMapMode::Economy || MapMode == EKodAtlasMapMode::Culture || MapMode == EKodAtlasMapMode::Admin))
 	{
 		return false; // terrain, climate and country rasters have no finer source than the base image
 	}

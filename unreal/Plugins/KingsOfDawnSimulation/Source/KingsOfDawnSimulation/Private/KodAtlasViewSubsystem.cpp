@@ -8,6 +8,7 @@
 #include "KingsOfDawnSimulationLog.h"
 #include "KodAtlas.h"
 #include "KodAtlasViewModel.h"
+#include "KodGeoEditor.h"
 #include "KodMapTexture.h"
 #include "KodScreenshot.h"
 #include "Misc/CommandLine.h"
@@ -89,6 +90,24 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	{
 		UE_LOG(LogKodSimulation, Warning, TEXT("Atlas view: country layer missing in %s"), *CountryDir);
 	}
+	// F-04 province editor on a 1° grid from the basemap land mask (-KodGeoSandbox: sandbox rights).
+	{
+		constexpr int32 GeoCols = 360, GeoRows = 180;
+		TArray<uint8> GeoLand;
+		GeoLand.SetNumZeroed(GeoCols * GeoRows);
+		for (int32 Row = 0; Row < GeoRows; ++Row)
+		{
+			for (int32 Col = 0; Col < GeoCols; ++Col)
+			{
+				GeoLand[Row * GeoCols + Col] = ViewModel->IsLandAtUV(FVector2D((Col + 0.5) / GeoCols, (Row + 0.5) / GeoRows)) ? 1 : 0;
+			}
+		}
+		TSharedPtr<FKodGeoEditor> Geo = MakeShared<FKodGeoEditor>();
+		if (Geo->CreateFromLand(GeoCols, GeoRows, GeoLand, FParse::Param(FCommandLine::Get(), TEXT("KodGeoSandbox"))))
+		{
+			ViewModel->SetGeoEditor(Geo);
+		}
+	}
 	ViewModel->SetHighlightPolity(HighlightPolity);
 	UpdateTexture();
 	ChangedHandle = ViewModel->OnChanged().AddUObject(this, &UKodAtlasViewSubsystem::UpdateTexture);
@@ -111,6 +130,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	else if (MapModeArg.Equals(TEXT("culture"), ESearchCase::IgnoreCase))
 	{
 		ViewModel->SetMapMode(EKodAtlasMapMode::Culture);
+	}
+	else if (MapModeArg.Equals(TEXT("admin"), ESearchCase::IgnoreCase))
+	{
+		ViewModel->SetMapMode(EKodAtlasMapMode::Admin);
 	}
 	// Packaged-game checks of zoom LOD: -KodAtlasZoom=8 -KodAtlasLon=12.5 -KodAtlasLat=41.9
 	double StartZoom = 1.0, Lon = 0.0, Lat = 0.0;
