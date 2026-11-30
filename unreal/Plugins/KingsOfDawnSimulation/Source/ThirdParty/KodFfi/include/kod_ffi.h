@@ -141,6 +141,11 @@ typedef struct KodScenario KodScenario;
 typedef struct KodSim KodSim;
 
 /**
+ * Opaque symbol-registry handle.
+ */
+typedef struct KodSymbol KodSymbol;
+
+/**
  * Calendar date, astronomical year (1 BC = 0).
  */
 typedef struct KodDate {
@@ -1130,6 +1135,155 @@ enum KodStatus kod_scenario_load_with_atlas(uint32_t abi_version,
                                             size_t len,
                                             const struct KodAtlas *atlas,
                                             struct KodScenario **out);
+
+/**
+ * Creates an empty registry.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_symbol_create(uint32_t abi_version, struct KodSymbol **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_symbol_destroy(struct KodSymbol *h);
+
+/**
+ * Sets a symbol from its text form.
+ *
+ * # Safety
+ * `h` live handle; `text` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_symbol_set(struct KodSymbol *h,
+                              uint32_t owner,
+                              uint8_t slot,
+                              const uint8_t *text,
+                              size_t len,
+                              uint32_t *out_code);
+
+/**
+ * Imports a sanitised SVG with licence (`license` id, `author`, `source` as UTF-8).
+ *
+ * # Safety
+ * Pointers valid for their lengths; `out_code` null or valid.
+ */
+enum KodStatus kod_symbol_import_svg(struct KodSymbol *h,
+                                     uint32_t owner,
+                                     uint8_t slot,
+                                     const uint8_t *svg,
+                                     size_t svg_len,
+                                     const uint8_t *license,
+                                     size_t license_len,
+                                     const uint8_t *author,
+                                     size_t author_len,
+                                     const uint8_t *source,
+                                     size_t source_len,
+                                     uint32_t *out_code);
+
+/**
+ * Sets the anthem (empty `file` clears it).
+ *
+ * # Safety
+ * Pointers valid for their lengths; `out_code` null or valid.
+ */
+enum KodStatus kod_symbol_set_anthem(struct KodSymbol *h,
+                                     uint32_t owner,
+                                     const uint8_t *title,
+                                     size_t title_len,
+                                     const uint8_t *file,
+                                     size_t file_len,
+                                     const uint8_t *license,
+                                     size_t license_len,
+                                     const uint8_t *author,
+                                     size_t author_len,
+                                     uint32_t *out_code);
+
+/**
+ * Text form of a stored symbol (two-call pattern; `NOT_FOUND` when unset).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_symbol_get_text(struct KodSymbol *h,
+                                   uint32_t owner,
+                                   uint8_t slot,
+                                   uint8_t *buf,
+                                   size_t cap,
+                                   size_t *out_len);
+
+/**
+ * SVG export of a stored symbol (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_symbol_export_svg(struct KodSymbol *h,
+                                     uint32_t owner,
+                                     uint8_t slot,
+                                     uint8_t *buf,
+                                     size_t cap,
+                                     size_t *out_len);
+
+/**
+ * RGBA preview of a stored symbol, `width × height` (≤ 2048), row 0 at top.
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_symbol_render(struct KodSymbol *h,
+                                 uint32_t owner,
+                                 uint8_t slot,
+                                 uint32_t width,
+                                 uint32_t height,
+                                 uint8_t *buf,
+                                 size_t cap,
+                                 size_t *out_len);
+
+/**
+ * RGBA preview of an unsaved draft in text form (no handle). Invalid drafts
+ * return `INVALID_ARGUMENT` with the parse error in `kod_last_error`.
+ *
+ * # Safety
+ * `text` valid for `len`; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_symbol_render_text(const uint8_t *text,
+                                      size_t len,
+                                      uint32_t width,
+                                      uint32_t height,
+                                      uint8_t *buf,
+                                      size_t cap,
+                                      size_t *out_len);
+
+/**
+ * Revision of an owner's emblems (0 = none yet); views refresh when it changes.
+ *
+ * # Safety
+ * `h` live handle; `out` valid.
+ */
+enum KodStatus kod_symbol_revision(struct KodSymbol *h, uint32_t owner, uint32_t *out);
+
+/**
+ * Serialises the registry (save container v1, schema `kod.symbol`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_symbol_save(struct KodSymbol *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a registry; every stored symbol is validated again.
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_symbol_load(uint32_t abi_version,
+                               const uint8_t *data,
+                               size_t len,
+                               struct KodSymbol **out);
 
 #ifdef __cplusplus
 }  // extern "C"

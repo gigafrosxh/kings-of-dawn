@@ -36,6 +36,7 @@ dependencies = [
  "kod-geography",
  "kod-polity",
  "kod-scenario",
+ "kod-symbol",
 ]
 
 [[package]]

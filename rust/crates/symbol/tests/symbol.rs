@@ -258,3 +258,21 @@ fn primitives_stay_inside_per_mille_space() {
         }
     }
 }
+
+#[test]
+fn text_form_roundtrips_and_rejects_garbage() {
+    for a in [sample_flag(), sample_arms()] {
+        let t = kod_symbol::text::write(&a);
+        assert_eq!(kod_symbol::text::parse(&t).unwrap(), a, "{t}");
+    }
+    for bad in [
+        "field red",
+        "stripes x #ffffff",
+        "cross #ffffff 0 500",
+        "shield kite\nfield #ffffff",
+        "aspect 9 1\nfield #ffffff",
+        "frobnicate",
+    ] {
+        assert!(kod_symbol::text::parse(bad).is_err(), "{bad}");
+    }
+}
