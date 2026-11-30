@@ -10,6 +10,7 @@
 #include "KodAtlasViewModel.h"
 #include "KodGeoEditor.h"
 #include "KodPolityRegistry.h"
+#include "KodSymbolRegistry.h"
 #include "KodMapTexture.h"
 #include "KodScreenshot.h"
 #include "Misc/CommandLine.h"
@@ -111,6 +112,11 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 			if (Polities->Create())
 			{
 				ViewModel->SetPolityRegistry(Polities);
+				TSharedPtr<FKodSymbolRegistry> Symbols = MakeShared<FKodSymbolRegistry>();
+				if (Symbols->Create())
+				{
+					ViewModel->SetSymbolRegistry(Symbols);
+				}
 			}
 		}
 	}

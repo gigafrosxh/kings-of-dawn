@@ -3,6 +3,12 @@
 #include "KodAtlasViewModel.h"
 #include "KodGeoEditor.h"
 #include "KodPolityRegistry.h"
+#include "KodSymbolRegistry.h"
+#include "Brushes/SlateDynamicImageBrush.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Widgets/Images/SImage.h"
 #include "KodMapTexture.h"
 #include "Engine/Texture2D.h"
 #include "KodStyle.h"
@@ -777,6 +783,10 @@ void SKodAtlasPanel::Rebuild()
 	if (VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetGeoEditor() && VM.GetPolityRegistry())
 	{
 		Side->AddSlot().AutoHeight()[BuildPolityPanel()];
+		if (VM.GetSymbolRegistry() && VM.GetPolityRegistry()->Find(VM.GetPolityRegistry()->GetActive()))
+		{
+			Side->AddSlot().AutoHeight()[BuildSymbolPanel()];
+		}
 	}
 
 	// Ebene.
@@ -1217,6 +1227,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		const uint32 Id = P.Id;
 		const bool bIsActive = Active && Active->Id == Id;
 		TSharedRef<SHorizontalBox> RowBox = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 3.f, 0.f)
+			[
+				SNew(SBox).WidthOverride(24.f).HeightOverride(16.f)[SNew(SImage).Image(FlagThumb(Id))]
+			]
 			+ SHorizontalBox::Slot().FillWidth(1.f)[MakeButton(FText::Format(LOCTEXT("PRow", "{0} · {1} · {2} Prov."), FText::FromString(P.Name),
 				FKodPolityRegistry::StatusName(P.Status), FText::AsNumber(P.Territory.Num())), [Weak, Id]() { if (auto V = Weak.Pin()) V->GetPolityRegistry()->SetActive(Id); }, bIsActive)];
 		if (Active && !bIsActive)
@@ -1236,6 +1250,266 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 	}
 	Box->AddSlot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)[List];
 	return Section(LOCTEXT("PSection", "Staat"), Box);
+}
+
+FString SKodAtlasPanel::FlagThumbKey(uint32 Owner) const
+{
+	FKodSymbolRegistry* Reg = ViewModel.IsValid() ? ViewModel->GetSymbolRegistry() : nullptr;
+	const uint32 Revision = Reg ? Reg->GetRevision(Owner) : 0;
+	// Revision in the key: a new identity yields a new brush in every view (F-06 acceptance).
+	return Revision == 0 ? FString() : FString::Printf(TEXT("KodFlag_%u_%u"), Owner, Revision);
+}
+
+const FSlateBrush* SKodAtlasPanel::FlagThumb(uint32 Owner) const
+{
+	const FString Key = FlagThumbKey(Owner);
+	if (Key.IsEmpty())
+	{
+		return nullptr;
+	}
+	FKodSymbolRegistry* Reg = ViewModel->GetSymbolRegistry();
+	if (const TSharedPtr<FSlateDynamicImageBrush>* Hit = SymbolBrushes.Find(Key))
+	{
+		return Hit->Get();
+	}
+	const TSharedPtr<FSlateDynamicImageBrush> Brush = FKodSymbolRegistry::MakeBrush(Reg->Render(Owner, 0, 48, 32), 48, 32, Key);
+	SymbolBrushes.Add(Key, Brush);
+	return Brush.Get();
+}
+
+namespace
+{
+	/** Layer keywords the "Ebenen" button cycles through (text form of kod_symbol). */
+	const TCHAR* const NewLayers[] = {
+		TEXT("stripes h #c8102e,#ffffff,#c8102e"), TEXT("stripes v #002395,#ffffff,#ed2939"), TEXT("cross #ffffff 160 360"),
+		TEXT("saltire #ffffff 120"), TEXT("circle #bc002d 500 500 300"), TEXT("star #ffd700 500 500 250")};
+	const TCHAR* const Palette[] = {TEXT("#c8102e"), TEXT("#ffffff"), TEXT("#002395"), TEXT("#ffd700"), TEXT("#007a3d"), TEXT("#000000"), TEXT("#6a0dad")};
+
+	TArray<FString> Lines(const FString& Text)
+	{
+		TArray<FString> Out;
+		Text.ParseIntoArrayLines(Out, true);
+		return Out;
+	}
+
+	bool IsLayer(const FString& L)
+	{
+		return !L.StartsWith(TEXT("aspect")) && !L.StartsWith(TEXT("shield")) && !L.StartsWith(TEXT("license"));
+	}
+
+	/** Moves every colour of the last layer one step through the palette. */
+	FString RecolorLast(const FString& Text)
+	{
+		TArray<FString> L = Lines(Text);
+		for (int32 i = L.Num() - 1; i >= 0; --i)
+		{
+			if (!IsLayer(L[i])) continue;
+			FString Out;
+			int32 Pos = 0;
+			while (Pos < L[i].Len())
+			{
+				if (L[i][Pos] == TEXT('#') && Pos + 7 <= L[i].Len())
+				{
+					const FString Color = L[i].Mid(Pos, 7).ToLower();
+					int32 Index = 0;
+					for (int32 k = 0; k < UE_ARRAY_COUNT(Palette); ++k) if (Color == Palette[k]) Index = k + 1;
+					Out += Palette[Index % UE_ARRAY_COUNT(Palette)];
+					Pos += 7;
+				}
+				else
+				{
+					Out.AppendChar(L[i][Pos++]);
+				}
+			}
+			L[i] = Out;
+			break;
+		}
+		return FString::Join(L, TEXT("\n")) + TEXT("\n");
+	}
+
+	FString Cycle(const FString& Text, const TCHAR* Key, const TArray<FString>& Values)
+	{
+		TArray<FString> L = Lines(Text);
+		const int32 Found = L.IndexOfByPredicate([Key](const FString& S) { return S.StartsWith(Key); });
+		const int32 Current = Found == INDEX_NONE ? -1 : Values.IndexOfByKey(L[Found].Mid(FCString::Strlen(Key)).TrimStartAndEnd());
+		const FString Next = FString(Key) + Values[(Current + 1) % Values.Num()];
+		if (Found == INDEX_NONE) L.Insert(Next, 0); else L[Found] = Next;
+		return FString::Join(L, TEXT("\n")) + TEXT("\n");
+	}
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildSymbolPanel() const
+{
+	FKodAtlasViewModel& VM = *ViewModel;
+	FKodSymbolRegistry& Reg = *VM.GetSymbolRegistry();
+	const FKodPolityInfo& Polity = *VM.GetPolityRegistry()->Find(VM.GetPolityRegistry()->GetActive());
+	SKodAtlasPanel* Self = const_cast<SKodAtlasPanel*>(this);
+	TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	const uint32 Owner = Polity.Id;
+	if (Self->SymbolDraftOwner != Owner)
+	{
+		// Drafts start from the stored symbol or from the polity colour.
+		Self->SymbolDraftOwner = Owner;
+		Self->SymbolMessage.Reset();
+		const FString Color = FString::Printf(TEXT("#%06x"), Polity.Color & 0xFFFFFF);
+		for (uint8 Slot = 0; Slot < 2; ++Slot)
+		{
+			const FString Stored = Reg.GetText(Owner, Slot);
+			Self->SymbolDraft[Slot] = !Stored.IsEmpty() ? Stored
+				: Slot == 0 ? FString::Printf(TEXT("aspect 3 2\nfield %s\n"), *Color) : FString::Printf(TEXT("aspect 5 6\nshield heater\nfield %s\n"), *Color);
+		}
+	}
+	auto DoRebuild = [Self]() { Self->Rebuild(); };
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(2.f);
+	const FText TabNames[] = {LOCTEXT("STabFlag", "Flagge"), LOCTEXT("STabArms", "Wappen"), LOCTEXT("STabAnthem", "Hymne")};
+	for (uint8 T = 0; T < 3; ++T)
+	{
+		Tabs->AddSlot(T, 0)[MakeButton(TabNames[T], [Self, T]() { Self->SymbolTab = T; Self->Rebuild(); }, SymbolTab == T)];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)[Tabs];
+
+	if (SymbolTab < 2)
+	{
+		const uint8 Slot = SymbolTab;
+		const FString& Draft = SymbolDraft[Slot];
+		const int32 W = Slot == 0 ? 240 : 200, H = Slot == 0 ? 160 : 240;
+		FString Error;
+		const TArray<uint8> Rgba = FKodSymbolRegistry::RenderText(Draft, W, H, Error);
+		const FString Key = FString::Printf(TEXT("KodDraft_%u_%u_%08x"), Owner, Slot, GetTypeHash(Draft));
+		if (!SymbolBrushes.Contains(Key))
+		{
+			SymbolBrushes.Add(Key, FKodSymbolRegistry::MakeBrush(Rgba, W, H, Key));
+		}
+		Box->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f)
+		[
+			SNew(SBox).WidthOverride(W).HeightOverride(H)[SNew(SImage).Image(SymbolBrushes[Key].Get())]
+		];
+		// Details: aspect and layers of the draft (Vorschau • Vektorfläche).
+		int32 Layer = 0;
+		for (const FString& L : Lines(Draft))
+		{
+			if (L.StartsWith(TEXT("aspect")))
+			{
+				Box->AddSlot().AutoHeight()[Row(LOCTEXT("SAspect", "Seitenverhältnis"), FText::FromString(L.Mid(7).Replace(TEXT(" "), TEXT(":"))))];
+			}
+			else if (L.StartsWith(TEXT("shield")))
+			{
+				Box->AddSlot().AutoHeight()[Row(LOCTEXT("SShield", "Schildform"), FText::FromString(L.Mid(7)))];
+			}
+			else if (IsLayer(L))
+			{
+				Box->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("SLayer", "Ebene {0}"), FText::AsNumber(++Layer)), FText::FromString(L))];
+			}
+		}
+		if (!Error.IsEmpty())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock).Text(FText::FromString(Error)).Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::Warning).AutoWrapText(true)];
+		}
+		TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(2.f);
+		Actions->AddSlot(0, 0)[MakeButton(LOCTEXT("SLayers", "Ebenen"), [Self, Slot, DoRebuild]()
+		{
+			const int32 Count = Lines(Self->SymbolDraft[Slot]).FilterByPredicate(IsLayer).Num();
+			Self->SymbolDraft[Slot] += FString(NewLayers[Count % UE_ARRAY_COUNT(NewLayers)]) + TEXT("\n");
+			DoRebuild();
+		})];
+		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("SShapes", "Formen"), [Self, Slot, DoRebuild]()
+		{
+			Self->SymbolDraft[Slot] = Slot == 0
+				? Cycle(Self->SymbolDraft[Slot], TEXT("aspect "), {TEXT("3 2"), TEXT("2 1"), TEXT("5 3"), TEXT("1 1"), TEXT("4 3")})
+				: Cycle(Self->SymbolDraft[Slot], TEXT("shield "), {TEXT("heater"), TEXT("french"), TEXT("swiss"), TEXT("round"), TEXT("lozenge")});
+			DoRebuild();
+		})];
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("SColors", "Farben"), [Self, Slot, DoRebuild]() { Self->SymbolDraft[Slot] = RecolorLast(Self->SymbolDraft[Slot]); DoRebuild(); })];
+		Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("SRemove", "Ebene entfernen"), [Self, Slot, DoRebuild]()
+		{
+			TArray<FString> L = Lines(Self->SymbolDraft[Slot]);
+			if (L.FilterByPredicate(IsLayer).Num() > 1)
+			{
+				for (int32 i = L.Num() - 1; i >= 0; --i) if (IsLayer(L[i])) { L.RemoveAt(i); break; }
+				Self->SymbolDraft[Slot] = FString::Join(L, TEXT("\n")) + TEXT("\n");
+			}
+			DoRebuild();
+		})];
+		Actions->AddSlot(0, 2)[MakeButton(LOCTEXT("SImport", "Import"), [Self, Weak, Owner, Slot]()
+		{
+			// Imports <Saved>/Symbols/import.svg; licence field: "licence|author|source".
+			const FString Path = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Symbols"), TEXT("import.svg"));
+			FString Svg;
+			TArray<FString> Lic;
+			Self->SymbolLicense.ParseIntoArray(Lic, TEXT("|"), false);
+			while (Lic.Num() < 3) Lic.Add(FString());
+			if (!FFileHelper::LoadFileToString(Svg, *Path))
+			{
+				Self->SymbolMessage = FString::Printf(TEXT("Datei fehlt: %s"), *Path);
+			}
+			else if (auto P = Weak.Pin(); P && P->GetSymbolRegistry()->ImportSvg(Owner, Slot, Svg, Lic[0].TrimStartAndEnd(), Lic[1].TrimStartAndEnd(), Lic[2].TrimStartAndEnd()))
+			{
+				Self->SymbolDraft[Slot] = P->GetSymbolRegistry()->GetText(Owner, Slot);
+				Self->SymbolMessage = TEXT("Importiert (unsichere SVG-Inhalte entfernt).");
+			}
+			Self->Rebuild();
+		})];
+		Actions->AddSlot(1, 2)[MakeButton(LOCTEXT("SExport", "SVG exportieren"), [Self, Weak, Owner, Slot]()
+		{
+			if (auto P = Weak.Pin())
+			{
+				const FString Svg = P->GetSymbolRegistry()->ExportSvg(Owner, Slot);
+				const FString Path = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Symbols"), FString::Printf(TEXT("%u-%s.svg"), Owner, Slot == 0 ? TEXT("flagge") : TEXT("wappen")));
+				Self->SymbolMessage = Svg.IsEmpty() ? FString(TEXT("Erst anwenden, dann exportieren."))
+					: FFileHelper::SaveStringToFile(Svg, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ? FString::Printf(TEXT("Gespeichert: %s"), *Path) : FString(TEXT("Speichern fehlgeschlagen."));
+				Self->Rebuild();
+			}
+		})];
+		Box->AddSlot().AutoHeight()[Actions];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)
+		[
+			SNew(SEditableTextBox).HintText(LOCTEXT("SLicenseHint", "Import-Lizenz: Lizenz|Urheber|Quelle (z. B. CC0-1.0|Name|URL)")).Text(FText::FromString(SymbolLicense))
+			.OnTextChanged_Lambda([Self](const FText& T) { Self->SymbolLicense = T.ToString(); })
+		];
+		Box->AddSlot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
+		[
+			MakeButton(Slot == 0 ? LOCTEXT("SApplyFlag", "Flagge anwenden") : LOCTEXT("SApplyArms", "Wappen anwenden"), [Self, Weak, Owner, Slot]()
+			{
+				if (auto P = Weak.Pin())
+				{
+					Self->SymbolMessage = P->GetSymbolRegistry()->SetText(Owner, Slot, Self->SymbolDraft[Slot]) ? TEXT("Angewendet.") : P->GetSymbolRegistry()->GetMessage().ToString();
+					Self->Rebuild();
+				}
+			}, true)
+		];
+	}
+	else
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
+			.Text(LOCTEXT("SAnthemNote", "Hymne als eigene Audiodatei (.ogg/.wav/.mp3/.flac) im Ordner Saved/Media; Name (Titel) und Hymne (Dateiname) oben im Staat-Bereich, Lizenz hier."))
+			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)
+		[
+			SNew(SEditableTextBox).HintText(LOCTEXT("SAnthemLicense", "Lizenz|Urheber (z. B. own-work|Name)")).Text(FText::FromString(SymbolLicense))
+			.OnTextChanged_Lambda([Self](const FText& T) { Self->SymbolLicense = T.ToString(); })
+		];
+		Box->AddSlot().AutoHeight()
+		[
+			MakeButton(LOCTEXT("SApplyAnthem", "Hymne übernehmen"), [Self, Weak, Owner]()
+			{
+				TArray<FString> Lic;
+				Self->SymbolLicense.ParseIntoArray(Lic, TEXT("|"), false);
+				while (Lic.Num() < 2) Lic.Add(FString());
+				if (auto P = Weak.Pin())
+				{
+					Self->SymbolMessage = P->GetSymbolRegistry()->SetAnthem(Owner, Self->PolityName.TrimStartAndEnd(), Self->PolityAnthem.TrimStartAndEnd(), Lic[0].TrimStartAndEnd(), Lic[1].TrimStartAndEnd())
+						? TEXT("Hymne übernommen.") : P->GetSymbolRegistry()->GetMessage().ToString();
+					Self->Rebuild();
+				}
+			}, true)
+		];
+	}
+	if (!SymbolMessage.IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[SNew(STextBlock).Text(FText::FromString(SymbolMessage)).Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::Brass).AutoWrapText(true)];
+	}
+	return Section(LOCTEXT("SSection", "Nationale Symbole"), Box);
 }
 
 #undef LOCTEXT_NAMESPACE
