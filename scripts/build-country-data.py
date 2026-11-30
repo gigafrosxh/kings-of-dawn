@@ -9,7 +9,7 @@ Inputs (verified downloads in the data cache, never committed):
 Outputs:
   * ne_admin0_3600x1800_u8.raw: uint8 country index per 0.1° cell (0 = no country),
     north-up, row 0 at 90° N, column 0 at 180° W (same grid as the climate raster).
-  * countries.json: index -> ADM0_A3 / ISO code / German-neutral English name, plus,
+  * countries.json: index -> ADM0_A3 / ISO codes / German name (NAME_DE), plus,
     with --maddison, GDP per capita (2011 USD) and population (thousands) per year
     exactly as published. Countries without a Maddison series get no values; former
     states (e.g. SUN, YUG, CSK) are listed as unmatched in the report, not mapped.
@@ -56,7 +56,7 @@ def read_dbf(data: bytes) -> list[dict[str, str]]:
         off = start + 1
         rec = {}
         for name, length in fields:
-            rec[name] = data[off:off + length].decode("utf-8", "replace").strip()
+            rec[name] = data[off:off + length].decode("utf-8", "replace").strip(" \x00")
             off += length
         records.append(rec)
     return records
@@ -205,6 +205,11 @@ def read_maddison(path: Path) -> dict[str, dict]:
 
 # --- Build ---------------------------------------------------------------------------
 
+# Glottolog ids of non-genealogical groupings (artificial, mixed, sign, pidgin,
+# speech register, unattested, unclassifiable).
+PSEUDO_FAMILIES = {"arti1236", "mixe1287", "sign1238", "pidg1258", "spee1234", "unat1236", "uncl1493"}
+
+
 def read_glottolog(path: Path) -> dict[str, dict[str, int]]:
     """Language counts per family and ISO 3166-1 alpha-2 country (level=language,
     bookkeeping languoids excluded, isolates as their own family)."""
@@ -212,9 +217,11 @@ def read_glottolog(path: Path) -> dict[str, dict[str, int]]:
         name = next(n for n in z.namelist() if n.endswith(".csv"))
         rows = list(csv.DictReader(io.TextIOWrapper(z.open(name), encoding="utf-8")))
     names = {r["id"]: r["name"] for r in rows}
+    # Glottolog pseudo-families are not genealogical families; their languages are skipped.
     counts: dict[str, dict[str, int]] = {}
     for r in rows:
-        if r.get("level") != "language" or r.get("bookkeeping", "").lower() in ("true", "1"):
+        if (r.get("level") != "language" or r.get("bookkeeping", "").lower() in ("true", "1")
+                or r.get("family_id") in PSEUDO_FAMILIES):
             continue
         family = names.get(r.get("family_id") or "", "") or f"{r['name']} (isolierte Sprache)"
         for country in filter(None, (r.get("country_ids") or "").split()):
@@ -244,8 +251,9 @@ def build(countries_zip: Path, maddison: Path | None, out_dir: Path,
         mask = rasterize(rings, cols, rows)
         raster[mask & (raster == 0)] = i
         entries.append({"index": i, "adm0_a3": rec.get("ADM0_A3", ""), "iso_a3": country_code(rec),
-                        "iso_a2": next((rec[k] for k in ("ISO_A2", "ISO_A2_EH") if rec.get(k, "-99") != "-99"), ""),
-                        "name": rec.get("NAME", rec.get("ADMIN", "")), "cells": int(mask.sum())})
+                        "iso_a2": next((rec[k] for k in ("ISO_A2", "ISO_A2_EH")
+                                       if len(rec.get(k, "")) == 2 and rec[k].isalpha()), ""),
+                        "name": rec.get("NAME_DE") or rec.get("NAME", ""), "cells": int(mask.sum())})
     report = {"countries": len(entries), "cells_with_country": int((raster > 0).sum())}
     if maddison is not None:
         series = read_maddison(maddison)

@@ -288,6 +288,101 @@
         "format": "uint8 class ids 0..30 (0 = sea), 3600 x 1800, north-up, row 0 at 90° N, column 0 at 180° W"
       },
       "notes": "Built by scripts/build-koppen-climate.sh into the data cache (koppen-geiger-v2/), staged by scripts/stage-data-asset.sh K during packaging; neither archive nor raster is committed."
+    },
+    {
+      "id": "L",
+      "name": "Natural Earth Admin 0 Countries 1:50m",
+      "url": "https://www.naturalearthdata.com/downloads/50m-cultural-vectors/50m-admin-0-countries-2/",
+      "version": "5.1.1",
+      "retrieved": "2026-11-30",
+      "coverage": "present-day countries (de facto boundaries per Natural Earth policy, source H)",
+      "files": [
+        {
+          "name": "ne_50m_admin_0_countries.zip",
+          "size": "799734 bytes",
+          "sha256": "5fed433373581fa648920435f937d95f2d3c0200e067409c6478dcdf1b853139",
+          "contents": "used: .shp/.dbf (ADM0_A3, ISO_A3/ISO_A3_EH, ISO_A2/ISO_A2_EH, NAME_DE)"
+        }
+      ],
+      "license": "Public-Domain",
+      "commercial_use": true,
+      "share_alike": false,
+      "obligations": [
+        "none; optional credit 'Made with Natural Earth'"
+      ],
+      "decision": "bundle",
+      "conditions": [],
+      "attribution": "Made with Natural Earth. Ländergrenzen: Natural Earth Admin 0 Countries 1:50m, Version 5.1.1, Public Domain (https://www.naturalearthdata.com).",
+      "shipped_asset": {
+        "name": "ne_admin0_3600x1800_u8.raw",
+        "sha256": "a3a2f055535ba03aa73045bfa3723296dc53d6e12701032b9156b74194256c09",
+        "format": "uint8 country index 0..242 (0 = none, order of countries.json), 3600 x 1800, north-up, row 0 at 90° N, column 0 at 180° W"
+      },
+      "notes": "Built by scripts/build-country-layer.sh into the data cache (country-layer/), staged by scripts/stage-data-asset.sh L; not committed."
+    },
+    {
+      "id": "M",
+      "name": "Maddison Project Database 2023",
+      "url": "https://doi.org/10.34894/INZBF2",
+      "doi": "10.34894/INZBF2",
+      "version": "2023 (v1.0, 2024-04-26)",
+      "retrieved": "2026-11-30",
+      "coverage": "GDP per capita (2011 int. dollars) and population of 169 present-day countries, year 1-2022 with gaps; former states CSK, SUN, YUG not mapped",
+      "files": [
+        {
+          "name": "mpd2023_web.xlsx",
+          "size": "4903804 bytes",
+          "sha256": "ecc5916ca12789b983fc4be437f8a354bbf4291323605324ac3e0aea4c57cbb6",
+          "contents": "used: sheet 'Full data' (countrycode, year, gdppc, pop); sha1 1480521f602fbd5df64e108867ac971caa00ed1a per Dataverse"
+        }
+      ],
+      "license": "CC-BY-4.0",
+      "commercial_use": true,
+      "share_alike": false,
+      "obligations": [
+        "attribute Bolt & van Zanden (2024), Journal of Economic Surveys, doi:10.1111/joes.12618, with the dataset DOI and the CC BY 4.0 licence",
+        "label values as present-day country borders, not historical states"
+      ],
+      "decision": "bundle",
+      "conditions": [
+        "ship only published values; no interpolation or invented values"
+      ],
+      "attribution": "Maddison Project Database, version 2023: Bolt, J. and van Zanden, J. L. (2024), Maddison style estimates of the evolution of the world economy: A new 2023 update, Journal of Economic Surveys, doi:10.1111/joes.12618. Daten: doi:10.34894/INZBF2, CC BY 4.0.",
+      "shipped_asset": {
+        "name": "countries.json",
+        "sha256": "058cbf344c43e861fd39f87f2659e26b89f18ad5dae018c7b3f9f1f5c9b631d3",
+        "format": "JSON: countries (index, codes, German name, gdppc/pop by year from M, language families from N)"
+      },
+      "notes": "countries.json is derived from L, M and N by scripts/build-country-layer.sh; staged by scripts/stage-data-asset.sh M."
+    },
+    {
+      "id": "N",
+      "name": "Glottolog 5.4 languoids",
+      "url": "https://doi.org/10.5281/zenodo.596479",
+      "doi": "10.5281/zenodo.596479",
+      "version": "5.4",
+      "retrieved": "2026-11-30",
+      "coverage": "present-day languages with country_ids; no speaker numbers, no historical distribution",
+      "files": [
+        {
+          "name": "glottolog_languoid.csv.zip",
+          "size": "591763 bytes",
+          "sha256": "74a6874c4945ca5f9ac2157bcd97d1adf142290e30cd7b854d212648458d15ee",
+          "contents": "used: languoid.csv (level=language, family_id, country_ids); pseudo-families excluded"
+        }
+      ],
+      "license": "CC-BY-4.0",
+      "commercial_use": true,
+      "share_alike": false,
+      "obligations": [
+        "attribute Hammarström, Forkel, Haspelmath & Bank, Glottolog 5.4, doi:10.5281/zenodo.596479, CC BY 4.0",
+        "state that languages are counted, not speakers"
+      ],
+      "decision": "bundle",
+      "conditions": [
+        "shipped only as per-country family counts inside countries.json (source M asset)"
+      ],
+      "attribution": "Hammarström, Harald & Forkel, Robert & Haspelmath, Martin & Bank, Sebastian. 2026. Glottolog 5.4. Leipzig: Max Planck Institute for Evolutionary Anthropology. doi:10.5281/zenodo.596479, CC BY 4.0."
     }
   ]
 }

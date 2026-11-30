@@ -11,6 +11,7 @@
 #   cliopatria-v0.2.2\cliopatria-v0.2.2.zip, natural-earth-v5.1.2\ne_50m_land.geojson,
 #   gebco-2026\gebco_2026_terrain_4096x2048_i16le.raw,
 #   koppen-geiger-v2\koppen_geiger_1991_2020_3600x1800_u8.raw
+#   country-layer\ne_admin0_3600x1800_u8.raw, country-layer\countries.json
 # Output (release assets): KingsOfDawn-v<version>-windows-x64-<config>-setup.exe and
 # SHA256SUMS-windows.txt.
 param(
@@ -57,7 +58,7 @@ if ($LASTEXITCODE -ne 0) { throw "build-atlas.sh failed" }
 # Derived rasters from the data cache, checked against data/sources/manifest.json.
 $manifest = Get-Content data\sources\manifest.json -Raw -Encoding UTF8 | ConvertFrom-Json
 $parent = Split-Path $CacheDir -Parent
-foreach ($pair in @(@("J", "gebco-2026"), @("K", "koppen-geiger-v2"))) {
+foreach ($pair in @(@("J", "gebco-2026"), @("K", "koppen-geiger-v2"), @("L", "country-layer"), @("M", "country-layer"))) {
   $asset = ($manifest.sources | Where-Object { $_.id -eq $pair[0] }).shipped_asset
   $src = Join-Path (Join-Path $parent $pair[1]) $asset.name
   if (-not (Test-Path $src)) { throw "missing $src (build it with the script for source $($pair[0]))" }
