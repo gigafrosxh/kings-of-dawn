@@ -223,6 +223,8 @@ pub enum PolityCommand {
     },
     /// End the dependency of `subject`.
     ClearRelation(PolityId),
+    /// Make territories known (e.g. provinces created in the F-04 editor); idempotent.
+    RegisterTerritories(Vec<TerritoryId>),
     /// Set assets and debts (system/sandbox entry until the budget feature F-15 owns them).
     SetFinances(PolityId, i64, i64),
     /// `by` recognises (`true`) or withdraws recognition of `of`; possession is unaffected.
@@ -443,6 +445,12 @@ impl PolityState {
                 self.active(*id).map(|_| ())
             }
             PolityCommand::SetCitizenship(id, _) => self.active(*id).map(|_| ()),
+            PolityCommand::RegisterTerritories(list) => {
+                if list.is_empty() || list.len() > 1_000_000 {
+                    return Err(invalid("1..=1000000 territories"));
+                }
+                Ok(())
+            }
             PolityCommand::SetFinances(id, assets, debts) => {
                 if *assets < 0 || *debts < 0 {
                     return Err(invalid("assets and debts are non-negative"));
@@ -668,6 +676,10 @@ impl PolityState {
             PolityCommand::SetCitizenship(id, rule) => {
                 self.polities.get_mut(id).expect("validated").citizenship = *rule;
                 vec![*id]
+            }
+            PolityCommand::RegisterTerritories(list) => {
+                self.territories.extend(list.iter().copied());
+                Vec::new()
             }
             PolityCommand::SetFinances(id, assets, debts) => {
                 let p = self.polities.get_mut(id).expect("validated");
@@ -983,6 +995,10 @@ impl Encode for PolityCommand {
                 enc.put(&11u8);
                 enc.put(id);
             }
+            Self::RegisterTerritories(list) => {
+                enc.put(&14u8);
+                enc.put(list);
+            }
             Self::SetFinances(id, a, d) => {
                 enc.put(&13u8);
                 enc.put(id);
@@ -1040,6 +1056,7 @@ impl Decode for PolityCommand {
                 kind: dec.get()?,
             },
             11 => Self::ClearRelation(dec.get()?),
+            14 => Self::RegisterTerritories(dec.get()?),
             13 => Self::SetFinances(dec.get()?, dec.get()?, dec.get()?),
             12 => Self::Recognize {
                 by: dec.get()?,

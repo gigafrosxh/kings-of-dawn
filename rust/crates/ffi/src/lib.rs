@@ -21,6 +21,7 @@
 
 pub mod atlas;
 pub mod geography;
+pub mod polity;
 pub mod scenario;
 
 use std::cell::RefCell;

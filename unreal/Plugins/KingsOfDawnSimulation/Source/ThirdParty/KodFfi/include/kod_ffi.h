@@ -126,6 +126,11 @@ typedef struct KodAtlas KodAtlas;
 typedef struct KodGeo KodGeo;
 
 /**
+ * Opaque polity handle.
+ */
+typedef struct KodPolity KodPolity;
+
+/**
  * Opaque scenario-setup handle.
  */
 typedef struct KodScenario KodScenario;
@@ -749,6 +754,222 @@ enum KodStatus kod_geo_load(uint32_t abi_version,
                             const uint8_t *data,
                             size_t len,
                             struct KodGeo **out);
+
+/**
+ * Creates an empty polity registry (no territories, no polities).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_polity_create(uint32_t abi_version, struct KodPolity **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_polity_destroy(struct KodPolity *h);
+
+/**
+ * Registers territories (F-04 province ids); idempotent.
+ *
+ * # Safety
+ * `h` live handle; `ids` valid for `count`; `out_code` null or valid.
+ */
+enum KodStatus kod_polity_register_territories(struct KodPolity *h,
+                                               const uint32_t *ids,
+                                               size_t count,
+                                               uint32_t *out_code);
+
+/**
+ * Founds a polity. `form` 0..=5 (Monarchy, Republic, Federation, Theocracy,
+ * Confederation, Other); `color` 0xRRGGBB; `exile` 1 with no territory.
+ * `out_polity` receives the new id.
+ *
+ * # Safety
+ * `h` live handle; pointers valid for their lengths; outputs null or valid.
+ */
+enum KodStatus kod_polity_found(struct KodPolity *h,
+                                const uint8_t *name,
+                                size_t len,
+                                uint8_t form,
+                                uint32_t color,
+                                const uint32_t *territory,
+                                size_t count,
+                                uint8_t exile,
+                                uint32_t *out_code,
+                                uint32_t *out_polity);
+
+/**
+ * Secedes `territory` of `from` into a new polity (`out_polity`).
+ *
+ * # Safety
+ * As [`kod_polity_found`].
+ */
+enum KodStatus kod_polity_secede(struct KodPolity *h,
+                                 uint32_t from,
+                                 const uint32_t *territory,
+                                 size_t count,
+                                 const uint8_t *name,
+                                 size_t len,
+                                 uint8_t form,
+                                 uint32_t color,
+                                 uint32_t *out_code,
+                                 uint32_t *out_polity);
+
+/**
+ * Renames a polity.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_polity_rename(struct KodPolity *h,
+                                 uint32_t polity,
+                                 const uint8_t *name,
+                                 size_t len,
+                                 uint32_t *out_code);
+
+/**
+ * Dissolves a polity.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_polity_dissolve(struct KodPolity *h, uint32_t polity, uint32_t *out_code);
+
+/**
+ * Merges `from` into `into`.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_polity_merge(struct KodPolity *h,
+                                uint32_t from,
+                                uint32_t into,
+                                uint32_t *out_code);
+
+/**
+ * Transfers possession of territories to `to` (recognition unaffected).
+ *
+ * # Safety
+ * `h` live handle; `territory` valid for `count`; `out_code` null or valid.
+ */
+enum KodStatus kod_polity_transfer(struct KodPolity *h,
+                                   const uint32_t *territory,
+                                   size_t count,
+                                   uint32_t to,
+                                   uint32_t *out_code);
+
+/**
+ * Sets capital and seat of government (0 = none).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_polity_set_seats(struct KodPolity *h,
+                                    uint32_t polity,
+                                    uint32_t capital,
+                                    uint32_t seat,
+                                    uint32_t *out_code);
+
+/**
+ * Sets form of state (0..=5), colour and citizenship (0 descent, 1 birthplace, 2 mixed).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_polity_set_form(struct KodPolity *h,
+                                   uint32_t polity,
+                                   uint8_t form,
+                                   uint32_t color,
+                                   uint8_t citizenship,
+                                   uint32_t *out_code);
+
+/**
+ * Replaces the national identity. `languages` and `holiday_names` are
+ * newline-separated UTF-8; `months`/`days` hold `holiday_count` entries;
+ * empty `anthem` = none.
+ *
+ * # Safety
+ * All pointers valid for their lengths; `out_code` null or valid.
+ */
+enum KodStatus kod_polity_set_identity(struct KodPolity *h,
+                                       uint32_t polity,
+                                       const uint8_t *languages,
+                                       size_t languages_len,
+                                       const uint8_t *anthem,
+                                       size_t anthem_len,
+                                       const uint8_t *months,
+                                       const uint8_t *days,
+                                       const uint8_t *holiday_names,
+                                       size_t holiday_names_len,
+                                       size_t holiday_count,
+                                       uint32_t *out_code);
+
+/**
+ * Sets assets and debts (until the budget feature owns them).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_polity_set_finances(struct KodPolity *h,
+                                       uint32_t polity,
+                                       int64_t assets,
+                                       int64_t debts,
+                                       uint32_t *out_code);
+
+/**
+ * Makes `subject` a colony (0), protectorate (1) or vassal (2) of `overlord`;
+ * `overlord` 0 ends the dependency.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_polity_set_relation(struct KodPolity *h,
+                                       uint32_t subject,
+                                       uint32_t overlord,
+                                       uint8_t kind,
+                                       uint32_t *out_code);
+
+/**
+ * `by` recognises (1) or withdraws recognition (0) of `of`.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_polity_recognize(struct KodPolity *h,
+                                    uint32_t by,
+                                    uint32_t of,
+                                    uint8_t recognized,
+                                    uint32_t *out_code);
+
+/**
+ * Copies the JSON view (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_polity_view_json(struct KodPolity *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Serialises the registry (save container v1, schema `kod.polity`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_polity_save(struct KodPolity *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a registry from `kod_polity_save` output (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_polity_load(uint32_t abi_version,
+                               const uint8_t *data,
+                               size_t len,
+                               struct KodPolity **out);
 
 /**
  * Creates a setup against the synthetic M0 fixture atlas (tests only).
