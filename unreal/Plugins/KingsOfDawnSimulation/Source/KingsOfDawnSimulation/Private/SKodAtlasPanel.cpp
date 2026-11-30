@@ -1,6 +1,7 @@
 #include "SKodAtlasPanel.h"
 
 #include "KodAtlasViewModel.h"
+#include "KodGeoEditor.h"
 #include "KodMapTexture.h"
 #include "Engine/Texture2D.h"
 #include "KodStyle.h"
@@ -308,7 +309,14 @@ void SKodAtlasPanel::Construct(const FArguments& InArgs)
 					{
 						if (TSharedPtr<FKodAtlasViewModel> VM = WeakVM.Pin())
 						{
-							VM->SelectAtUV(UV);
+							if (VM->GetMapMode() == EKodAtlasMapMode::Admin && VM->GetGeoEditor())
+							{
+								VM->GetGeoEditor()->ToggleCell(VM->GetGeoEditor()->CellAtUV(UV));
+							}
+							else
+							{
+								VM->SelectAtUV(UV);
+							}
 						}
 					})
 					.OnMapHovered_Lambda([WeakVM, this](FVector2D UV)
@@ -346,6 +354,20 @@ void SKodAtlasPanel::Construct(const FArguments& InArgs)
 								{
 									HoverLine->SetText(LOCTEXT("MapHoverClimateSea", "Meer"));
 								}
+								return;
+							}
+							if (VM->GetMapMode() == EKodAtlasMapMode::Admin && VM->GetGeoEditor())
+							{
+								const FKodGeoEditor& Geo = *VM->GetGeoEditor();
+								const int32 Cell = Geo.CellAtUV(UV);
+								if (!Geo.GetLand().IsValidIndex(Cell) || Geo.GetLand()[Cell] == 0)
+								{
+									HoverLine->SetText(LOCTEXT("MapHoverAdminSea", "Meer"));
+									return;
+								}
+								const FKodGeoUnit* Owner = Geo.FindUnit(Geo.GetOwners()[Cell]);
+								HoverLine->SetText(FText::Format(LOCTEXT("MapHoverAdmin", "Zelle {0} · {1}"), FText::AsNumber(Cell, &FNumberFormattingOptions::DefaultNoGrouping()),
+									Owner ? FText::FromString(Owner->Name) : LOCTEXT("MapHoverAdminUnknown", "Status unbekannt")));
 								return;
 							}
 							if (VM->GetMapMode() == EKodAtlasMapMode::Culture)
@@ -532,7 +554,8 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 	const TCHAR* ModeSourceId = VM.GetMapMode() == EKodAtlasMapMode::Terrain ? TEXT("J")
 		: VM.GetMapMode() == EKodAtlasMapMode::Climate ? TEXT("K")
 		: VM.GetMapMode() == EKodAtlasMapMode::Economy ? TEXT("M")
-		: VM.GetMapMode() == EKodAtlasMapMode::Culture ? TEXT("N") : nullptr;
+		: VM.GetMapMode() == EKodAtlasMapMode::Culture ? TEXT("N")
+		: VM.GetMapMode() == EKodAtlasMapMode::Admin ? TEXT("I") : nullptr;
 	const FKodAtlasSource* Src = ModeSourceId
 		? VM.GetSources().FindByPredicate([ModeSourceId](const FKodAtlasSource& S) { return S.Id == ModeSourceId; })
 		: nullptr;
@@ -547,6 +570,7 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 			: VM.GetMapMode() == EKodAtlasMapMode::Climate ? LOCTEXT("ClimateMode", "Klima heute (1991–2020)")
 			: VM.GetMapMode() == EKodAtlasMapMode::Economy ? EconomyViewText(VM)
 			: VM.GetMapMode() == EKodAtlasMapMode::Culture ? LOCTEXT("CultureMode", "Sprachfamilien heute (Glottolog)")
+			: VM.GetMapMode() == EKodAtlasMapMode::Admin ? LOCTEXT("AdminMode", "Provinzeditor (Verwaltungsgrenzen)")
 			: (VM.GetMapMode() == EKodAtlasMapMode::LandAndSea ? LOCTEXT("LandSeaMode", "Land und Meer")
 				: (VM.GetLayer() == EKodAtlasLayer::DeFacto ? LOCTEXT("DeFacto", "Herrschaft (de facto)") : LOCTEXT("DeJure", "Anspruch (de jure)"))),
 		Coverage,
@@ -707,7 +731,15 @@ void SKodAtlasPanel::Rebuild()
 	{
 		Modes->AddSlot(2, 1)[MakeButton(LOCTEXT("ModeCulture", "Sprachen"), [Weak]() { if (auto P = Weak.Pin()) P->SetMapMode(EKodAtlasMapMode::Culture); }, VM.GetMapMode() == EKodAtlasMapMode::Culture)];
 	}
+	if (VM.GetGeoEditor() && VM.GetGeoEditor()->IsValid())
+	{
+		Modes->AddSlot(0, 2)[MakeButton(LOCTEXT("ModeAdmin", "Provinzeditor"), [Weak]() { if (auto P = Weak.Pin()) P->SetMapMode(EKodAtlasMapMode::Admin); }, VM.GetMapMode() == EKodAtlasMapMode::Admin)];
+	}
 	Side->AddSlot().AutoHeight()[Section(LOCTEXT("MapMode", "Kartenmodus"), Modes)];
+	if (VM.GetMapMode() == EKodAtlasMapMode::Admin && VM.GetGeoEditor())
+	{
+		Side->AddSlot().AutoHeight()[BuildGeoEditor()];
+	}
 
 	// Ebene.
 	TSharedRef<SUniformGridPanel> Layers = SNew(SUniformGridPanel).SlotPadding(2.f);
@@ -792,6 +824,14 @@ void SKodAtlasPanel::Rebuild()
 			.Text(LOCTEXT("EconomyNote", "BIP pro Kopf in internationalen Dollar von 2011 (Maddison Project Database 2023). Heutige Staatsgrenzen, keine historischen Staaten. Gezeigt wird das letzte veröffentlichte Jahr bis zum gewählten Jahr."))
 			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
 	}
+	else if (VM.GetMapMode() == EKodAtlasMapMode::Admin)
+	{
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("AdminUnknown", "Landzelle, Status unbekannt"), FSlateColor(FLinearColor(FColor(168, 158, 128))))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("AdminSelected", "Auswahl"), KodStyle::Brass)];
+		Legend->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
+			.Text(LOCTEXT("AdminNote", "Farbton je Provinz, Helligkeit je Bezirk/Gemeinde, dunkle Linie = Einheitsgrenze. Klick wählt Zellen (1° × 1°). Bevölkerung und Bestände sind noch 0: keine Datenquelle."))
+			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
+	}
 	else if (VM.GetMapMode() == EKodAtlasMapMode::Culture)
 	{
 		for (const TPair<FString, int32>& F : VM.GetLeadingFamilies(8))
@@ -853,6 +893,13 @@ void SKodAtlasPanel::Rebuild()
 		{
 			StatusLine->SetText(FText::Format(LOCTEXT("StatusEconomy", "WIRTSCHAFT · {0} · heutige Staaten · Maddison Project Database 2023 · CC BY 4.0"), EconomyViewText(VM)));
 		}
+		else if (VM.GetMapMode() == EKodAtlasMapMode::Admin && VM.GetGeoEditor())
+		{
+			const FKodGeoEditor& Geo = *VM.GetGeoEditor();
+			StatusLine->SetText(FText::Format(LOCTEXT("StatusAdmin", "PROVINZEDITOR · {0} Einheiten · {1} Landzellen ohne Zuordnung · {2}"),
+				FText::AsNumber(Geo.GetUnits().Num()), FText::AsNumber(Geo.GetUnknownLandCells()),
+				Geo.IsSandbox() ? LOCTEXT("StatusSandbox", "Sandbox") : LOCTEXT("StatusRealism", "Realismus")));
+		}
 		else if (VM.GetMapMode() == EKodAtlasMapMode::Culture)
 		{
 			StatusLine->SetText(LOCTEXT("StatusCulture", "SPRACHFAMILIEN HEUTE · nach Anzahl der Sprachen je Staat · Glottolog 5.4 · CC BY 4.0"));
@@ -863,6 +910,133 @@ void SKodAtlasPanel::Rebuild()
 			StatusLine->SetText(FText::Format(LOCTEXT("StatusPolitical", "POLITISCHE KARTE · {0} · {1} · {2}"), Layer, Year, D[1]));
 		}
 	}
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildGeoEditor() const
+{
+	FKodGeoEditor& Geo = *ViewModel->GetGeoEditor();
+	TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	// Commands go through the weak view model so a destroyed editor is never touched.
+	auto Do = [Weak](TFunction<void(FKodGeoEditor&)> Body)
+	{
+		return [Weak, Body]() { if (auto P = Weak.Pin()) { if (FKodGeoEditor* G = P->GetGeoEditor()) Body(*G); } };
+	};
+	SKodAtlasPanel* Self = const_cast<SKodAtlasPanel*>(this);
+	const FString Name = GeoName;
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+
+	TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(2.f);
+	Tabs->AddSlot(0, 0)[MakeButton(LOCTEXT("GeoTabBorders", "Grenzen"), Do([](FKodGeoEditor& G) { G.SetTab(EKodGeoTab::Borders); }), Geo.GetTab() == EKodGeoTab::Borders)];
+	Tabs->AddSlot(1, 0)[MakeButton(LOCTEXT("GeoTabAdmin", "Verwaltung"), Do([](FKodGeoEditor& G) { G.SetTab(EKodGeoTab::Administration); }), Geo.GetTab() == EKodGeoTab::Administration)];
+	Tabs->AddSlot(2, 0)[MakeButton(LOCTEXT("GeoTabResources", "Ressourcen"), Do([](FKodGeoEditor& G) { G.SetTab(EKodGeoTab::Resources); }), Geo.GetTab() == EKodGeoTab::Resources)];
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)[Tabs];
+
+	// Details (mockup F-04): unit, selected cells, owner, area, edit mode.
+	const FKodGeoUnit* Active = Geo.FindUnit(Geo.GetActiveUnit());
+	TArray<FString> OwnerNames;
+	for (const uint32 Owner : Geo.SelectionOwners())
+	{
+		const FKodGeoUnit* U = Geo.FindUnit(Owner);
+		OwnerNames.Add(U ? U->Name : LOCTEXT("GeoOwnerUnknown", "unbekannt").ToString());
+	}
+	const TCHAR* LevelNames[] = {TEXT(""), TEXT("Provinz"), TEXT("Bezirk"), TEXT("Gemeinde")};
+	Box->AddSlot().AutoHeight()[Row(LOCTEXT("GeoActive", "Einheit"), Active
+		? FText::FromString(FString::Printf(TEXT("%s (%s)"), *Active->Name, LevelNames[FMath::Clamp<int32>(Active->Level, 0, 3)])) : LOCTEXT("GeoNoActive", "keine gewählt"))];
+	Box->AddSlot().AutoHeight()[Row(LOCTEXT("GeoCells", "Zellen"), FText::Format(LOCTEXT("GeoCellsValue", "{0} ausgewählt"), FText::AsNumber(Geo.GetSelection().Num())))];
+	Box->AddSlot().AutoHeight()[Row(LOCTEXT("GeoOwner", "Eigentümer"), OwnerNames.IsEmpty() ? LOCTEXT("GeoOwnerNone", "–") : FText::FromString(FString::Join(OwnerNames, TEXT(", "))))];
+	Box->AddSlot().AutoHeight()[Row(LOCTEXT("GeoArea", "Fläche"), FText::Format(LOCTEXT("GeoAreaValue", "{0} km²"), FText::AsNumber(FMath::RoundToInt64(Geo.SelectionAreaKm2()))))];
+	Box->AddSlot().AutoHeight()[Row(LOCTEXT("GeoMode", "Bearbeitungsmodus"), Geo.IsSandbox() ? LOCTEXT("GeoSandbox", "Sandbox") : LOCTEXT("GeoRealism", "Realismus"))];
+	Box->AddSlot().AutoHeight()[Row(LOCTEXT("GeoUnknown", "Ohne Zuordnung"), FText::Format(LOCTEXT("GeoUnknownValue", "{0} Landzellen"), FText::AsNumber(Geo.GetUnknownLandCells())), Geo.GetErrors() > 0)];
+
+	// Name input shared by create, rename, split and deposit kind.
+	Box->AddSlot().AutoHeight().Padding(0.f, 6.f, 0.f, 4.f)
+	[
+		SNew(SEditableTextBox)
+		.HintText(LOCTEXT("GeoNameHint", "Name (neue Einheit, Teilen, Umbenennen, Vorkommen) …"))
+		.Text(FText::FromString(Name))
+		.OnTextChanged_Lambda([Self](const FText& Text) { Self->GeoName = Text.ToString(); })
+	];
+
+	TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(2.f);
+	switch (Geo.GetTab())
+	{
+	case EKodGeoTab::Borders:
+		Actions->AddSlot(0, 0)[MakeButton(LOCTEXT("GeoDraw", "Zeichnen"), Do([](FKodGeoEditor& G) { G.AssignSelection(); }))];
+		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("GeoSplit", "Teilen"), Do([Self](FKodGeoEditor& G) { G.SplitActive(Self->GeoName.TrimStartAndEnd()); }))];
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("GeoMerge", "Vereinen"), Do([](FKodGeoEditor& G) { G.MergeSelectionOwnerIntoActive(); }))];
+		Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("GeoUndo", "Rückgängig"), Do([](FKodGeoEditor& G) { G.Undo(); }))];
+		Actions->AddSlot(0, 2)[MakeButton(LOCTEXT("GeoClearOwner", "Zuordnung entfernen"), Do([](FKodGeoEditor& G) { G.ClearSelectionOwner(); }))];
+		Actions->AddSlot(1, 2)[MakeButton(LOCTEXT("GeoClearSel", "Auswahl leeren"), Do([](FKodGeoEditor& G) { G.ClearSelection(); }))];
+		break;
+	case EKodGeoTab::Administration:
+	{
+		const uint32 ActiveId = Geo.GetActiveUnit();
+		const uint8 ActiveLevel = Active ? Active->Level : 0;
+		Actions->AddSlot(0, 0)[MakeButton(LOCTEXT("GeoNewProvince", "Neue Provinz"), Do([Self](FKodGeoEditor& G) { G.CreateUnit(1, Self->GeoName.TrimStartAndEnd(), 0); }))];
+		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("GeoNewChild", "Neue Untereinheit"), Do([Self, ActiveId, ActiveLevel](FKodGeoEditor& G) { G.CreateUnit(ActiveLevel + 1, Self->GeoName.TrimStartAndEnd(), ActiveId); }))];
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("GeoRename", "Umbenennen"), Do([Self](FKodGeoEditor& G) { G.RenameActive(Self->GeoName.TrimStartAndEnd()); }))];
+		Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("GeoUndo2", "Rückgängig"), Do([](FKodGeoEditor& G) { G.Undo(); }))];
+		break;
+	}
+	case EKodGeoTab::Resources:
+		if (Geo.IsSandbox())
+		{
+			const FText Terrains[] = {LOCTEXT("TPlains", "Ebene"), LOCTEXT("THills", "Hügel"), LOCTEXT("TMountains", "Gebirge"), LOCTEXT("TForest", "Wald"),
+				LOCTEXT("TDesert", "Wüste"), LOCTEXT("TWetland", "Sumpf"), LOCTEXT("TTundra", "Tundra")};
+			for (uint8 T = 1; T <= 7; ++T)
+			{
+				Actions->AddSlot((T - 1) % 3, (T - 1) / 3)[MakeButton(Terrains[T - 1], Do([T](FKodGeoEditor& G) { G.SetSelectionTerrain(T); }))];
+			}
+			Actions->AddSlot(1, 2)[MakeButton(LOCTEXT("GeoDeposit", "Vorkommen +100"), Do([Self](FKodGeoEditor& G) { G.AddDepositToSelection(Self->GeoName.TrimStartAndEnd(), 100); }))];
+			Actions->AddSlot(2, 2)[MakeButton(LOCTEXT("GeoUndo3", "Rückgängig"), Do([](FKodGeoEditor& G) { G.Undo(); }))];
+		}
+		else
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
+				.Text(LOCTEXT("GeoSandboxOnly", "Gelände und Ressourcen sind nur im Sandbox-Modus bearbeitbar."))
+				.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
+		}
+		break;
+	}
+	Box->AddSlot().AutoHeight()[Actions];
+	if (Geo.GetTab() == EKodGeoTab::Borders)
+	{
+		Box->AddSlot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
+		[
+			MakeButton(LOCTEXT("GeoApply", "Änderung übernehmen"), Do([](FKodGeoEditor& G) { G.AssignSelection(); }), true)
+		];
+	}
+	if (!Geo.GetMessage().IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[SNew(STextBlock).Text(Geo.GetMessage()).Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::Warning).AutoWrapText(true)];
+	}
+
+	// Units (click = make active); indentation by level.
+	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+	TFunction<void(uint32, int32)> AddUnits;
+	AddUnits = [&](uint32 Parent, int32 Depth)
+	{
+		for (const FKodGeoUnit& U : Geo.GetUnits())
+		{
+			if (U.Parent != Parent) continue;
+			const uint32 Id = U.Id;
+			List->AddSlot().AutoHeight().Padding(8.f * Depth, 1.f, 0.f, 1.f)
+			[
+				MakeButton(FText::Format(LOCTEXT("GeoUnitRow", "{0} · {1} Zellen · {2} Einw."), FText::FromString(U.Name), FText::AsNumber(U.Cells), FText::AsNumber(U.Population)),
+					Do([Id](FKodGeoEditor& G) { G.SetActiveUnit(Id); }), Id == Geo.GetActiveUnit())
+			];
+			AddUnits(Id, Depth + 1);
+		}
+	};
+	AddUnits(0, 0);
+	if (Geo.GetUnits().IsEmpty())
+	{
+		List->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
+			.Text(LOCTEXT("GeoNoUnits", "Noch keine Einheiten. Unter „Verwaltung“ eine Provinz anlegen, dann Zellen auf der Karte wählen und „Änderung übernehmen“."))
+			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)[List];
+	return Section(LOCTEXT("GeoEditor", "Provinzeditor"), Box);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -695,6 +695,14 @@ enum KodStatus kod_geo_undo(struct KodGeo *h, uint32_t *out_code);
 enum KodStatus kod_geo_owners(struct KodGeo *h, uint8_t *buf, size_t cap, size_t *out_len);
 
 /**
+ * Snapshot: land mask, one byte per cell (1 = land, 0 = sea).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_geo_land(struct KodGeo *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
  * Delta: cell ids (little-endian `u32`) whose owner changed in the last applied command.
  *
  * # Safety

@@ -116,5 +116,9 @@ private:
 	TSharedPtr<class STextBlock> StatusLine;
 	TSharedPtr<class STextBlock> HoverLine;
 	FString SearchQuery;
+	/** Name input of the province editor (new unit, split, rename, deposit kind). */
+	FString GeoName;
+	/** Builds the F-04 province editor section (admin mode). */
+	TSharedRef<SWidget> BuildGeoEditor() const;
 	FDelegateHandle ChangedHandle;
 };

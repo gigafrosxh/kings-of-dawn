@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "KodAtlas.h"
 
+class FKodGeoEditor;
+
 /** Which territory layer the map colours. */
 enum class EKodAtlasLayer : uint8
 {
@@ -25,6 +27,8 @@ enum class EKodAtlasMapMode : uint8
 	Economy,
 	/** Language families of present-day countries by number of Glottolog languages, not speakers. */
 	Culture,
+	/** F-04 province editor: administrative units on the editor's cell grid. */
+	Admin,
 };
 
 /** A present-day country of the country layer (Natural Earth Admin 0) with its published series. */
@@ -73,6 +77,7 @@ public:
 
 	/** `CurrentYear` is supplied by the host; nothing reads the clock here. */
 	explicit FKodAtlasViewModel(int32 CurrentYear);
+	~FKodAtlasViewModel();
 
 	/** Takes ownership of a loaded atlas and shows `Year`. */
 	bool Initialize(FKodAtlas&& InAtlas, int32 Year);
@@ -119,6 +124,11 @@ public:
 	/** Legend class 0..4 of a GDP per capita value (<1k, <3k, <10k, <30k, >=30k) and its colour. */
 	static int32 GdpClass(double Value);
 	static FColor GdpClassColor(int32 Class);
+	/** Attaches the F-04 province editor (admin mode selectable while attached). */
+	void SetGeoEditor(TSharedPtr<FKodGeoEditor> Editor);
+	FKodGeoEditor* GetGeoEditor() const { return GeoEditor.Get(); }
+	/** Colour of an administrative unit: its province's hue, varied per sub-unit. */
+	FColor AdminUnitColor(uint32 Unit) const;
 	/** True when at least one country has Glottolog language data (culture mode selectable). */
 	bool HasLanguageData() const;
 	/** Colour of a language family: distinct palette for the 12 families leading in most
@@ -205,6 +215,8 @@ private:
 	int32 CountryHeight = 0;
 	TArray<FKodAtlasCountry> Countries;
 	TMap<FString, int32> FamilyRanks;
+	TSharedPtr<FKodGeoEditor> GeoEditor;
+	FDelegateHandle GeoChangedHandle;
 	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;
