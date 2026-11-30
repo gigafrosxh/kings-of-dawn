@@ -86,6 +86,10 @@ private:
 class KINGSOFDAWNSIMULATION_API SKodAtlasPanel : public SCompoundWidget
 {
 public:
+	/** Flag thumbnail of a polity (null when none). */
+	const struct FSlateBrush* FlagThumb(uint32 Owner) const;
+	/** Cache key of the flag thumbnail; contains the revision, empty without a flag. */
+	FString FlagThumbKey(uint32 Owner) const;
 	SLATE_BEGIN_ARGS(SKodAtlasPanel) {}
 		SLATE_ARGUMENT(TSharedPtr<FKodAtlasViewModel>, ViewModel)
 		SLATE_ARGUMENT(const FSlateBrush*, MapBrush)
@@ -126,5 +130,15 @@ private:
 	FString PolityName;
 	FString PolityLanguages;
 	FString PolityAnthem;
+	/** F-06 symbol editor: tab (0 flag, 1 arms, 2 anthem), drafts per slot, owner the drafts belong to. */
+	TSharedRef<SWidget> BuildSymbolPanel() const;
+	uint8 SymbolTab = 0;
+	FString SymbolDraft[2];
+	uint32 SymbolDraftOwner = 0;
+	FString SymbolLicense;
+	FString SymbolMessage;
+	/** Brushes stay alive while shown; keyed by content. */
+	mutable TMap<FString, TSharedPtr<struct FSlateDynamicImageBrush>> SymbolBrushes;
+
 	FDelegateHandle ChangedHandle;
 };

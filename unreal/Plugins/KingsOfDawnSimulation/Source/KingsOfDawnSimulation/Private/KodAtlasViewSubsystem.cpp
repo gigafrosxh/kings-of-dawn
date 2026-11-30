@@ -10,6 +10,7 @@
 #include "KodAtlasViewModel.h"
 #include "KodGeoEditor.h"
 #include "KodPolityRegistry.h"
+#include "KodSymbolRegistry.h"
 #include "KodMapTexture.h"
 #include "KodScreenshot.h"
 #include "Misc/CommandLine.h"
@@ -111,6 +112,18 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 			if (Polities->Create())
 			{
 				ViewModel->SetPolityRegistry(Polities);
+				TSharedPtr<FKodSymbolRegistry> Symbols = MakeShared<FKodSymbolRegistry>();
+				if (Symbols->Create())
+				{
+					ViewModel->SetSymbolRegistry(Symbols);
+					// Packaged-game check of F-05/F-06: -KodSymbolCheck founds an exile polity with
+					// a sample flag and coat of arms (synthetic, own work) so screenshots show the editor.
+					if (FParse::Param(FCommandLine::Get(), TEXT("KodSymbolCheck")) && Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {}))
+					{
+						Symbols->SetText(Polities->GetActive(), 0, TEXT("aspect 3 2\nstripes h #c8102e,#ffffff,#c8102e\nstar #ffd700 500 500 180\n"));
+						Symbols->SetText(Polities->GetActive(), 1, TEXT("aspect 5 6\nshield swiss\nfield #c8102e\ncross #ffffff 200 500\n"));
+					}
+				}
 			}
 		}
 	}

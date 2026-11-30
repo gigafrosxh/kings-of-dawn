@@ -49,3 +49,26 @@ Einschränkungen (v0.5):
 - Feiertage gibt es nur über die ABI, noch nicht in der UI.
 - Kolonie-, Protektorats- und Vasallenbeziehungen gibt es im Kern und in der ABI, noch nicht in der UI.
 - Staaten und Provinzen werden noch nicht im Spielstand gespeichert.
+
+## Nationale Symbole (F-06, v0.6)
+
+Im Kartenmodus **Staaten** folgt für den aktiven Staat der Bereich **Nationale Symbole** mit den Reitern Flagge, Wappen und Hymne. Die Fachlogik liegt im Rust-Crate `kod-symbol` (Domain `kod.symbol`), Unreal ruft sie über `kod_symbol_*` auf (`FKodSymbolRegistry`).
+
+- **Entwurf und Vorschau:** Das Vorschaubild rendert Rust aus dem Entwurf. Nach „Flagge anwenden“ bzw. „Wappen anwenden“ ist das gespeicherte Symbol bildgleich mit der Vorschau.
+- **Bearbeiten:**
+  - **Ebenen** fügt eine Ebene hinzu (Streifen, Kreuz, Andreaskreuz, Kreis, Stern).
+  - **Farben** schaltet die Farben der obersten Ebene weiter.
+  - **Formen** wechselt das Seitenverhältnis der Flagge bzw. die Schildform des Wappens.
+  - **Ebene entfernen** löscht die oberste Ebene.
+- **SVG exportieren** schreibt `Saved/Symbols/<Staat>-flagge.svg` bzw. `-wappen.svg`. Der Export entspricht der Vorschau pixelgenau (Test).
+- **Import** liest `Saved/Symbols/import.svg`. Dafür braucht es die Angabe `Lizenz|Urheber|Quelle`; erlaubt sind own-work, CC0-1.0, PDDL-1.0, Public-Domain, CC-BY-4.0 und CC-BY-SA-4.0. Skripte, Ereignis-Attribute, externe Verweise, eingebettete Bilder und DOCTYPE/ENTITY werden entfernt.
+- **Hymne:** Eine eigene Audiodatei (.ogg, .wav, .mp3, .flac) wird nur als Dateiname mit Lizenz eingetragen. Pfadangaben werden abgelehnt.
+- **Aktualisierung:** Jede Änderung erhöht eine Revision. Flaggen-Miniaturen in der Staatenliste und alle anderen Ansichten laden dann neu.
+
+Es werden keine fremden Flaggen- oder Wappenbilder mitgeliefert. UI-Smoke-Test: `KingsOfDawn.Symbol.EditorUi`. Paketprüfung: `-KodSymbolCheck` gründet einen Prüfstaat mit Beispielsymbolen.
+
+Einschränkungen (v0.6):
+- Text-Ebenen (Schriftzüge) gibt es noch nicht.
+- Pfade werden nur mit geraden Segmenten importiert (M/L/H/V/Z); Kurven werden entfernt.
+- Die Hymne wird noch nicht abgespielt.
+- Symbole werden noch nicht im Spielstand gespeichert. `kod_symbol_save` und `kod_symbol_load` existieren, sind aber noch nicht an die UI angeschlossen.
