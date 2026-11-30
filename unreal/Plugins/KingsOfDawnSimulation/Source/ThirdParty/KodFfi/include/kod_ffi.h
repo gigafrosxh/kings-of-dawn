@@ -126,6 +126,11 @@ typedef struct KodAtlas KodAtlas;
 typedef struct KodGeo KodGeo;
 
 /**
+ * Opaque person registry handle.
+ */
+typedef struct KodPerson KodPerson;
+
+/**
  * Opaque polity handle.
  */
 typedef struct KodPolity KodPolity;
@@ -279,6 +284,79 @@ typedef struct KodAtlasYear {
    */
   uint32_t conflict_cells;
 } KodAtlasYear;
+
+/**
+ * Attributes of a person for create and edit. Strings are UTF-8 with explicit
+ * length (no terminator). `traits`/`beliefs` are bit masks over the stable
+ * tags (bit n = tag n). `source_len` and `record_len` both 0 means fictional;
+ * otherwise the person is historical and both are required.
+ */
+typedef struct KodPersonDraft {
+  /**
+   * Name.
+   */
+  const uint8_t *name;
+  /**
+   * Name length in bytes.
+   */
+  size_t name_len;
+  /**
+   * Year of birth (astronomical).
+   */
+  int32_t birth;
+  /**
+   * Polity of origin, 0 = none.
+   */
+  uint32_t origin;
+  /**
+   * Portrait seed.
+   */
+  uint32_t portrait;
+  /**
+   * Education tag 0..=5.
+   */
+  uint8_t education;
+  /**
+   * Profession tag 0..=9.
+   */
+  uint8_t profession;
+  /**
+   * Administration, diplomacy, military, economy, science (0..=100).
+   */
+  uint8_t skills[5];
+  /**
+   * Charisma 0..=100.
+   */
+  uint8_t charisma;
+  /**
+   * Loyalty 0..=100.
+   */
+  uint8_t loyalty;
+  /**
+   * Trait bit mask (tags 0..=11).
+   */
+  uint32_t traits;
+  /**
+   * Belief bit mask (tags 0..=8).
+   */
+  uint32_t beliefs;
+  /**
+   * Source citation (historical only).
+   */
+  const uint8_t *source;
+  /**
+   * Source length.
+   */
+  size_t source_len;
+  /**
+   * Record within the source (historical only).
+   */
+  const uint8_t *record;
+  /**
+   * Record length.
+   */
+  size_t record_len;
+} KodPersonDraft;
 
 #ifdef __cplusplus
 extern "C" {
@@ -759,6 +837,197 @@ enum KodStatus kod_geo_load(uint32_t abi_version,
                             const uint8_t *data,
                             size_t len,
                             struct KodGeo **out);
+
+/**
+ * Creates an empty person registry.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_person_create(uint32_t abi_version, struct KodPerson **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_person_destroy(struct KodPerson *h);
+
+/**
+ * Creates a living person; `out_person` receives the new id.
+ *
+ * # Safety
+ * `h` live handle; `draft` valid; outputs null or valid.
+ */
+enum KodStatus kod_person_add(struct KodPerson *h,
+                              const struct KodPersonDraft *draft,
+                              uint32_t *out_code,
+                              uint32_t *out_person);
+
+/**
+ * Replaces the attributes of a person (life dates of current offices must stay valid).
+ *
+ * # Safety
+ * As [`kod_person_add`].
+ */
+enum KodStatus kod_person_edit(struct KodPerson *h,
+                               uint32_t person,
+                               const struct KodPersonDraft *draft,
+                               uint32_t *out_code);
+
+/**
+ * Copies the attributes of a person into `out` (strings point into the
+ * handle and stay valid until the next call on it).
+ *
+ * # Safety
+ * `h` live handle; `out` valid for writes.
+ */
+enum KodStatus kod_person_get(struct KodPerson *h, uint32_t person, struct KodPersonDraft *out);
+
+/**
+ * Records the death of a person in `year`; all offices end.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_person_die(struct KodPerson *h,
+                              uint32_t person,
+                              int32_t year,
+                              uint32_t *out_code);
+
+/**
+ * Removes a person without office (relations and career included).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_person_remove(struct KodPerson *h, uint32_t person, uint32_t *out_code);
+
+/**
+ * Generates `count` (1..=50) fictional adults alive in `year`; ids are
+ * consecutive starting at `out_first`. `origin` 0 = none.
+ *
+ * # Safety
+ * `h` live handle; outputs null or valid.
+ */
+enum KodStatus kod_person_generate(struct KodPerson *h,
+                                   uint64_t seed,
+                                   uint32_t origin,
+                                   int32_t year,
+                                   uint16_t count,
+                                   uint32_t *out_code,
+                                   uint32_t *out_first);
+
+/**
+ * Creates an office. `kind` 0..=6 (Ruler, Minister, Judge, Official,
+ * General, Entrepreneur, Researcher); rulers have exactly one seat.
+ *
+ * # Safety
+ * `h` live handle; `title` valid for `len`; outputs null or valid.
+ */
+enum KodStatus kod_person_create_office(struct KodPerson *h,
+                                        uint32_t polity,
+                                        uint8_t kind,
+                                        const uint8_t *title,
+                                        size_t len,
+                                        uint8_t seats,
+                                        uint32_t *out_code,
+                                        uint32_t *out_office);
+
+/**
+ * Removes a vacant office.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_person_remove_office(struct KodPerson *h, uint32_t office, uint32_t *out_code);
+
+/**
+ * Appoints a person (alive, at least 16, free seat, office rules).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_person_appoint(struct KodPerson *h,
+                                  uint32_t office,
+                                  uint32_t person,
+                                  int32_t year,
+                                  uint32_t *out_code);
+
+/**
+ * Dismisses a person from an office.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_person_dismiss(struct KodPerson *h,
+                                  uint32_t office,
+                                  uint32_t person,
+                                  int32_t year,
+                                  uint32_t *out_code);
+
+/**
+ * Sets the relationship of `a` to `b`. `kind` 0..=5 (Spouse, Parent of,
+ * Sibling, Friend, Rival, Mentor of).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_person_relate(struct KodPerson *h,
+                                 uint32_t a,
+                                 uint32_t b,
+                                 uint8_t kind,
+                                 uint32_t *out_code);
+
+/**
+ * Removes the relationship between `a` and `b`.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_person_unrelate(struct KodPerson *h, uint32_t a, uint32_t b, uint32_t *out_code);
+
+/**
+ * Renders the procedural portrait of `seed` as RGBA (row-major, top row
+ * first) into `buf`; `out_len` receives `width * height * 4`. Edges 1..=512.
+ *
+ * # Safety
+ * `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_person_render_portrait(uint32_t seed,
+                                          uint32_t width,
+                                          uint32_t height,
+                                          uint8_t *buf,
+                                          size_t cap,
+                                          size_t *out_len);
+
+/**
+ * Copies the JSON view (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_person_view_json(struct KodPerson *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Serialises the registry (save container v1, schema `kod.person`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_person_save(struct KodPerson *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a registry from `kod_person_save` output (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_person_load(uint32_t abi_version,
+                               const uint8_t *data,
+                               size_t len,
+                               struct KodPerson **out);
 
 /**
  * Creates an empty polity registry (no territories, no polities).

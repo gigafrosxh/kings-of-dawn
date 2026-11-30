@@ -15,6 +15,7 @@ crate-type = ["staticlib", "rlib"]
 kod-core = { path = "../core", features = ["fixtures"] }
 kod-atlas = { path = "../atlas" }
 kod-geography = { path = "../geography" }
+kod-person = { path = "../person" }
 kod-polity = { path = "../polity" }
 kod-scenario = { path = "../scenario" }
 kod-symbol = { path = "../symbol" }
