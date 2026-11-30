@@ -1,0 +1,10 @@
+[package]
+name = "kod-polity"
+version = "0.1.0"
+description = "F-05 polities, territories and national identity: founding, merging, secession, possession, recognition and sovereignty relations."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
