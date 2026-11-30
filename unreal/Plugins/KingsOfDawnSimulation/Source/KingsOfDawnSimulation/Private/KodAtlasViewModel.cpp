@@ -2,6 +2,7 @@
 
 #include "Dom/JsonObject.h"
 #include "KodGeoEditor.h"
+#include "KodPolityRegistry.h"
 #include "kod_ffi.h"
 #include "KingsOfDawnSimulationLog.h"
 #include "Serialization/JsonReader.h"
@@ -130,7 +131,8 @@ void FKodAtlasViewModel::SetMapMode(EKodAtlasMapMode NewMode)
 			|| (NewMode == EKodAtlasMapMode::Climate && !HasClimateRaster())
 			|| (NewMode == EKodAtlasMapMode::Economy && !HasEconomyData())
 			|| (NewMode == EKodAtlasMapMode::Culture && !HasLanguageData())
-			|| (NewMode == EKodAtlasMapMode::Admin && !(GeoEditor && GeoEditor->IsValid())))
+			|| (NewMode == EKodAtlasMapMode::Admin && !(GeoEditor && GeoEditor->IsValid()))
+			|| (NewMode == EKodAtlasMapMode::States && !(GeoEditor && GeoEditor->IsValid() && PolityRegistry && PolityRegistry->IsValid())))
 		{
 			return;
 		}
@@ -257,6 +259,62 @@ FKodAtlasViewModel::~FKodAtlasViewModel()
 	{
 		GeoEditor->OnChanged().Remove(GeoChangedHandle);
 	}
+	if (PolityRegistry)
+	{
+		PolityRegistry->OnChanged().Remove(PolityChangedHandle);
+	}
+}
+
+void FKodAtlasViewModel::SetPolityRegistry(TSharedPtr<FKodPolityRegistry> Registry)
+{
+	if (PolityRegistry)
+	{
+		PolityRegistry->OnChanged().Remove(PolityChangedHandle);
+	}
+	PolityRegistry = MoveTemp(Registry);
+	if (PolityRegistry)
+	{
+		PolityChangedHandle = PolityRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	else if (MapMode == EKodAtlasMapMode::States)
+	{
+		MapMode = EKodAtlasMapMode::Political;
+	}
+	Changed.Broadcast();
+}
+
+uint32 FKodAtlasViewModel::ProvinceOf(uint32 Unit) const
+{
+	for (int32 Depth = 0; GeoEditor && Depth < 4; ++Depth)
+	{
+		const FKodGeoUnit* U = GeoEditor->FindUnit(Unit);
+		if (!U)
+		{
+			return 0;
+		}
+		if (U->Parent == 0)
+		{
+			return U->Id;
+		}
+		Unit = U->Parent;
+	}
+	return 0;
+}
+
+TArray<uint32> FKodAtlasViewModel::ProvinceIds() const
+{
+	TArray<uint32> Out;
+	if (GeoEditor)
+	{
+		for (const FKodGeoUnit& U : GeoEditor->GetUnits())
+		{
+			if (U.Parent == 0)
+			{
+				Out.Add(U.Id);
+			}
+		}
+	}
+	return Out;
 }
 
 void FKodAtlasViewModel::SetGeoEditor(TSharedPtr<FKodGeoEditor> Editor)
@@ -835,6 +893,52 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 		}
 		return;
 	}
+	if (MapMode == EKodAtlasMapMode::States && GeoEditor && GeoEditor->IsValid() && PolityRegistry)
+	{
+		// Polity colour per province; provinces without polity light, cells without province neutral.
+		const int32 GC = GeoEditor->GetCols(), GR = GeoEditor->GetRows();
+		const TArray<uint32>& Owners = GeoEditor->GetOwners();
+		const TArray<uint8>& CellLand = GeoEditor->GetLand();
+		TMap<uint32, uint32> PolityOfUnit;
+		auto Polity = [&](int32 Cell) -> uint32
+		{
+			if (!Owners.IsValidIndex(Cell) || Owners[Cell] == 0) return 0;
+			if (const uint32* Hit = PolityOfUnit.Find(Owners[Cell])) return *Hit;
+			return PolityOfUnit.Add(Owners[Cell], PolityRegistry->OwnerOf(ProvinceOf(Owners[Cell])));
+		};
+		auto CellAt = [&](int32 X, int32 Y)
+		{
+			return FMath::Min(GR - 1, static_cast<int32>(static_cast<int64>(Y) * GR / H)) * GC
+				+ FMath::Min(GC - 1, static_cast<int32>(static_cast<int64>(X) * GC / W));
+		};
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			for (int32 X = 0; X < W; ++X)
+			{
+				const int32 Cell = CellAt(X, Y);
+				FColor Out(26, 46, 68);
+				if (CellLand.IsValidIndex(Cell) && CellLand[Cell] != 0)
+				{
+					const uint32 P = Polity(Cell);
+					const FKodPolityInfo* Info = P ? PolityRegistry->Find(P) : nullptr;
+					Out = Info ? FColor((Info->Color >> 16) & 0xFF, (Info->Color >> 8) & 0xFF, Info->Color & 0xFF)
+						: (Owners[Cell] != 0 ? FColor(205, 198, 176) : FColor(168, 158, 128));
+					const int32 Right = X + 1 < W ? CellAt(X + 1, Y) : Cell, Down = Y + 1 < H ? CellAt(X, Y + 1) : Cell;
+					if ((Right != Cell && Polity(Right) != P) || (Down != Cell && Polity(Down) != P))
+					{
+						Out = FColor(Out.R / 2, Out.G / 2, Out.B / 2);
+					}
+					else if (P != 0 && P == PolityRegistry->GetActive())
+					{
+						Out = FColor(FMath::Min(255, Out.R + 40), FMath::Min(255, Out.G + 40), FMath::Min(255, Out.B + 30));
+					}
+				}
+				Out.A = 255;
+				OutPixels[Y * W + X] = Out;
+			}
+		}
+		return;
+	}
 	if (MapMode == EKodAtlasMapMode::Admin && GeoEditor && GeoEditor->IsValid())
 	{
 		// Editor cells: owner colour, darker unit borders, gold selection, neutral unknown land.
@@ -1001,7 +1105,7 @@ FKodAtlasWindow FKodAtlasViewModel::DetailWindow(double MinU, double MinV, doubl
 bool FKodAtlasViewModel::RenderDetail(const FKodAtlasWindow& Win, TArray<FColor>& OutPixels) const
 {
 	if (!IsReady() || Win.Width == 0 || Win.Height == 0 || (MapMode == EKodAtlasMapMode::Terrain || MapMode == EKodAtlasMapMode::Climate
-		|| MapMode == EKodAtlasMapMode::Economy || MapMode == EKodAtlasMapMode::Culture || MapMode == EKodAtlasMapMode::Admin))
+		|| MapMode == EKodAtlasMapMode::Economy || MapMode == EKodAtlasMapMode::Culture || MapMode == EKodAtlasMapMode::Admin || MapMode == EKodAtlasMapMode::States))
 	{
 		return false; // terrain, climate and country rasters have no finer source than the base image
 	}

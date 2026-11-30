@@ -6,6 +6,7 @@
 #include "KodAtlas.h"
 
 class FKodGeoEditor;
+class FKodPolityRegistry;
 
 /** Which territory layer the map colours. */
 enum class EKodAtlasLayer : uint8
@@ -29,6 +30,8 @@ enum class EKodAtlasMapMode : uint8
 	Culture,
 	/** F-04 province editor: administrative units on the editor's cell grid. */
 	Admin,
+	/** F-05 polities on the provinces of the F-04 editor. */
+	States,
 };
 
 /** A present-day country of the country layer (Natural Earth Admin 0) with its published series. */
@@ -127,6 +130,13 @@ public:
 	/** Attaches the F-04 province editor (admin mode selectable while attached). */
 	void SetGeoEditor(TSharedPtr<FKodGeoEditor> Editor);
 	FKodGeoEditor* GetGeoEditor() const { return GeoEditor.Get(); }
+	/** Attaches the F-05 polity registry (states mode needs it and a province editor). */
+	void SetPolityRegistry(TSharedPtr<FKodPolityRegistry> Registry);
+	FKodPolityRegistry* GetPolityRegistry() const { return PolityRegistry.Get(); }
+	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
+	uint32 ProvinceOf(uint32 Unit) const;
+	/** All F-04 provinces (territory ids of F-05). */
+	TArray<uint32> ProvinceIds() const;
 	/** Colour of an administrative unit: its province's hue, varied per sub-unit. */
 	FColor AdminUnitColor(uint32 Unit) const;
 	/** True when at least one country has Glottolog language data (culture mode selectable). */
@@ -217,6 +227,8 @@ private:
 	TMap<FString, int32> FamilyRanks;
 	TSharedPtr<FKodGeoEditor> GeoEditor;
 	FDelegateHandle GeoChangedHandle;
+	TSharedPtr<FKodPolityRegistry> PolityRegistry;
+	FDelegateHandle PolityChangedHandle;
 	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;

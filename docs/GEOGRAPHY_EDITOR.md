@@ -29,3 +29,23 @@ Weitere Startparameter für Tests: `-KodAtlasMode=admin`. Der UI-Smoke-Test hei�
 - Die Zellauswahl geschieht per Klick auf einzelne Zellen. Pinsel und Rahmenauswahl fehlen noch.
 - Zerteilte Einheiten (z. B. Inseln) sind erlaubt und erscheinen im Prüfbericht. Ein Verbot ist nicht vorgesehen.
 - Der Editorstand wird noch nicht im Spielstand gespeichert. `kod_geo_save` und `kod_geo_load` existieren, sind aber noch nicht an die UI angeschlossen.
+
+## Staaten (F-05, v0.5)
+
+Der Kartenmodus **Staaten** zeigt die Staaten des Spielstands auf den Provinzen des Provinzeditors. Die Fachlogik liegt im Rust-Crate `kod-polity` (Domain `kod.polity`), Unreal ruft sie über `kod_polity_*` auf (`FKodPolityRegistry`).
+
+- **Gründen:** Provinz auf der Karte anklicken, Namen eingeben, **Staat gründen**. Ohne gewählte Provinz wird der Staat im Exil gegründet. Gebiet, das schon einem Staat gehört, ist nicht erlaubt; dafür gibt es Sezession oder Übernahme.
+- **Übersicht:** Staatsname, Staatsform, Hauptstadt, Amtssprache und Status. Dazu umbenennen und auflösen; aufgelöst werden kann ein Staat erst, wenn er keine abhängigen Staaten mehr hat.
+- **Identität:** Staatsform, Bürgerrecht und Farbe; Amtssprachen und Hymne werden mit **Identität speichern** übernommen.
+- **Territorium:** **Provinz übernehmen**, **Als Hauptstadt** und **Sezession**.
+- **Fusion und Anerkennung** stehen je Zeile in der Staatenliste.
+  - Eine Fusion addiert Vermögen und Schulden exakt.
+  - Besitz und Anerkennung sind getrennt: Eine Übernahme ändert keine Anerkennung, und eine Anerkennung ändert keinen Besitz.
+
+Startparameter: `-KodAtlasMode=states`. UI-Smoke-Test: `KingsOfDawn.Polity.StatesUi`.
+
+Einschränkungen (v0.5):
+- Vermögen und Schulden stehen auf 0, bis der Staatshaushalt (F-15) sie verwaltet; `kod_polity_set_finances` ist der vorläufige Einstieg dafür.
+- Feiertage gibt es nur über die ABI, noch nicht in der UI.
+- Kolonie-, Protektorats- und Vasallenbeziehungen gibt es im Kern und in der ABI, noch nicht in der UI.
+- Staaten und Provinzen werden noch nicht im Spielstand gespeichert.

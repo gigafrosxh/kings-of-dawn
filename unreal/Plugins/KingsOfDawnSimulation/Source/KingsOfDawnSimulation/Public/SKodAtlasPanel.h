@@ -120,5 +120,11 @@ private:
 	FString GeoName;
 	/** Builds the F-04 province editor section (admin mode). */
 	TSharedRef<SWidget> BuildGeoEditor() const;
+	/** Builds the F-05 state section (states mode). */
+	TSharedRef<SWidget> BuildPolityPanel() const;
+	/** Inputs of the state section: name, languages (comma-separated), anthem. */
+	FString PolityName;
+	FString PolityLanguages;
+	FString PolityAnthem;
 	FDelegateHandle ChangedHandle;
 };

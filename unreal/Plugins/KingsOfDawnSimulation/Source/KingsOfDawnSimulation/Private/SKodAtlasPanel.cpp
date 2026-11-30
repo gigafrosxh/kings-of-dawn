@@ -2,6 +2,7 @@
 
 #include "KodAtlasViewModel.h"
 #include "KodGeoEditor.h"
+#include "KodPolityRegistry.h"
 #include "KodMapTexture.h"
 #include "Engine/Texture2D.h"
 #include "KodStyle.h"
@@ -313,6 +314,18 @@ void SKodAtlasPanel::Construct(const FArguments& InArgs)
 							{
 								VM->GetGeoEditor()->ToggleCell(VM->GetGeoEditor()->CellAtUV(UV));
 							}
+							else if (VM->GetMapMode() == EKodAtlasMapMode::States && VM->GetGeoEditor() && VM->GetPolityRegistry())
+							{
+								// Click selects the province under the cursor and its polity.
+								FKodGeoEditor& Geo = *VM->GetGeoEditor();
+								const int32 Cell = Geo.CellAtUV(UV);
+								const uint32 Province = Geo.GetOwners().IsValidIndex(Cell) ? VM->ProvinceOf(Geo.GetOwners()[Cell]) : 0;
+								Geo.SetActiveUnit(Province);
+								if (const uint32 Owner = VM->GetPolityRegistry()->OwnerOf(Province))
+								{
+									VM->GetPolityRegistry()->SetActive(Owner);
+								}
+							}
 							else
 							{
 								VM->SelectAtUV(UV);
@@ -354,6 +367,18 @@ void SKodAtlasPanel::Construct(const FArguments& InArgs)
 								{
 									HoverLine->SetText(LOCTEXT("MapHoverClimateSea", "Meer"));
 								}
+								return;
+							}
+							if (VM->GetMapMode() == EKodAtlasMapMode::States && VM->GetGeoEditor() && VM->GetPolityRegistry())
+							{
+								const FKodGeoEditor& Geo = *VM->GetGeoEditor();
+								const int32 Cell = Geo.CellAtUV(UV);
+								const FKodGeoUnit* Province = Geo.GetOwners().IsValidIndex(Cell) ? Geo.FindUnit(VM->ProvinceOf(Geo.GetOwners()[Cell])) : nullptr;
+								const FKodPolityInfo* Polity = Province ? VM->GetPolityRegistry()->Find(VM->GetPolityRegistry()->OwnerOf(Province->Id)) : nullptr;
+								HoverLine->SetText(!Geo.GetLand().IsValidIndex(Cell) || Geo.GetLand()[Cell] == 0 ? LOCTEXT("MapHoverStatesSea", "Meer")
+									: FText::Format(LOCTEXT("MapHoverStates", "{0} · {1}"),
+										Province ? FText::FromString(Province->Name) : LOCTEXT("MapHoverNoProvince", "keine Provinz"),
+										Polity ? FText::FromString(Polity->Name) : LOCTEXT("MapHoverNoPolity", "kein Staat")));
 								return;
 							}
 							if (VM->GetMapMode() == EKodAtlasMapMode::Admin && VM->GetGeoEditor())
@@ -555,7 +580,7 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 		: VM.GetMapMode() == EKodAtlasMapMode::Climate ? TEXT("K")
 		: VM.GetMapMode() == EKodAtlasMapMode::Economy ? TEXT("M")
 		: VM.GetMapMode() == EKodAtlasMapMode::Culture ? TEXT("N")
-		: VM.GetMapMode() == EKodAtlasMapMode::Admin ? TEXT("I") : nullptr;
+		: VM.GetMapMode() == EKodAtlasMapMode::Admin || VM.GetMapMode() == EKodAtlasMapMode::States ? TEXT("I") : nullptr;
 	const FKodAtlasSource* Src = ModeSourceId
 		? VM.GetSources().FindByPredicate([ModeSourceId](const FKodAtlasSource& S) { return S.Id == ModeSourceId; })
 		: nullptr;
@@ -571,6 +596,7 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 			: VM.GetMapMode() == EKodAtlasMapMode::Economy ? EconomyViewText(VM)
 			: VM.GetMapMode() == EKodAtlasMapMode::Culture ? LOCTEXT("CultureMode", "Sprachfamilien heute (Glottolog)")
 			: VM.GetMapMode() == EKodAtlasMapMode::Admin ? LOCTEXT("AdminMode", "Provinzeditor (Verwaltungsgrenzen)")
+			: VM.GetMapMode() == EKodAtlasMapMode::States ? LOCTEXT("StatesMode", "Staaten (Spielstand)")
 			: (VM.GetMapMode() == EKodAtlasMapMode::LandAndSea ? LOCTEXT("LandSeaMode", "Land und Meer")
 				: (VM.GetLayer() == EKodAtlasLayer::DeFacto ? LOCTEXT("DeFacto", "Herrschaft (de facto)") : LOCTEXT("DeJure", "Anspruch (de jure)"))),
 		Coverage,
@@ -735,10 +761,18 @@ void SKodAtlasPanel::Rebuild()
 	{
 		Modes->AddSlot(0, 2)[MakeButton(LOCTEXT("ModeAdmin", "Provinzeditor"), [Weak]() { if (auto P = Weak.Pin()) P->SetMapMode(EKodAtlasMapMode::Admin); }, VM.GetMapMode() == EKodAtlasMapMode::Admin)];
 	}
+	if (VM.GetGeoEditor() && VM.GetPolityRegistry() && VM.GetPolityRegistry()->IsValid())
+	{
+		Modes->AddSlot(1, 2)[MakeButton(LOCTEXT("ModeStates", "Staaten"), [Weak]() { if (auto P = Weak.Pin()) P->SetMapMode(EKodAtlasMapMode::States); }, VM.GetMapMode() == EKodAtlasMapMode::States)];
+	}
 	Side->AddSlot().AutoHeight()[Section(LOCTEXT("MapMode", "Kartenmodus"), Modes)];
 	if (VM.GetMapMode() == EKodAtlasMapMode::Admin && VM.GetGeoEditor())
 	{
 		Side->AddSlot().AutoHeight()[BuildGeoEditor()];
+	}
+	if (VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetGeoEditor() && VM.GetPolityRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildPolityPanel()];
 	}
 
 	// Ebene.
@@ -824,6 +858,20 @@ void SKodAtlasPanel::Rebuild()
 			.Text(LOCTEXT("EconomyNote", "BIP pro Kopf in internationalen Dollar von 2011 (Maddison Project Database 2023). Heutige Staatsgrenzen, keine historischen Staaten. Gezeigt wird das letzte veröffentlichte Jahr bis zum gewählten Jahr."))
 			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
 	}
+	else if (VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetPolityRegistry())
+	{
+		for (const FKodPolityInfo& P : VM.GetPolityRegistry()->GetPolities())
+		{
+			if (P.Status == 2) continue;
+			Legend->AddSlot().AutoHeight()[LegendRow(FText::Format(LOCTEXT("StateLegend", "{0} ({1})"), FText::FromString(P.Name), FKodPolityRegistry::StatusName(P.Status)),
+				FSlateColor(FLinearColor(FColor((P.Color >> 16) & 0xFF, (P.Color >> 8) & 0xFF, P.Color & 0xFF))))];
+		}
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("StateNoPolity", "Provinz ohne Staat"), FSlateColor(FLinearColor(FColor(205, 198, 176))))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("StateNoProvince", "Land ohne Provinz"), FSlateColor(FLinearColor(FColor(168, 158, 128))))];
+		Legend->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
+			.Text(LOCTEXT("StatesNote", "Staaten des Spielstands auf den Provinzen des Provinzeditors. Klick wählt Provinz und Staat. Besitz und Anerkennung sind getrennt."))
+			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
+	}
 	else if (VM.GetMapMode() == EKodAtlasMapMode::Admin)
 	{
 		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("AdminUnknown", "Landzelle, Status unbekannt"), FSlateColor(FLinearColor(FColor(168, 158, 128))))];
@@ -892,6 +940,12 @@ void SKodAtlasPanel::Rebuild()
 		else if (VM.GetMapMode() == EKodAtlasMapMode::Economy)
 		{
 			StatusLine->SetText(FText::Format(LOCTEXT("StatusEconomy", "WIRTSCHAFT · {0} · heutige Staaten · Maddison Project Database 2023 · CC BY 4.0"), EconomyViewText(VM)));
+		}
+		else if (VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetPolityRegistry())
+		{
+			const TArray<FKodPolityInfo>& All = VM.GetPolityRegistry()->GetPolities();
+			const int32 Active = All.FilterByPredicate([](const FKodPolityInfo& P) { return P.Status != 2; }).Num();
+			StatusLine->SetText(FText::Format(LOCTEXT("StatusStates", "STAATEN · {0} aktive Staaten · {1} Provinzen"), FText::AsNumber(Active), FText::AsNumber(VM.ProvinceIds().Num())));
 		}
 		else if (VM.GetMapMode() == EKodAtlasMapMode::Admin && VM.GetGeoEditor())
 		{
@@ -1037,6 +1091,147 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildGeoEditor() const
 	}
 	Box->AddSlot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)[List];
 	return Section(LOCTEXT("GeoEditor", "Provinzeditor"), Box);
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
+{
+	FKodAtlasViewModel& VM = *ViewModel;
+	FKodPolityRegistry& Reg = *VM.GetPolityRegistry();
+	const FKodGeoEditor& Geo = *VM.GetGeoEditor();
+	TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	SKodAtlasPanel* Self = const_cast<SKodAtlasPanel*>(this);
+	// Commands register all F-04 provinces first (idempotent) so new provinces are valid territory.
+	auto Do = [Weak](TFunction<void(FKodAtlasViewModel&, FKodPolityRegistry&, uint32)> Body)
+	{
+		return [Weak, Body]()
+		{
+			if (auto P = Weak.Pin())
+			{
+				if (FKodPolityRegistry* R = P->GetPolityRegistry())
+				{
+					R->RegisterTerritories(P->ProvinceIds());
+					const uint32 Province = P->GetGeoEditor() ? P->ProvinceOf(P->GetGeoEditor()->GetActiveUnit()) : 0;
+					Body(*P, *R, Province);
+				}
+			}
+		};
+	};
+	const FKodPolityInfo* Active = Reg.Find(Reg.GetActive());
+	const uint32 Province = VM.ProvinceOf(Geo.GetActiveUnit());
+	const FKodGeoUnit* ProvinceUnit = Geo.FindUnit(Province);
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+
+	TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(2.f);
+	Tabs->AddSlot(0, 0)[MakeButton(LOCTEXT("PTabOverview", "Übersicht"), [Weak]() { if (auto P = Weak.Pin()) P->GetPolityRegistry()->SetTab(EKodPolityTab::Overview); }, Reg.GetTab() == EKodPolityTab::Overview)];
+	Tabs->AddSlot(1, 0)[MakeButton(LOCTEXT("PTabIdentity", "Identität"), [Weak]() { if (auto P = Weak.Pin()) P->GetPolityRegistry()->SetTab(EKodPolityTab::Identity); }, Reg.GetTab() == EKodPolityTab::Identity)];
+	Tabs->AddSlot(2, 0)[MakeButton(LOCTEXT("PTabTerritory", "Territorium"), [Weak]() { if (auto P = Weak.Pin()) P->GetPolityRegistry()->SetTab(EKodPolityTab::Territory); }, Reg.GetTab() == EKodPolityTab::Territory)];
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)[Tabs];
+
+	// Details (mockup F-05): Staatsname, Staatsform, Hauptstadt, Amtssprache, Status.
+	auto ProvinceName = [&Geo](uint32 Id) { const FKodGeoUnit* U = Geo.FindUnit(Id); return U ? FText::FromString(U->Name) : LOCTEXT("PNone", "–"); };
+	Box->AddSlot().AutoHeight()[Row(LOCTEXT("PName", "Staatsname"), Active ? FText::FromString(Active->Name) : LOCTEXT("PNoActive", "kein Staat gewählt"))];
+	if (Active)
+	{
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PForm", "Staatsform"), FKodPolityRegistry::FormName(Active->Form))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PCapital", "Hauptstadt"), ProvinceName(Active->Capital))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PLanguage", "Amtssprache"), Active->Languages.IsEmpty() ? LOCTEXT("PNoLang", "–") : FText::FromString(FString::Join(Active->Languages, TEXT(", "))))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PStatus", "Status"), FKodPolityRegistry::StatusName(Active->Status), Active->Status != 0)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PTerritory", "Provinzen"), FText::AsNumber(Active->Territory.Num()))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PFinance", "Vermögen / Schulden"), FText::Format(LOCTEXT("PFinanceValue", "{0} / {1}"), FText::AsNumber(Active->Assets), FText::AsNumber(Active->Debts)))];
+	}
+	Box->AddSlot().AutoHeight()[Row(LOCTEXT("PProvince", "Gewählte Provinz"), ProvinceUnit
+		? FText::Format(LOCTEXT("PProvinceValue", "{0} ({1})"), FText::FromString(ProvinceUnit->Name),
+			Reg.OwnerOf(Province) ? FText::FromString(Reg.Find(Reg.OwnerOf(Province))->Name) : LOCTEXT("PProvinceFree", "frei"))
+		: LOCTEXT("PProvinceNone", "Provinz auf der Karte anklicken"))];
+
+	Box->AddSlot().AutoHeight().Padding(0.f, 6.f, 0.f, 2.f)
+	[
+		SNew(SEditableTextBox).HintText(LOCTEXT("PNameHint", "Staatsname …")).Text(FText::FromString(PolityName))
+		.OnTextChanged_Lambda([Self](const FText& T) { Self->PolityName = T.ToString(); })
+	];
+	TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(2.f);
+	const uint8 Form = Active ? Active->Form : 1;
+	const uint32 Color = Active ? Active->Color : 0x3366AA;
+	const uint8 Citizenship = Active ? Active->Citizenship : 2;
+	switch (Reg.GetTab())
+	{
+	case EKodPolityTab::Overview:
+		Actions->AddSlot(0, 0)[MakeButton(LOCTEXT("PRename", "Staat umbenennen"), Do([Self](FKodAtlasViewModel&, FKodPolityRegistry& R, uint32) { R.RenameActive(Self->PolityName.TrimStartAndEnd()); }))];
+		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("PManage", "Gebiet verwalten"), [Weak]() { if (auto P = Weak.Pin()) P->GetPolityRegistry()->SetTab(EKodPolityTab::Territory); })];
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("PFound", "Staat gründen"), Do([Self](FKodAtlasViewModel&, FKodPolityRegistry& R, uint32 Prov)
+		{
+			// Founding on the selected free province; without a province the state is founded in exile.
+			const uint32 Hue = (static_cast<uint32>(R.GetPolities().Num()) * 67u + 20u) & 0xFF;
+			const FColor C = FLinearColor::MakeFromHSV8(static_cast<uint8>(Hue), 150, 200).ToFColor(true);
+			R.Found(Self->PolityName.TrimStartAndEnd(), 1, (C.R << 16) | (C.G << 8) | C.B, Prov ? TArray<uint32>{Prov} : TArray<uint32>{});
+		}))];
+		Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("PDissolve", "Staat auflösen"), Do([](FKodAtlasViewModel&, FKodPolityRegistry& R, uint32) { R.DissolveActive(); }))];
+		break;
+	case EKodPolityTab::Identity:
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
+		[
+			SNew(SEditableTextBox).HintText(LOCTEXT("PLangHint", "Amtssprachen, durch Komma getrennt …")).Text(FText::FromString(PolityLanguages))
+			.OnTextChanged_Lambda([Self](const FText& T) { Self->PolityLanguages = T.ToString(); })
+		];
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
+		[
+			SNew(SEditableTextBox).HintText(LOCTEXT("PAnthemHint", "Hymne …")).Text(FText::FromString(PolityAnthem))
+			.OnTextChanged_Lambda([Self](const FText& T) { Self->PolityAnthem = T.ToString(); })
+		];
+		Actions->AddSlot(0, 0)[MakeButton(FText::Format(LOCTEXT("PFormNext", "Form: {0}"), FKodPolityRegistry::FormName(Form)),
+			Do([Form, Color, Citizenship](FKodAtlasViewModel&, FKodPolityRegistry& R, uint32) { R.SetFormColorCitizenship((Form + 1) % 6, Color, Citizenship); }))];
+		Actions->AddSlot(1, 0)[MakeButton(FText::Format(LOCTEXT("PCitNext", "Bürgerrecht: {0}"), FKodPolityRegistry::CitizenshipName(Citizenship)),
+			Do([Form, Color, Citizenship](FKodAtlasViewModel&, FKodPolityRegistry& R, uint32) { R.SetFormColorCitizenship(Form, Color, (Citizenship + 1) % 3); }))];
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("PColorNext", "Farbe wechseln"),
+			Do([Form, Color, Citizenship](FKodAtlasViewModel&, FKodPolityRegistry& R, uint32) { R.SetFormColorCitizenship(Form, ((Color * 2654435761u) >> 8) & 0xFFFFFF, Citizenship); }))];
+		break;
+	case EKodPolityTab::Territory:
+		Actions->AddSlot(0, 0)[MakeButton(LOCTEXT("PTransfer", "Provinz übernehmen"), Do([](FKodAtlasViewModel&, FKodPolityRegistry& R, uint32 Prov) { R.TransferToActive({Prov}); }))];
+		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("PCapitalSet", "Als Hauptstadt"), Do([](FKodAtlasViewModel&, FKodPolityRegistry& R, uint32 Prov) { R.SetCapital(Prov); }))];
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("PSecede", "Sezession"), Do([Self](FKodAtlasViewModel&, FKodPolityRegistry& R, uint32 Prov) { R.Secede({Prov}, Self->PolityName.TrimStartAndEnd()); }))];
+		break;
+	}
+	Box->AddSlot().AutoHeight()[Actions];
+	if (Reg.GetTab() == EKodPolityTab::Identity)
+	{
+		Box->AddSlot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
+		[
+			MakeButton(LOCTEXT("PSaveIdentity", "Identität speichern"),
+				Do([Self](FKodAtlasViewModel&, FKodPolityRegistry& R, uint32) { R.SetIdentity(Self->PolityLanguages, Self->PolityAnthem); }), true)
+		];
+	}
+	if (!Reg.GetMessage().IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[SNew(STextBlock).Text(Reg.GetMessage()).Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::Warning).AutoWrapText(true)];
+	}
+
+	// Polity list: click = active; merge into the active polity and recognition per row.
+	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+	for (const FKodPolityInfo& P : Reg.GetPolities())
+	{
+		if (P.Status == 2) continue;
+		const uint32 Id = P.Id;
+		const bool bIsActive = Active && Active->Id == Id;
+		TSharedRef<SHorizontalBox> RowBox = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f)[MakeButton(FText::Format(LOCTEXT("PRow", "{0} · {1} · {2} Prov."), FText::FromString(P.Name),
+				FKodPolityRegistry::StatusName(P.Status), FText::AsNumber(P.Territory.Num())), [Weak, Id]() { if (auto V = Weak.Pin()) V->GetPolityRegistry()->SetActive(Id); }, bIsActive)];
+		if (Active && !bIsActive)
+		{
+			const bool bRecognizes = Active->RecognizedBy.Contains(Id);
+			RowBox->AddSlot().AutoWidth().Padding(2.f, 0.f)[MakeButton(LOCTEXT("PMerge", "Fusion"), Do([Id](FKodAtlasViewModel&, FKodPolityRegistry& R, uint32) { R.MergeIntoActive(Id); }))];
+			RowBox->AddSlot().AutoWidth()[MakeButton(bRecognizes ? LOCTEXT("PRecognized", "erkennt an") : LOCTEXT("PNotRecognized", "Anerkennung"),
+				Do([Id, bRecognizes](FKodAtlasViewModel&, FKodPolityRegistry& R, uint32) { R.Recognize(Id, !bRecognizes); }), bRecognizes)];
+		}
+		List->AddSlot().AutoHeight().Padding(0.f, 1.f)[RowBox];
+	}
+	if (Reg.GetPolities().IsEmpty())
+	{
+		List->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
+			.Text(LOCTEXT("PNoPolities", "Noch keine Staaten. Im Provinzeditor Provinzen anlegen, hier eine Provinz anklicken, Namen eingeben und „Staat gründen“ (ohne Provinz: Exil)."))
+			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)[List];
+	return Section(LOCTEXT("PSection", "Staat"), Box);
 }
 
 #undef LOCTEXT_NAMESPACE
