@@ -1,0 +1,10 @@
+[package]
+name = "kod-symbol"
+version = "0.1.0"
+description = "F-06 flags, coats of arms and anthems: vector layers, heraldic shields, rasterised preview, SVG export and sanitised SVG import."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
