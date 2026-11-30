@@ -33,6 +33,7 @@ dependencies = [
  "kod-atlas",
  "kod-core",
  "kod-ffi",
+ "kod-geography",
  "kod-scenario",
 ]
 

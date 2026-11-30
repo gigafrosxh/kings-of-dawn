@@ -121,6 +121,11 @@ typedef enum KodStatus {
 typedef struct KodAtlas KodAtlas;
 
 /**
+ * Opaque geography-editor handle.
+ */
+typedef struct KodGeo KodGeo;
+
+/**
  * Opaque scenario-setup handle.
  */
 typedef struct KodScenario KodScenario;
@@ -551,6 +556,191 @@ enum KodStatus kod_atlas_render_land(const struct KodAtlas *h,
                                      uint8_t *mask,
                                      size_t cap,
                                      size_t *out_count);
+
+/**
+ * Creates an editor on the synthetic 8 × 4 seed world (tests, UI smoke test).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_geo_create_seed(uint32_t abi_version, uint8_t sandbox, struct KodGeo **out);
+
+/**
+ * Creates an editor over a `cols × rows` grid from a land mask (row-major,
+ * row 0 north, non-zero = land). Population and stocks start at 0: no values
+ * are invented before a data source provides them.
+ *
+ * # Safety
+ * `land` valid for `cols * rows` bytes; `out` valid for writes.
+ */
+enum KodStatus kod_geo_create(uint32_t abi_version,
+                              uint32_t cols,
+                              uint32_t rows,
+                              const uint8_t *land,
+                              uint8_t sandbox,
+                              struct KodGeo **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_geo_destroy(struct KodGeo *h);
+
+/**
+ * Creates a unit. `level`: 1 province, 2 district, 3 municipality; `parent` 0 = none.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `len` bytes; outputs null or valid.
+ */
+enum KodStatus kod_geo_create_unit(struct KodGeo *h,
+                                   uint8_t level,
+                                   const uint8_t *name,
+                                   size_t len,
+                                   uint32_t parent,
+                                   uint32_t *out_code,
+                                   uint32_t *out_unit);
+
+/**
+ * Renames a unit.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `len` bytes; `out_code` null or valid.
+ */
+enum KodStatus kod_geo_rename_unit(struct KodGeo *h,
+                                   uint32_t unit,
+                                   const uint8_t *name,
+                                   size_t len,
+                                   uint32_t *out_code);
+
+/**
+ * Assigns cells to a leaf unit; `unit` 0 sets them to status unknown.
+ *
+ * # Safety
+ * `h` live handle; `cells` valid for `count`; `out_code` null or valid.
+ */
+enum KodStatus kod_geo_assign_cells(struct KodGeo *h,
+                                    uint32_t unit,
+                                    const uint32_t *cells,
+                                    size_t count,
+                                    uint32_t *out_code);
+
+/**
+ * Moves `cells` of `unit` into a new sibling named `name`.
+ *
+ * # Safety
+ * `h` live handle; `cells` valid for `count`; `name` valid for `len`; outputs null or valid.
+ */
+enum KodStatus kod_geo_split_unit(struct KodGeo *h,
+                                  uint32_t unit,
+                                  const uint32_t *cells,
+                                  size_t count,
+                                  const uint8_t *name,
+                                  size_t len,
+                                  uint32_t *out_code,
+                                  uint32_t *out_unit);
+
+/**
+ * Merges `from` into `into`.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_geo_merge_units(struct KodGeo *h,
+                                   uint32_t from,
+                                   uint32_t into,
+                                   uint32_t *out_code);
+
+/**
+ * Sandbox: sets the terrain (0..=7, see `Terrain`) of cells.
+ *
+ * # Safety
+ * `h` live handle; `cells` valid for `count`; `out_code` null or valid.
+ */
+enum KodStatus kod_geo_set_terrain(struct KodGeo *h,
+                                   const uint32_t *cells,
+                                   size_t count,
+                                   uint8_t terrain,
+                                   uint32_t *out_code);
+
+/**
+ * Sandbox: adds a deposit of `amount` units of `kind` to a land cell.
+ *
+ * # Safety
+ * `h` live handle; `kind` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_geo_add_deposit(struct KodGeo *h,
+                                   uint32_t cell,
+                                   const uint8_t *kind,
+                                   size_t len,
+                                   uint64_t amount,
+                                   uint32_t *out_code);
+
+/**
+ * Reverts the latest edit.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_geo_undo(struct KodGeo *h, uint32_t *out_code);
+
+/**
+ * Snapshot: owner unit id per cell as little-endian `u32` (0 = unknown or sea);
+ * two-call pattern, sizes in bytes.
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_geo_owners(struct KodGeo *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Delta: cell ids (little-endian `u32`) whose owner changed in the last applied command.
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_geo_changed_cells(struct KodGeo *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Copies the JSON view (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_geo_view_json(struct KodGeo *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Preview of a selection: `{"cells":n,"population":p,"stocks":s,"owners":[ids, 0 = unknown]}`.
+ *
+ * # Safety
+ * `h` live handle; `cells` valid for `count`; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_geo_preview_json(struct KodGeo *h,
+                                    const uint32_t *cells,
+                                    size_t count,
+                                    uint8_t *buf,
+                                    size_t cap,
+                                    size_t *out_len);
+
+/**
+ * Serialises the editor (save container v1, schema `kod.geography`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_geo_save(struct KodGeo *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores an editor from `kod_geo_save` output.
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_geo_load(uint32_t abi_version,
+                            const uint8_t *data,
+                            size_t len,
+                            struct KodGeo **out);
 
 /**
  * Creates a setup against the synthetic M0 fixture atlas (tests only).
