@@ -459,7 +459,17 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 	case EKodAtlasCoverage::Gap: Coverage = FText::Format(LOCTEXT("Gap", "Datenlücke: {0}"), FText::FromString(VM.GetGapReason())); break;
 	default: Coverage = LOCTEXT("Undeclared", "Keine Daten"); break;
 	}
-	const FKodAtlasSource* Src = VM.GetSources().Num() ? &VM.GetSources()[0] : nullptr;
+	// The dataset row names the source of the active map mode (#94): GEBCO is source "J",
+	// Köppen-Geiger "K"; the political modes use the atlas source.
+	const TCHAR* ModeSourceId = VM.GetMapMode() == EKodAtlasMapMode::Terrain ? TEXT("J")
+		: VM.GetMapMode() == EKodAtlasMapMode::Climate ? TEXT("K") : nullptr;
+	const FKodAtlasSource* Src = ModeSourceId
+		? VM.GetSources().FindByPredicate([ModeSourceId](const FKodAtlasSource& S) { return S.Id == ModeSourceId; })
+		: nullptr;
+	if (!Src && VM.GetSources().Num())
+	{
+		Src = &VM.GetSources()[0];
+	}
 	return {
 		FText::FromString(FKodAtlasViewModel::YearLabel(VM.GetYear())),
 		Src ? FText::FromString(FString::Printf(TEXT("%s %s"), *Src->Name, *Src->Version)) : LOCTEXT("NoSource", "–"),
@@ -633,7 +643,7 @@ void SKodAtlasPanel::Rebuild()
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("RefYear", "Referenzjahr"), D[0])]
 		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("Dataset", "Datensatz"), D[1])]
-		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("Borders", "Grenzen"), D[2])]
+		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("View", "Ansicht"), D[2])]
 		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("Coverage", "Abdeckung"), D[3], bWarn)]
 		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("Content", "Inhalt"), D[4])])];
 
@@ -653,9 +663,17 @@ void SKodAtlasPanel::Rebuild()
 				SNew(STextBlock).Text(Label).Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::Text)
 			];
 	};
-	TSharedRef<SVerticalBox> Legend = SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()[LegendRow(LOCTEXT("LegendSea", "Meer / Küste"), FSlateColor(FLinearColor(0.13f, 0.22f, 0.32f, 1.f)))]
-		+ SVerticalBox::Slot().AutoHeight()[LegendRow(LOCTEXT("LegendNeutral", "Land ohne erfassten Staat"), FSlateColor(FLinearColor(0.66f, 0.62f, 0.50f, 1.f)))];
+	// Only colours the active mode draws (#95): terrain has its own sea levels, and neither
+	// terrain nor climate draws the neutral land colour.
+	TSharedRef<SVerticalBox> Legend = SNew(SVerticalBox);
+	if (VM.GetMapMode() != EKodAtlasMapMode::Terrain)
+	{
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendSea", "Meer / Küste"), FSlateColor(FLinearColor(0.13f, 0.22f, 0.32f, 1.f)))];
+	}
+	if (VM.GetMapMode() == EKodAtlasMapMode::Political || VM.GetMapMode() == EKodAtlasMapMode::LandAndSea)
+	{
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendNeutral", "Land ohne erfassten Staat"), FSlateColor(FLinearColor(0.66f, 0.62f, 0.50f, 1.f)))];
+	}
 	if (VM.GetMapMode() == EKodAtlasMapMode::Political)
 	{
 		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendBorder", "Staatsgrenze"), FSlateColor(FLinearColor(0.20f, 0.19f, 0.17f, 1.f)))];
