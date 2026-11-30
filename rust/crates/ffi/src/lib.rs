@@ -21,6 +21,7 @@
 
 pub mod atlas;
 pub mod geography;
+pub mod person;
 pub mod polity;
 pub mod scenario;
 pub mod symbol;

@@ -406,3 +406,26 @@ fn state_and_commands_round_trip() {
         assert_eq!(PersonCommand::decode(&mut Decoder::new(&raw)).unwrap(), c);
     }
 }
+
+#[test]
+fn portraits_are_deterministic_and_varied() {
+    let a = render_portrait(7, 64, 80).unwrap();
+    assert_eq!(a.len(), 64 * 80 * 4);
+    assert_eq!(a, render_portrait(7, 64, 80).unwrap());
+    let distinct: BTreeSet<Vec<u8>> = (0..12)
+        .map(|s| render_portrait(s, 32, 40).unwrap())
+        .collect();
+    assert!(distinct.len() >= 10, "seeds give different faces");
+    assert!(render_portrait(1, 0, 10).is_none());
+    assert!(render_portrait(1, 10, MAX_PORTRAIT_EDGE + 1).is_none());
+    if let Ok(dir) = std::env::var("KOD_PORTRAIT_DUMP") {
+        for s in 0..8u32 {
+            let px = render_portrait(s, 120, 150).unwrap();
+            let mut ppm = b"P6 120 150 255\n".to_vec();
+            for c in px.chunks(4) {
+                ppm.extend_from_slice(&c[..3]);
+            }
+            std::fs::write(format!("{dir}/p{s}.ppm"), ppm).unwrap();
+        }
+    }
+}

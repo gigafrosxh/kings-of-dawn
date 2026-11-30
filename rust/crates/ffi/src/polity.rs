@@ -598,7 +598,7 @@ pub unsafe extern "C" fn kod_polity_recognize(
     unsafe { run(h, command, out_code, std::ptr::null_mut()) }
 }
 
-fn json_str(out: &mut String, s: &str) {
+pub(crate) fn json_str(out: &mut String, s: &str) {
     out.push('"');
     for ch in s.chars() {
         match ch {
@@ -613,7 +613,7 @@ fn json_str(out: &mut String, s: &str) {
     out.push('"');
 }
 
-fn ids(list: impl IntoIterator<Item = u32>) -> String {
+pub(crate) fn ids(list: impl IntoIterator<Item = u32>) -> String {
     list.into_iter()
         .map(|i| i.to_string())
         .collect::<Vec<_>>()

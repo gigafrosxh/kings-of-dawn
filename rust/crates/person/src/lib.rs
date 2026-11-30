@@ -13,6 +13,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod portrait;
+pub use portrait::{Appearance, MAX_PORTRAIT_EDGE, render_portrait};
+
 use kod_core::{
     ActorId, CommandError, Decode, DecodeError, Decoder, DetRng, Domain, Encode, Encoder,
     TickContext,
