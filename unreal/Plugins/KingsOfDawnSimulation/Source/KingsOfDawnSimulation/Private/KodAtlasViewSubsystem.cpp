@@ -9,6 +9,7 @@
 #include "KodAtlas.h"
 #include "KodAtlasViewModel.h"
 #include "KodGeoEditor.h"
+#include "KodPolityRegistry.h"
 #include "KodMapTexture.h"
 #include "KodScreenshot.h"
 #include "Misc/CommandLine.h"
@@ -106,6 +107,11 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		if (Geo->CreateFromLand(GeoCols, GeoRows, GeoLand, FParse::Param(FCommandLine::Get(), TEXT("KodGeoSandbox"))))
 		{
 			ViewModel->SetGeoEditor(Geo);
+			TSharedPtr<FKodPolityRegistry> Polities = MakeShared<FKodPolityRegistry>();
+			if (Polities->Create())
+			{
+				ViewModel->SetPolityRegistry(Polities);
+			}
 		}
 	}
 	ViewModel->SetHighlightPolity(HighlightPolity);
@@ -134,6 +140,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	else if (MapModeArg.Equals(TEXT("admin"), ESearchCase::IgnoreCase))
 	{
 		ViewModel->SetMapMode(EKodAtlasMapMode::Admin);
+	}
+	else if (MapModeArg.Equals(TEXT("states"), ESearchCase::IgnoreCase))
+	{
+		ViewModel->SetMapMode(EKodAtlasMapMode::States);
 	}
 	// Packaged-game checks of zoom LOD: -KodAtlasZoom=8 -KodAtlasLon=12.5 -KodAtlasLat=41.9
 	double StartZoom = 1.0, Lon = 0.0, Lat = 0.0;
