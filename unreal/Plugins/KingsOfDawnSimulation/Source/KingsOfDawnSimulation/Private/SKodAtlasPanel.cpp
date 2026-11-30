@@ -459,7 +459,17 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 	case EKodAtlasCoverage::Gap: Coverage = FText::Format(LOCTEXT("Gap", "Datenlücke: {0}"), FText::FromString(VM.GetGapReason())); break;
 	default: Coverage = LOCTEXT("Undeclared", "Keine Daten"); break;
 	}
-	const FKodAtlasSource* Src = VM.GetSources().Num() ? &VM.GetSources()[0] : nullptr;
+	// The dataset row names the source of the active map mode (#94): GEBCO is source "J",
+	// Köppen-Geiger "K"; the political modes use the atlas source.
+	const TCHAR* ModeSourceId = VM.GetMapMode() == EKodAtlasMapMode::Terrain ? TEXT("J")
+		: VM.GetMapMode() == EKodAtlasMapMode::Climate ? TEXT("K") : nullptr;
+	const FKodAtlasSource* Src = ModeSourceId
+		? VM.GetSources().FindByPredicate([ModeSourceId](const FKodAtlasSource& S) { return S.Id == ModeSourceId; })
+		: nullptr;
+	if (!Src && VM.GetSources().Num())
+	{
+		Src = &VM.GetSources()[0];
+	}
 	return {
 		FText::FromString(FKodAtlasViewModel::YearLabel(VM.GetYear())),
 		Src ? FText::FromString(FString::Printf(TEXT("%s %s"), *Src->Name, *Src->Version)) : LOCTEXT("NoSource", "–"),
@@ -633,7 +643,7 @@ void SKodAtlasPanel::Rebuild()
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("RefYear", "Referenzjahr"), D[0])]
 		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("Dataset", "Datensatz"), D[1])]
-		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("Borders", "Grenzen"), D[2])]
+		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("View", "Ansicht"), D[2])]
 		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("Coverage", "Abdeckung"), D[3], bWarn)]
 		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("Content", "Inhalt"), D[4])])];
 

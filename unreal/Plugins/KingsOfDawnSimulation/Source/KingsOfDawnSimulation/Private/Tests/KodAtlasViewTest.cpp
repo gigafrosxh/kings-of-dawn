@@ -103,6 +103,11 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 		TerrainVM->SetMapMode(EKodAtlasMapMode::Terrain);
 		TestTrue(TEXT("terrain mode"), TerrainVM->GetMapMode() == EKodAtlasMapMode::Terrain);
 		TestFalse(TEXT("no LOD in terrain mode"), TerrainVM->RenderDetail(Seam, Detail));
+		// #94: the details name the GEBCO dataset and the view, not Cliopatria borders.
+		TSharedRef<SKodAtlasPanel> TerrainPanel = SNew(SKodAtlasPanel).ViewModel(TerrainVM);
+		const TArray<FText> TD = TerrainPanel->GetDetailTexts();
+		TestTrue(TEXT("terrain dataset"), TD[1].ToString().StartsWith(TEXT("GEBCO")));
+		TestTrue(TEXT("terrain view"), TD[2].ToString().Contains(TEXT("GEBCO")));
 	}
 	{
 		// Climate mode (Köppen-Geiger 1991–2020): needs a raster, renders class colours, no LOD.
@@ -126,6 +131,11 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Cfb colour"), ClimatePixels[1024 * CW + 100], FKodAtlasViewModel::ClimateColor(15));
 		TestEqual(TEXT("sea colour"), ClimatePixels[1024 * CW + CW - 100], FColor(26, 46, 68));
 		TestFalse(TEXT("no LOD in climate mode"), ClimateVM->RenderDetail(Seam, Detail));
+		// #94: the details name the Köppen-Geiger dataset in climate mode.
+		TSharedRef<SKodAtlasPanel> ClimatePanel = SNew(SKodAtlasPanel).ViewModel(ClimateVM);
+		const TArray<FText> CD = ClimatePanel->GetDetailTexts();
+		TestTrue(TEXT("climate dataset"), CD[1].ToString().StartsWith(TEXT("Köppen-Geiger")));
+		TestTrue(TEXT("climate view"), CD[2].ToString().StartsWith(TEXT("Klima heute")));
 	}
 
 	// Land/sea basemap (#87): known points, every year (also in the 2026 gap).
