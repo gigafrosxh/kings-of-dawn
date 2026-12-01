@@ -20,6 +20,7 @@
 //! events, saves and hashes end to end.
 
 pub mod atlas;
+pub mod constitution;
 pub mod geography;
 pub mod person;
 pub mod polity;
