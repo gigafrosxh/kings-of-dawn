@@ -97,3 +97,32 @@ Im Modus „Staaten“ öffnet die Schaltfläche **Charaktereditor** (Reiter „
 - **Quellenstatus:** Personen sind „fiktiv“ oder „historisch“. „Historisch“ verlangt Quelle und Datensatz. Ein historischer Personendatensatz ist noch nicht eingebunden.
 
 UI-Smoke-Test: `KingsOfDawn.Person.EditorUi`. Paketprüfung: `-KodPersonCheck` gründet bei Bedarf einen Prüfstaat, erzeugt fiktive Personen, besetzt Herrscher- und Ministeramt und öffnet den Editor.
+
+## Ministerien und Verwaltung (F-12, v0.9)
+
+Im Modus „Staaten“ öffnet die Schaltfläche **Ministerien** (Reiter „Übersicht“ des Staats) das Ministerienpanel des gewählten Staats. **X** schließt es wieder. Alle Regeln prüft der Rust-Kern `kod-administration`.
+
+- **Verwaltung einrichten:** Ohne Verwaltung zeigt das Panel nur diese Schaltfläche. Die Staatskasse startet leer, denn Staatseinnahmen kommen erst mit dem Staatshaushalt (F-15). Szenarien setzen einen Eröffnungsbestand.
+- **Verwaltung:**
+  - Indikatoren I–IV: Verwaltungskapazität, Personalquote, Finanzierung und Steuerdurchsetzung.
+  - Details: Personal je Ministerium, Verwaltungskapazität, Budget, Staatskasse, Korruptionsrisiko, Föderalismus und Lokalautonomie.
+  - **Ressort: …** wählt das Ressort, **Ministerium gründen** legt es mit einer Zentralstelle an. Je Staat gibt es ein Ministerium pro Ressort.
+  - **Minister ernennen** macht die aktive Person aus dem Charaktereditor zum Minister des gewählten Ministeriums.
+  - **Budget ändern** wechselt zum Reiter Budget.
+- **Personal:** Ministerien und ihre Behörden mit Personal und Soll, Leistung, Personalquote und Korruptionsrisiko.
+  - **−10 % / +10 % Personal** und **Soll besetzen** wirken auf die gewählte Behörde.
+  - **Aufgabe: …** und **Behörde gründen** legen eine neue Behörde an. Steuerbehörden gehören ins Finanzministerium.
+  - **Behörde schließen**: Ein Ministerium behält mindestens eine Behörde.
+- **Budget:** Staatskasse mit Eröffnung, Einlagen und Zahlungen, Gehalt je Stelle, Budgets und Personalkosten je Ministerium, die letzten Buchungen.
+  - **−10 % / +10 %** und **= Personalkosten** ändern das Budget des gewählten Ministeriums.
+  - **Modus: Realismus/Sandbox**; im Sandbox-Modus zahlt **Einlage +10 Mio.** in die Kasse ein. Jede Einlage und jeder Moduswechsel wird protokolliert.
+- **Budget … bestätigen** verbucht die Budgets des Jahres aus der Staatskasse. Reicht die Kasse nicht, wird anteilig gekürzt. Jedes Jahr wird einmal gebucht.
+- **Regeln:**
+  - Leistung = Personalquote × Finanzierung × (1 − Korruptionsrisiko / 4). Fehlendes Personal senkt die Leistung.
+  - Korruptionsrisiko = Grundkorruption + Unterfinanzierung / 2 + Lokalautonomie / 10.
+  - Steuerdurchsetzung = Leistung der Steuerbehörden, gemindert um die halbe Lokalautonomie.
+  - Ein Ministerwechsel ändert nur die Verantwortlichkeit; Kasse, Budgets und Personal bleiben gleich. Minister sind lebende Personen des Staats (Herkunft oder Amt).
+  - Im Realismus-Modus haben Ressorts ein Mindestjahr: Bildung 1774, Wirtschaft 1800, Infrastruktur 1830, Gesundheit 1880. Es sind spielmechanische Näherungen.
+  - Diese Formeln sind Spielregeln, keine historischen Messwerte.
+
+UI-Smoke-Test: `KingsOfDawn.Administration.EditorUi`. Paketprüfung: `-KodAdministrationCheck` gründet bei Bedarf einen Prüfstaat, richtet die Verwaltung mit Eröffnungsbestand ein, besetzt drei Ministerien, ernennt mit `-KodPersonCheck` einen Finanzminister, verbucht das Budget des Jahres und öffnet das Panel.

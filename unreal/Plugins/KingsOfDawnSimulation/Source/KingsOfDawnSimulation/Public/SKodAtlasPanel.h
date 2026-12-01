@@ -102,6 +102,11 @@ public:
 	bool IsConstitutionOpen() const { return bConstitution; }
 	/** Visible detail lines of the constitution panel, for tests: Staatsform, Legislative, Exekutive, Gerichte, Amtszeit. */
 	TArray<FText> GetConstitutionTexts() const;
+	/** F-12 ministries panel (replaces the side panel in states mode while open). */
+	void SetAdministrationOpen(bool bOpen);
+	bool IsAdministrationOpen() const { return bAdministration; }
+	/** Visible indicator and detail lines of the ministries panel, for tests: Kapazität, Personal, Finanzierung, Steuern, Budget, Kasse. */
+	TArray<FText> GetAdministrationTexts() const;
 	/** Square close button of the editors ("X"); sized to its label (#119). */
 	TSharedRef<SWidget> MakeCloseButton(TFunction<void()> OnClick) const;
 	SLATE_BEGIN_ARGS(SKodAtlasPanel) {}
@@ -172,6 +177,13 @@ private:
 	FString ConstText;
 	FString ConstLegYes = TEXT("70");
 	FString ConstRefYes = TEXT("60");
+	/** F-12 ministries panel: open state, selected ministry and agency, portfolio and function to found. */
+	TSharedRef<SWidget> BuildAdministrationPanel() const;
+	bool bAdministration = false;
+	uint32 AdmMinistry = 0;
+	uint32 AdmAgency = 0;
+	uint8 AdmPortfolio = 0;
+	uint8 AdmFunction = 0;
 	/** Brushes stay alive while shown; keyed by content. */
 	mutable TMap<FString, TSharedPtr<struct FSlateDynamicImageBrush>> SymbolBrushes;
 

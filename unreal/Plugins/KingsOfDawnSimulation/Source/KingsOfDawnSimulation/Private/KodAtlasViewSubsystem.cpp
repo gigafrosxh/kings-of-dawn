@@ -10,6 +10,7 @@
 #include "KodAtlasViewModel.h"
 #include "KodGeoEditor.h"
 #include "KodConstitutionRegistry.h"
+#include "KodAdministrationRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -175,6 +176,57 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						}
 					}
 				}
+				TSharedPtr<FKodAdministrationRegistry> Administration = MakeShared<FKodAdministrationRegistry>();
+				if (Administration->Create())
+				{
+					ViewModel->SetAdministrationRegistry(Administration);
+					// Packaged-game check of F-12: -KodAdministrationCheck founds an exile polity (if none),
+					// establishes its civil service, staffs three ministries, appoints a minister and
+					// books the budget of the year.
+					if (FParse::Param(FCommandLine::Get(), TEXT("KodAdministrationCheck")))
+					{
+						if (!Polities->Find(Polities->GetActive()))
+						{
+							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+						}
+						const uint32 State = Polities->GetActive();
+						constexpr int64 Salary = 2000;
+						if (Administration->Establish(State, 142000000, Salary, 10, 2, 40))
+						{
+							struct FSeed { uint8 Portfolio; uint32 Needed; uint32 Staff; };
+							const FSeed Seeds[] = {{KodPortfolio::Interior, 20000, 18400}, {KodPortfolio::Finance, 4000, 3600}, {KodPortfolio::Education, 25000, 24100}};
+							for (const FSeed& Seed : Seeds)
+							{
+								uint32 Ministry = 0;
+								if (Administration->FoundMinistry(State, Seed.Portfolio, FKodAdministrationRegistry::DefaultMinistryName(Seed.Portfolio), Seed.Needed, &Ministry))
+								{
+									const FKodMinistryInfo* M = Administration->Find(State)->Ministry(Ministry);
+									Administration->SetStaff(M->Agencies[0].Id, Seed.Staff);
+									int64 Staff = Seed.Staff;
+									if (Seed.Portfolio == KodPortfolio::Finance)
+									{
+										uint32 Tax = 0;
+										Administration->FoundAgency(Ministry, TEXT("Steuerverwaltung"), 1, 6000, &Tax);
+										Administration->SetStaff(Tax, 6000);
+										Staff += 6000;
+									}
+									Administration->SetBudget(Ministry, Staff * Salary);
+								}
+							}
+							if (const FKodPersonRegistry* People = ViewModel->GetPersonRegistry())
+							{
+								const FKodServiceInfo* Svc = Administration->Find(State);
+								const FKodMinistryInfo* Fin = Svc ? Svc->ByPortfolio(KodPortfolio::Finance) : nullptr;
+								const FKodPersonInfo* First = People->GetPersons().FindByPredicate([State](const FKodPersonInfo& P) { return P.Origin == State; });
+								if (Fin && First)
+								{
+									Administration->AppointMinister(People, Fin->Id, First->Id);
+								}
+							}
+							Administration->Settle(State);
+						}
+					}
+				}
 			}
 		}
 	}
@@ -224,6 +276,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (FParse::Param(FCommandLine::Get(), TEXT("KodConstitutionCheck")))
 	{
 		Panel->SetConstitutionOpen(true);
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("KodAdministrationCheck")))
+	{
+		Panel->SetAdministrationOpen(true);
 	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);

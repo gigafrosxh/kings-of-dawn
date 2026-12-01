@@ -4,6 +4,7 @@
 #include "KodGeoEditor.h"
 #include "KodPolityRegistry.h"
 #include "KodConstitutionRegistry.h"
+#include "KodAdministrationRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
 #include "kod_ffi.h"
@@ -104,6 +105,10 @@ bool FKodAtlasViewModel::SetYear(int32 NewYear)
 	if (ConstitutionRegistry)
 	{
 		ConstitutionRegistry->SetYear(Year);
+	}
+	if (AdministrationRegistry)
+	{
+		AdministrationRegistry->SetYear(Year);
 	}
 	return Refresh();
 }
@@ -282,6 +287,25 @@ FKodAtlasViewModel::~FKodAtlasViewModel()
 	{
 		ConstitutionRegistry->OnChanged().Remove(ConstitutionChangedHandle);
 	}
+	if (AdministrationRegistry)
+	{
+		AdministrationRegistry->OnChanged().Remove(AdministrationChangedHandle);
+	}
+}
+
+void FKodAtlasViewModel::SetAdministrationRegistry(TSharedPtr<FKodAdministrationRegistry> Registry)
+{
+	if (AdministrationRegistry)
+	{
+		AdministrationRegistry->OnChanged().Remove(AdministrationChangedHandle);
+	}
+	AdministrationRegistry = MoveTemp(Registry);
+	if (AdministrationRegistry)
+	{
+		AdministrationRegistry->SetYear(Year);
+		AdministrationChangedHandle = AdministrationRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
 }
 
 void FKodAtlasViewModel::SetConstitutionRegistry(TSharedPtr<FKodConstitutionRegistry> Registry)
