@@ -1,0 +1,10 @@
+[package]
+name = "kod-legislation"
+version = "0.1.0"
+description = "F-10 legislation: laws as structured clauses with rule parameters, addressees, scope, enforcement and sanctions; drafts, introduction, legislative votes, effective dates, repeal, norm conflicts and the policy in force at a date."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
