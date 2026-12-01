@@ -17,6 +17,7 @@ kod-administration = { path = "../administration" }
 kod-atlas = { path = "../atlas" }
 kod-constitution = { path = "../constitution" }
 kod-geography = { path = "../geography" }
+kod-legislation = { path = "../legislation" }
 kod-person = { path = "../person" }
 kod-polity = { path = "../polity" }
 kod-scenario = { path = "../scenario" }

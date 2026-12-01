@@ -101,6 +101,26 @@ unsafe fn with_handle(
     status
 }
 
+impl KodAdministration {
+    /// Read-only state for other adapters (legislation previews and applies effects).
+    pub(crate) fn state(&self) -> &AdministrationState {
+        self.sim.state()
+    }
+}
+
+/// Runs one administration command for another adapter (one tick, code out).
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+pub(crate) unsafe fn submit(
+    h: *mut KodAdministration,
+    command: AdministrationCommand,
+    out_code: *mut u32,
+) -> KodStatus {
+    // SAFETY: forwarded.
+    unsafe { run_plain(h, command, out_code) }
+}
+
 fn new_handle(sim: Simulation<AdministrationDomain>) -> *mut KodAdministration {
     let sequence = sim.last_sequence(ActorId::new(1)).unwrap_or(0);
     Box::into_raw(Box::new(KodAdministration {

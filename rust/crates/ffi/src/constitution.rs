@@ -237,6 +237,13 @@ unsafe fn with_handle(
     status
 }
 
+impl KodConstitution {
+    /// Read-only state for other adapters (legislation checks the legislate power).
+    pub(crate) fn state(&self) -> &ConstitutionState {
+        self.sim.state()
+    }
+}
+
 fn new_handle(sim: Simulation<ConstitutionDomain>) -> *mut KodConstitution {
     let sequence = sim.last_sequence(ActorId::new(1)).unwrap_or(0);
     Box::into_raw(Box::new(KodConstitution {

@@ -141,6 +141,11 @@ typedef struct KodConstitution KodConstitution;
 typedef struct KodGeo KodGeo;
 
 /**
+ * Opaque legislation registry handle.
+ */
+typedef struct KodLegislation KodLegislation;
+
+/**
  * Opaque person registry handle.
  */
 typedef struct KodPerson KodPerson;
@@ -358,6 +363,62 @@ typedef struct KodConstitutionChange {
    */
   size_t body_len;
 } KodConstitutionChange;
+
+/**
+ * One clause of a law.
+ */
+typedef struct KodLawClause {
+  /**
+   * Parameter tag 0..=3.
+   */
+  uint8_t parameter;
+  /**
+   * Value (percent, money per day, years or months).
+   */
+  int64_t value;
+  /**
+   * Addressee tag 0..=5.
+   */
+  uint8_t addressee;
+  /**
+   * Province (F-04 unit id); 0 = national.
+   */
+  uint32_t province;
+  /**
+   * Enforcement level 0..=100.
+   */
+  uint8_t enforcement;
+  /**
+   * Sanction tag 0..=2.
+   */
+  uint8_t sanction;
+  /**
+   * Fine amount or prison months.
+   */
+  int64_t sanction_value;
+} KodLawClause;
+
+/**
+ * Policy in force; -1 where no law sets the parameter.
+ */
+typedef struct KodPolicy {
+  /**
+   * Income tax %.
+   */
+  int32_t income_tax;
+  /**
+   * Minimum wage per day.
+   */
+  int64_t minimum_wage;
+  /**
+   * Compulsory schooling years.
+   */
+  int32_t schooling;
+  /**
+   * Conscription months.
+   */
+  int32_t conscription;
+} KodPolicy;
 
 /**
  * Attributes of a person for create and edit. Strings are UTF-8 with explicit
@@ -1360,6 +1421,222 @@ enum KodStatus kod_geo_load(uint32_t abi_version,
                             const uint8_t *data,
                             size_t len,
                             struct KodGeo **out);
+
+/**
+ * Creates an empty legislation registry (realism mode).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_legislation_create(uint32_t abi_version, struct KodLegislation **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_legislation_destroy(struct KodLegislation *h);
+
+/**
+ * Creates a draft; `out_law` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `title` valid for `len`; arrays valid for their counts;
+ * outputs null or valid.
+ */
+enum KodStatus kod_legislation_draft(struct KodLegislation *h,
+                                     uint32_t polity,
+                                     const uint8_t *title,
+                                     size_t len,
+                                     const struct KodLawClause *clauses,
+                                     size_t count,
+                                     const uint32_t *repeals,
+                                     size_t repeal_count,
+                                     int32_t year,
+                                     uint8_t month,
+                                     uint8_t day,
+                                     uint32_t *out_code,
+                                     uint32_t *out_law);
+
+/**
+ * Replaces the content of a draft.
+ *
+ * # Safety
+ * As [`kod_legislation_draft`].
+ */
+enum KodStatus kod_legislation_edit(struct KodLegislation *h,
+                                    uint32_t law,
+                                    const uint8_t *title,
+                                    size_t len,
+                                    const struct KodLawClause *clauses,
+                                    size_t count,
+                                    const uint32_t *repeals,
+                                    size_t repeal_count,
+                                    int32_t year,
+                                    uint8_t month,
+                                    uint8_t day,
+                                    uint32_t *out_code);
+
+/**
+ * Introduces a draft. With a constitution handle the organ `by` must hold
+ * the legislate power in that year (code 1 otherwise); without one the check
+ * is skipped.
+ *
+ * # Safety
+ * `h` live handle; `constitution` null or live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_legislation_introduce(struct KodLegislation *h,
+                                         struct KodConstitution *constitution,
+                                         uint32_t law,
+                                         uint8_t by,
+                                         int32_t year,
+                                         uint8_t month,
+                                         uint8_t day,
+                                         uint32_t *out_code);
+
+/**
+ * Records the vote (seats) on an introduced law; a majority enacts it with
+ * its effective date.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_legislation_vote(struct KodLegislation *h,
+                                    uint32_t law,
+                                    uint16_t yes,
+                                    uint16_t no,
+                                    uint16_t abstain,
+                                    int32_t year,
+                                    uint8_t month,
+                                    uint8_t day,
+                                    uint32_t *out_code);
+
+/**
+ * Withdraws a draft or an introduced law.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_legislation_withdraw(struct KodLegislation *h,
+                                        uint32_t law,
+                                        int32_t year,
+                                        uint8_t month,
+                                        uint8_t day,
+                                        uint32_t *out_code);
+
+/**
+ * Sandbox only: enacts a draft or introduced law without vote; logged.
+ * Code 1 in realism mode.
+ *
+ * # Safety
+ * `h` live handle; `reason` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_legislation_override(struct KodLegislation *h,
+                                        uint32_t law,
+                                        const uint8_t *reason,
+                                        size_t len,
+                                        int32_t year,
+                                        uint8_t month,
+                                        uint8_t day,
+                                        uint32_t *out_code);
+
+/**
+ * Switches between realism (0) and sandbox (1); logged.
+ *
+ * # Safety
+ * `h` live handle; `reason` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_legislation_set_mode(struct KodLegislation *h,
+                                        uint8_t mode,
+                                        const uint8_t *reason,
+                                        size_t len,
+                                        int32_t year,
+                                        uint8_t month,
+                                        uint8_t day,
+                                        uint32_t *out_code);
+
+/**
+ * Policy in force in a polity (province 0 = national) at a date.
+ *
+ * # Safety
+ * `h` live handle; `out` valid for writes.
+ */
+enum KodStatus kod_legislation_policy(struct KodLegislation *h,
+                                      uint32_t polity,
+                                      uint32_t province,
+                                      int32_t year,
+                                      uint8_t month,
+                                      uint8_t day,
+                                      struct KodPolicy *out);
+
+/**
+ * Applies the laws in force at the date to the civil service of the polity
+ * (F-12): a minimum wage raises the salary per post to its floor. Code 2
+ * without civil service, 0 otherwise; `out_salary` receives the salary.
+ *
+ * # Safety
+ * `h`, `adm` live handles; outputs null or valid.
+ */
+enum KodStatus kod_legislation_sync_administration(struct KodLegislation *h,
+                                                   struct KodAdministration *adm,
+                                                   uint32_t polity,
+                                                   int32_t year,
+                                                   uint8_t month,
+                                                   uint8_t day,
+                                                   uint32_t *out_code,
+                                                   int64_t *out_salary);
+
+/**
+ * Copies the impact preview of a law (two-call pattern). `adm` may be null.
+ *
+ * # Safety
+ * `h` live handle; `adm` null or live handle; `buf` null or valid for `cap`;
+ * `out_len` valid.
+ */
+enum KodStatus kod_legislation_preview_json(struct KodLegislation *h,
+                                            struct KodAdministration *adm,
+                                            uint32_t law,
+                                            uint8_t *buf,
+                                            size_t cap,
+                                            size_t *out_len);
+
+/**
+ * Copies the JSON view for one polity (0 = all) at a date (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_legislation_view_json(struct KodLegislation *h,
+                                         uint32_t polity,
+                                         int32_t year,
+                                         uint8_t month,
+                                         uint8_t day,
+                                         uint8_t *buf,
+                                         size_t cap,
+                                         size_t *out_len);
+
+/**
+ * Serialises the registry (save container v1, schema `kod.legislation`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_legislation_save(struct KodLegislation *h,
+                                    uint8_t *buf,
+                                    size_t cap,
+                                    size_t *out_len);
+
+/**
+ * Restores a registry from `kod_legislation_save` output (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_legislation_load(uint32_t abi_version,
+                                    const uint8_t *data,
+                                    size_t len,
+                                    struct KodLegislation **out);
 
 /**
  * Creates an empty person registry.

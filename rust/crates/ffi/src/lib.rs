@@ -23,6 +23,7 @@ pub mod administration;
 pub mod atlas;
 pub mod constitution;
 pub mod geography;
+pub mod legislation;
 pub mod person;
 pub mod polity;
 pub mod scenario;
