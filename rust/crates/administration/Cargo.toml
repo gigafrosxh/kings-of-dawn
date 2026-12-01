@@ -1,0 +1,10 @@
+[package]
+name = "kod-administration"
+version = "0.1.0"
+description = "F-12 administration: ministries, agencies, civil service staff and budgets, booked budget payments, administrative capacity, corruption risk, tax enforcement, federalism and local autonomy."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
