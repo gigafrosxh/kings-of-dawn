@@ -9,6 +9,7 @@ class FKodGeoEditor;
 class FKodPolityRegistry;
 class FKodSymbolRegistry;
 class FKodPersonRegistry;
+class FKodConstitutionRegistry;
 
 /** Which territory layer the map colours. */
 enum class EKodAtlasLayer : uint8
@@ -141,6 +142,9 @@ public:
 	/** Attaches the F-08 person registry (character editor in states mode). */
 	void SetPersonRegistry(TSharedPtr<FKodPersonRegistry> Registry);
 	FKodPersonRegistry* GetPersonRegistry() const { return PersonRegistry.Get(); }
+	/** Attaches the F-07 constitution registry (constitution panel in states mode; follows the year). */
+	void SetConstitutionRegistry(TSharedPtr<FKodConstitutionRegistry> Registry);
+	FKodConstitutionRegistry* GetConstitutionRegistry() const { return ConstitutionRegistry.Get(); }
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
 	uint32 ProvinceOf(uint32 Unit) const;
 	/** All F-04 provinces (territory ids of F-05). */
@@ -241,6 +245,8 @@ private:
 	FDelegateHandle SymbolChangedHandle;
 	TSharedPtr<FKodPersonRegistry> PersonRegistry;
 	FDelegateHandle PersonChangedHandle;
+	TSharedPtr<FKodConstitutionRegistry> ConstitutionRegistry;
+	FDelegateHandle ConstitutionChangedHandle;
 	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;

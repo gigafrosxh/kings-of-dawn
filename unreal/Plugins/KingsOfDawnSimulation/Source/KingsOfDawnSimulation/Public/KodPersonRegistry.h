@@ -99,6 +99,8 @@ public:
 
 	bool Create();
 	bool IsValid() const { return Handle != nullptr; }
+	/** Raw handle for read-only checks of other adapters (constitution). */
+	KodPerson* GetHandle() const { return Handle; }
 
 	const TArray<FKodPersonInfo>& GetPersons() const { return Persons; }
 	const TArray<FKodOfficeInfo>& GetOffices() const { return Offices; }

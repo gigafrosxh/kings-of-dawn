@@ -9,6 +9,7 @@
 #include "KodAtlas.h"
 #include "KodAtlasViewModel.h"
 #include "KodGeoEditor.h"
+#include "KodConstitutionRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -153,6 +154,27 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						}
 					}
 				}
+				TSharedPtr<FKodConstitutionRegistry> Constitutions = MakeShared<FKodConstitutionRegistry>();
+				if (Constitutions->Create())
+				{
+					ViewModel->SetConstitutionRegistry(Constitutions);
+					// Packaged-game check of F-07: -KodConstitutionCheck founds an exile polity (if none),
+					// gives it the federal template and adopts one article by its own procedure.
+					if (FParse::Param(FCommandLine::Get(), TEXT("KodConstitutionCheck")))
+					{
+						if (!Polities->Find(Polities->GetActive()))
+						{
+							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+						}
+						const uint32 State = Polities->GetActive();
+						uint32 Amendment = 0;
+						if (Constitutions->Establish(State, 4)
+							&& Constitutions->Propose(State, KodOrgan::Legislature, FKodConstChange::AddArticle(TEXT("Neutralität"), TEXT("Der Staat tritt keinem militärischen Bündnis bei.")), &Amendment))
+						{
+							Constitutions->Decide(Amendment, 72, 58);
+						}
+					}
+				}
 			}
 		}
 	}
@@ -198,6 +220,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (FParse::Param(FCommandLine::Get(), TEXT("KodPersonCheck")))
 	{
 		Panel->SetPersonEditorOpen(true);
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("KodConstitutionCheck")))
+	{
+		Panel->SetConstitutionOpen(true);
 	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);
