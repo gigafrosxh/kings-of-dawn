@@ -2,6 +2,7 @@
 
 #include "KodAtlasViewModel.h"
 #include "KodConstitutionRegistry.h"
+#include "KodAdministrationRegistry.h"
 #include "KodGeoEditor.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
@@ -679,6 +680,12 @@ void SKodAtlasPanel::Rebuild()
 		Side->AddSlot().AutoHeight()[BuildPersonPanel()];
 		return;
 	}
+	// F-12: the ministries panel likewise replaces the side panel (mockup F-12).
+	if (bAdministration && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetAdministrationRegistry() && VM.GetPolityRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildAdministrationPanel()];
+		return;
+	}
 	// F-07: the constitution panel likewise replaces the side panel (mockup F-07).
 	if (bConstitution && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetConstitutionRegistry() && VM.GetPolityRegistry())
 	{
@@ -1205,6 +1212,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		{
 			Actions->AddSlot(1, 2)[MakeButton(LOCTEXT("POpenConstitution", "Verfassung"), [Self]() { Self->SetConstitutionOpen(true); })];
 		}
+		if (VM.GetAdministrationRegistry() && Active)
+		{
+			Actions->AddSlot(0, 3)[MakeButton(LOCTEXT("POpenAdministration", "Ministerien"), [Self]() { Self->SetAdministrationOpen(true); })];
+		}
 		break;
 	case EKodPolityTab::Identity:
 		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
@@ -1543,6 +1554,7 @@ void SKodAtlasPanel::SetPersonEditorOpen(bool bOpen)
 {
 	bPersonEditor = bOpen;
 	bConstitution = bConstitution && !bOpen;
+	bAdministration = bAdministration && !bOpen;
 	PersonMessage.Reset();
 	Rebuild();
 }
@@ -1847,6 +1859,7 @@ void SKodAtlasPanel::SetConstitutionOpen(bool bOpen)
 {
 	bConstitution = bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
+	bAdministration = bAdministration && !bOpen;
 	Rebuild();
 }
 
@@ -2165,6 +2178,331 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildConstitutionPanel() const
 			}), true)
 		];
 	}
+	return Box;
+}
+
+// ---------------------------------------------------------------- F-12 ministries panel
+
+void SKodAtlasPanel::SetAdministrationOpen(bool bOpen)
+{
+	bAdministration = bOpen;
+	bPersonEditor = bPersonEditor && !bOpen;
+	bConstitution = bConstitution && !bOpen;
+	Rebuild();
+}
+
+TArray<FText> SKodAtlasPanel::GetAdministrationTexts() const
+{
+	TArray<FText> Out;
+	const FKodAdministrationRegistry* Reg = ViewModel.IsValid() ? ViewModel->GetAdministrationRegistry() : nullptr;
+	const FKodPolityRegistry* Polities = ViewModel.IsValid() ? ViewModel->GetPolityRegistry() : nullptr;
+	const FKodServiceInfo* S = Reg && Polities ? Reg->Find(Polities->GetActive()) : nullptr;
+	if (!S)
+	{
+		return Out;
+	}
+	auto Pct = [](uint8 V) { return FText::Format(LOCTEXT("APct", "{0} %"), FText::AsNumber(V)); };
+	Out.Add(Pct(S->Capacity.Capacity));
+	Out.Add(Pct(S->Capacity.Staffing));
+	Out.Add(Pct(S->Capacity.Funding));
+	Out.Add(Pct(S->Capacity.TaxEnforcement));
+	Out.Add(FKodAdministrationRegistry::MoneyText(S->Capacity.Budget));
+	Out.Add(FKodAdministrationRegistry::MoneyText(S->Treasury));
+	return Out;
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildAdministrationPanel() const
+{
+	using R = FKodAdministrationRegistry;
+	FKodAtlasViewModel& VM = *ViewModel;
+	FKodAdministrationRegistry& Reg = *VM.GetAdministrationRegistry();
+	const FKodPolityRegistry& Polities = *VM.GetPolityRegistry();
+	const FKodPolityInfo* Polity = Polities.Find(Polities.GetActive());
+	const uint32 PolityId = Polity ? Polity->Id : 0;
+	const FKodServiceInfo* S = Reg.Find(PolityId);
+	SKodAtlasPanel* Self = const_cast<SKodAtlasPanel*>(this);
+	TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	auto WithReg = [Weak](TFunction<void(FKodAdministrationRegistry&)> Body)
+	{
+		return [Weak, Body]() { if (auto P = Weak.Pin()) if (FKodAdministrationRegistry* X = P->GetAdministrationRegistry()) Body(*X); };
+	};
+	auto Redraw = [Self]() { Self->Rebuild(); };
+	auto SubHeader = [](const FText& T)
+	{
+		return SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 5.f))
+			[SNew(STextBlock).Text(T).Font(KodStyle::Font(11, true)).ColorAndOpacity(KodStyle::Brass)];
+	};
+	auto Note = [](const FText& T, bool bWarn = false)
+	{
+		return SNew(STextBlock).Text(T).Font(KodStyle::Font(9)).ColorAndOpacity(bWarn ? KodStyle::Warning : KodStyle::TextDim).AutoWrapText(true);
+	};
+	auto Pct = [](int32 V) { return FText::Format(LOCTEXT("APct2", "{0} %"), FText::AsNumber(V)); };
+	auto Num = [](int64 V) { return FText::AsNumber(V); };
+	// Indicator bar of the mockup: label, filled share, percentage.
+	auto Bar = [](const FText& Label, uint8 Value)
+	{
+		const float Fill = FMath::Clamp(Value / 100.f, 0.f, 1.f);
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(2.f, 3.f, 6.f, 3.f)
+			[SNew(SBox).WidthOverride(96.f)[SNew(STextBlock).Text(Label).Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim)]]
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				SNew(SBox).HeightOverride(12.f)
+				[
+					SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Panel).Padding(1.f)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(FMath::Max(Fill, 0.0001f))
+						[SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(FLinearColor(0.42f, 0.52f, 0.32f, 1.f))]
+						+ SHorizontalBox::Slot().FillWidth(FMath::Max(1.f - Fill, 0.0001f))[SNullWidget::NullWidget]
+					]
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6.f, 3.f, 2.f, 3.f)
+			[SNew(SBox).WidthOverride(36.f).HAlign(HAlign_Right)[SNew(STextBlock).Text(FText::Format(LOCTEXT("ABarPct", "{0} %"), FText::AsNumber(Value))).Font(KodStyle::Font(9, true)).ColorAndOpacity(KodStyle::Text)]];
+	};
+
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+	[
+		SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[SNew(STextBlock).Text(LOCTEXT("ATitle", "Ministerien")).Font(KodStyle::Font(13, true)).ColorAndOpacity(KodStyle::Brass)]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[MakeCloseButton([Self]() { Self->SetAdministrationOpen(false); })]
+		]
+	];
+	TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(2.f);
+	const FText TabNames[] = {LOCTEXT("ATabAdmin", "Verwaltung"), LOCTEXT("ATabStaff", "Personal"), LOCTEXT("ATabBudget", "Budget")};
+	for (uint8 T = 0; T < 3; ++T)
+	{
+		Tabs->AddSlot(T, 0)[MakeButton(TabNames[T], WithReg([T](FKodAdministrationRegistry& X) { X.SetTab(static_cast<EKodAdministrationTab>(T)); }), Reg.GetTab() == static_cast<EKodAdministrationTab>(T))];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)[Tabs];
+
+	if (!S)
+	{
+		// Empty state: establish the civil service. Revenue comes with F-15, so the treasury starts empty.
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("ANoService", "Verwaltung"))];
+		Box->AddSlot().AutoHeight().Padding(2.f, 6.f)[Note(Polity
+			? FText::Format(LOCTEXT("ANone", "{0} hat noch keine Verwaltung. Die Staatskasse startet leer; Einnahmen kommen mit dem Staatshaushalt (F-15)."), FText::FromString(Polity->Name))
+			: LOCTEXT("ANoPolity", "Zuerst einen Staat wählen."))];
+		if (Polity)
+		{
+			Box->AddSlot().AutoHeight().Padding(0.f, 4.f)
+			[MakeButton(LOCTEXT("AEstablish", "Verwaltung einrichten"), WithReg([PolityId](FKodAdministrationRegistry& X) { X.Establish(PolityId, 0, 1000, 10, 0, 10); }), true)];
+		}
+		if (!Reg.GetMessage().IsEmpty())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];
+		}
+		return Box;
+	}
+
+	// Selected ministry and agency (defaults: first of each).
+	const FKodMinistryInfo* Sel = S->Ministry(AdmMinistry);
+	if (!Sel && S->Ministries.Num() > 0)
+	{
+		Sel = &S->Ministries[0];
+	}
+	const uint32 SelId = Sel ? Sel->Id : 0;
+	const FKodAgencyInfo* Agency = Sel ? Sel->Agencies.FindByPredicate([this](const FKodAgencyInfo& A) { return A.Id == AdmAgency; }) : nullptr;
+	if (!Agency && Sel && Sel->Agencies.Num() > 0)
+	{
+		Agency = &Sel->Agencies[0];
+	}
+	const FKodPersonRegistry* Persons = VM.GetPersonRegistry();
+	auto MinisterName = [Persons](uint32 Id)
+	{
+		const FKodPersonInfo* P = Persons && Id ? Persons->Find(Id) : nullptr;
+		return P ? FText::FromString(P->Name) : (Id ? FText::Format(LOCTEXT("APersonId", "Person {0}"), FText::AsNumber(Id)) : LOCTEXT("AVacant", "vakant"));
+	};
+	auto MinistryList = [&]()
+	{
+		TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+		for (const FKodMinistryInfo& M : S->Ministries)
+		{
+			const uint32 Id = M.Id;
+			List->AddSlot().AutoHeight().Padding(0.f, 1.f)
+			[MakeButton(FText::Format(LOCTEXT("AMinRow", "{0} · {1} / {2} Personal"), FText::FromString(M.Name), Num(M.Staff), Num(M.StaffNeeded)),
+				[Self, Redraw, Id]() { Self->AdmMinistry = Id; Self->AdmAgency = 0; Redraw(); }, Id == SelId)];
+		}
+		if (S->Ministries.Num() == 0)
+		{
+			List->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(LOCTEXT("ANoMinistries", "Noch keine Ministerien. Ressort wählen und gründen."))];
+		}
+		return List;
+	};
+
+	if (Reg.GetTab() == EKodAdministrationTab::Administration)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("AIndicators", "Indikatoren"))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)
+		[
+			SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Section).Padding(8.f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Bar(LOCTEXT("ABarCap", "I · Kapazität"), S->Capacity.Capacity)]
+				+ SVerticalBox::Slot().AutoHeight()[Bar(LOCTEXT("ABarStaff", "II · Personal"), S->Capacity.Staffing)]
+				+ SVerticalBox::Slot().AutoHeight()[Bar(LOCTEXT("ABarFunding", "III · Finanzierung"), S->Capacity.Funding)]
+				+ SVerticalBox::Slot().AutoHeight()[Bar(LOCTEXT("ABarTax", "IV · Steuern"), S->Capacity.TaxEnforcement)]
+			]
+		];
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("ADetails", "Details"))];
+		TSharedRef<SVerticalBox> Details = SNew(SVerticalBox);
+		for (const FKodMinistryInfo& M : S->Ministries)
+		{
+			Details->AddSlot().AutoHeight()[Row(FText::FromString(M.Name), FText::Format(LOCTEXT("AStaffVal", "{0} Personal"), Num(M.Staff)), M.Staffing < 100)];
+		}
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("ACapacity", "Verwaltungskapazität"), Pct(S->Capacity.Capacity))];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("ABudget", "Budget"), R::MoneyText(S->Capacity.Budget), S->Capacity.Budget > S->Treasury)];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("ATreasury", "Staatskasse"), R::MoneyText(S->Treasury))];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("ACorruption", "Korruptionsrisiko"), Pct(S->Capacity.CorruptionRisk), S->Capacity.CorruptionRisk >= 30)];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AFederalism", "Föderalismus"), FText::Format(LOCTEXT("AFedVal", "{0} · Autonomie {1} %"), R::FederalismName(S->Federalism), FText::AsNumber(S->Autonomy)))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[Details];
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("AActions", "Aktionen"))];
+		TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(2.f);
+		const uint8 Portfolio = AdmPortfolio % KodPortfolio::Count;
+		Actions->AddSlot(0, 0)[MakeButton(FText::Format(LOCTEXT("APortfolio", "Ressort: {0}"), R::PortfolioName(Portfolio)), [Self, Redraw]() { Self->AdmPortfolio = (Self->AdmPortfolio + 1) % KodPortfolio::Count; Redraw(); })];
+		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("AFound", "Ministerium gründen"), WithReg([Self, PolityId, Portfolio](FKodAdministrationRegistry& X)
+		{
+			uint32 Id = 0;
+			if (X.FoundMinistry(PolityId, Portfolio, R::DefaultMinistryName(Portfolio), 1000, &Id))
+			{
+				Self->AdmMinistry = Id;
+			}
+		}))];
+		const uint32 Active = Persons ? Persons->GetActive() : 0;
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("AAppoint", "Minister ernennen"), WithReg([Persons, SelId, Active](FKodAdministrationRegistry& X) { X.AppointMinister(Persons, SelId, Active); }))];
+		Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("AEditBudget", "Budget ändern"), WithReg([](FKodAdministrationRegistry& X) { X.SetTab(EKodAdministrationTab::Budget); }))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Actions];
+		if (Sel)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(FText::Format(LOCTEXT("AMinisterOf", "{0}: Minister {1} · Aktive Person: {2}"), FText::FromString(Sel->Name), MinisterName(Sel->Minister), MinisterName(Active)))];
+		}
+	}
+	else if (Reg.GetTab() == EKodAdministrationTab::Staff)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("AMinistries", "Ministerien"))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[MinistryList()];
+		if (Sel)
+		{
+			Box->AddSlot().AutoHeight()[SubHeader(FText::Format(LOCTEXT("AAgenciesOf", "Behörden · {0}"), FText::FromString(Sel->Name)))];
+			TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+			for (const FKodAgencyInfo& A : Sel->Agencies)
+			{
+				const uint32 Id = A.Id;
+				List->AddSlot().AutoHeight().Padding(0.f, 1.f)
+				[MakeButton(FText::Format(LOCTEXT("AAgencyRow", "{0} ({1}) · {2} / {3}"), FText::FromString(A.Name), R::FunctionName(A.Function), Num(A.Staff), Num(A.StaffNeeded)),
+					[Self, Redraw, Id]() { Self->AdmAgency = Id; Redraw(); }, Agency && Agency->Id == Id)];
+			}
+			Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[List];
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("APerformance", "Leistung"), Pct(Sel->Performance), Sel->Performance < 50)];
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("AStaffing", "Personalquote"), Pct(Sel->Staffing), Sel->Staffing < 100)];
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("ARisk", "Korruptionsrisiko"), Pct(Sel->CorruptionRisk), Sel->CorruptionRisk >= 30)];
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("AMinister", "Minister"), MinisterName(Sel->Minister))];
+			TSharedRef<SUniformGridPanel> Edit = SNew(SUniformGridPanel).SlotPadding(2.f);
+			if (Agency)
+			{
+				const uint32 AgencyId = Agency->Id;
+				const int64 Staff = Agency->Staff;
+				const int64 Needed = Agency->StaffNeeded;
+				auto SetStaff = [WithReg, AgencyId](int64 V) { return WithReg([AgencyId, V](FKodAdministrationRegistry& X) { X.SetStaff(AgencyId, static_cast<uint32>(FMath::Clamp<int64>(V, 0, 10000000))); }); };
+				Edit->AddSlot(0, 0)[MakeButton(LOCTEXT("AHireLess", "−10 % Personal"), SetStaff(Staff - FMath::Max<int64>(1, Needed / 10)))];
+				Edit->AddSlot(1, 0)[MakeButton(LOCTEXT("AHireMore", "+10 % Personal"), SetStaff(Staff + FMath::Max<int64>(1, Needed / 10)))];
+				Edit->AddSlot(2, 0)[MakeButton(LOCTEXT("AHireFull", "Soll besetzen"), SetStaff(Needed))];
+			}
+			const uint8 Function = AdmFunction % KodFunctionCount;
+			Edit->AddSlot(0, 1)[MakeButton(FText::Format(LOCTEXT("AFunction", "Aufgabe: {0}"), R::FunctionName(Function)), [Self, Redraw]() { Self->AdmFunction = (Self->AdmFunction + 1) % KodFunctionCount; Redraw(); })];
+			Edit->AddSlot(1, 1)[MakeButton(LOCTEXT("AFoundAgency", "Behörde gründen"), WithReg([Self, SelId, Function](FKodAdministrationRegistry& X)
+			{
+				uint32 Id = 0;
+				if (X.FoundAgency(SelId, R::FunctionName(Function).ToString(), Function, 500, &Id))
+				{
+					Self->AdmAgency = Id;
+				}
+			}))];
+			if (Agency && Sel->Agencies.Num() > 1)
+			{
+				const uint32 AgencyId = Agency->Id;
+				Edit->AddSlot(2, 1)[MakeButton(LOCTEXT("ACloseAgency", "Behörde schließen"), WithReg([AgencyId](FKodAdministrationRegistry& X) { X.CloseAgency(AgencyId); }))];
+			}
+			Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Edit];
+		}
+	}
+	else
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("ATreasuryHead", "Staatskasse"))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("ATreasury2", "Bestand"), R::MoneyText(S->Treasury))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("AOpening", "Eröffnung · Einlagen · Zahlungen"), FText::Format(LOCTEXT("AFlows", "{0} · {1} · {2}"), R::MoneyText(S->Opening), R::MoneyText(S->Deposits), R::MoneyText(S->Payments)))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("ASalary", "Gehalt je Stelle und Jahr"), Num(S->Salary))];
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("ABudgets", "Budgets"))];
+		TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+		for (const FKodMinistryInfo& M : S->Ministries)
+		{
+			const uint32 Id = M.Id;
+			const FText Paid = M.PaidYear == MIN_int32 ? LOCTEXT("ANotPaid", "noch nicht verbucht")
+				: FText::Format(LOCTEXT("APaid", "gezahlt {0} ({1}) · Finanzierung {2} %"), R::MoneyText(M.Paid), FText::AsNumber(M.PaidYear, &FNumberFormattingOptions::DefaultNoGrouping()), FText::AsNumber(M.Funding));
+			List->AddSlot().AutoHeight().Padding(0.f, 1.f)
+			[MakeButton(FText::Format(LOCTEXT("ABudgetRow", "{0}: {1} · Kosten {2}"), FText::FromString(M.Name), R::MoneyText(M.Budget), R::MoneyText(M.Cost)),
+				[Self, Redraw, Id]() { Self->AdmMinistry = Id; Redraw(); }, Id == SelId)];
+			List->AddSlot().AutoHeight().Padding(10.f, 0.f, 0.f, 3.f)[Note(Paid, M.PaidYear != MIN_int32 && M.Funding < 100)];
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[List];
+		if (Sel)
+		{
+			const uint32 Id = Sel->Id;
+			const int64 Budget = Sel->Budget;
+			const int64 Cost = Sel->Cost;
+			auto Set = [WithReg, Id](int64 V) { return WithReg([Id, V](FKodAdministrationRegistry& X) { X.SetBudget(Id, FMath::Max<int64>(0, V)); }); };
+			TSharedRef<SUniformGridPanel> Edit = SNew(SUniformGridPanel).SlotPadding(2.f);
+			Edit->AddSlot(0, 0)[MakeButton(LOCTEXT("ABudgetLess", "−10 %"), Set(Budget - FMath::Max<int64>(1, Budget / 10)))];
+			Edit->AddSlot(1, 0)[MakeButton(LOCTEXT("ABudgetMore", "+10 %"), Set(Budget + FMath::Max<int64>(1, Budget / 10)))];
+			Edit->AddSlot(2, 0)[MakeButton(LOCTEXT("ABudgetCost", "= Personalkosten"), Set(Cost))];
+			Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Edit];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("AJournal", "Buchungen"))];
+		TSharedRef<SVerticalBox> Journal = SNew(SVerticalBox);
+		const FText Kinds[] = {LOCTEXT("AKOpen", "Eröffnung"), LOCTEXT("AKDeposit", "Einlage"), LOCTEXT("AKPayment", "Zahlung")};
+		for (int32 i = S->Journal.Num() - 1, Shown = 0; i >= 0 && Shown < 5; --i, ++Shown)
+		{
+			const FKodBookingInfo& B = S->Journal[i];
+			const FKodMinistryInfo* M = S->Ministry(B.Ministry);
+			Journal->AddSlot().AutoHeight()[Note(FText::Format(LOCTEXT("ABooking", "{0} · {1} · {2} · {3}"), FText::AsNumber(B.Year, &FNumberFormattingOptions::DefaultNoGrouping()), Kinds[FMath::Min<int32>(B.Kind, 2)],
+				M ? FText::FromString(M->Name) : LOCTEXT("AKTreasury", "Kasse"), R::MoneyText(B.Amount)))];
+		}
+		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Journal];
+		TSharedRef<SUniformGridPanel> Mode = SNew(SUniformGridPanel).SlotPadding(2.f);
+		const bool bSandbox = Reg.IsSandbox();
+		Mode->AddSlot(0, 0)[MakeButton(bSandbox ? LOCTEXT("ASandbox", "Modus: Sandbox") : LOCTEXT("ARealism", "Modus: Realismus"),
+			WithReg([bSandbox](FKodAdministrationRegistry& X) { X.SetSandbox(!bSandbox, bSandbox ? TEXT("Zurück zum Realismus") : TEXT("Sandbox im Ministerienpanel")); }), bSandbox)];
+		if (bSandbox)
+		{
+			Mode->AddSlot(1, 0)[MakeButton(LOCTEXT("ADeposit", "Einlage +10 Mio."), WithReg([PolityId](FKodAdministrationRegistry& X) { X.Deposit(PolityId, 10000000, TEXT("Sandbox-Einlage im Ministerienpanel")); }))];
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Mode];
+		if (!Reg.GetLog().IsEmpty())
+		{
+			const FKodAdmLogEntry& L = Reg.GetLog().Last();
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(FText::Format(LOCTEXT("ALog", "Protokoll: {0} Einträge · zuletzt {1}: {2}"),
+				FText::AsNumber(Reg.GetLog().Num()), FText::AsNumber(L.Year, &FNumberFormattingOptions::DefaultNoGrouping()), FText::FromString(L.Reason)))];
+		}
+	}
+
+	if (!Reg.GetMessage().IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), !Reg.GetMessage().ToString().StartsWith(TEXT("Budget")))];
+	}
+	const int32 Year = Reg.GetYear();
+	const bool bSettled = S->IsSettled(Year);
+	Box->AddSlot().AutoHeight().Padding(0.f, 10.f, 0.f, 0.f)
+	[
+		MakeButton(bSettled ? FText::Format(LOCTEXT("ASettledYear", "Budget {0} verbucht"), FText::AsNumber(Year, &FNumberFormattingOptions::DefaultNoGrouping()))
+			: FText::Format(LOCTEXT("ASettle", "Budget {0} bestätigen"), FText::AsNumber(Year, &FNumberFormattingOptions::DefaultNoGrouping())),
+			WithReg([PolityId](FKodAdministrationRegistry& X) { X.Settle(PolityId); }), !bSettled)
+	];
 	return Box;
 }
 

@@ -469,8 +469,11 @@ FText FKodConstitutionRegistry::ChangeText(const FKodConstChange& C)
 	case 6: return FText::Format(LOCTEXT("CRevoke", "{0} verliert {1}"), OrganName(C.Holder), PowerName(C.Value));
 	case 7: return LOCTEXT("CEmergency", "Notstandsregel");
 	case 8: return FText::Format(LOCTEXT("CProc", "Verfahren: {0}"), ProcedureText({C.Value, C.Term, static_cast<uint8>(C.Number)}));
-	case 9: return FText::Format(LOCTEXT("CAddArt", "Artikel hinzufügen: {0}"), FText::FromString(C.Text));
-	case 10: return FText::Format(LOCTEXT("CEditArt", "Artikel ändern: {0}"), FText::FromString(C.Text));
+	// An empty title (draft not filled in yet) gets a placeholder instead of a dangling colon.
+	case 9: return C.Text.TrimStartAndEnd().IsEmpty() ? LOCTEXT("CAddArtUntitled", "Artikel hinzufügen (ohne Titel)")
+		: FText::Format(LOCTEXT("CAddArt", "Artikel hinzufügen: {0}"), FText::FromString(C.Text));
+	case 10: return C.Text.TrimStartAndEnd().IsEmpty() ? LOCTEXT("CEditArtUntitled", "Artikel ändern (ohne Titel)")
+		: FText::Format(LOCTEXT("CEditArt", "Artikel ändern: {0}"), FText::FromString(C.Text));
 	case 11: return FText::Format(LOCTEXT("CRemoveArt", "Artikel {0} streichen"), FText::AsNumber(C.Number));
 	default: return FText::Format(LOCTEXT("CAdopt", "Neue Verfassung: {0}"), TemplateName(C.Value));
 	}
