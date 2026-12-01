@@ -1,6 +1,7 @@
 #include "SKodAtlasPanel.h"
 
 #include "KodAtlasViewModel.h"
+#include "KodConstitutionRegistry.h"
 #include "KodGeoEditor.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
@@ -678,6 +679,12 @@ void SKodAtlasPanel::Rebuild()
 		Side->AddSlot().AutoHeight()[BuildPersonPanel()];
 		return;
 	}
+	// F-07: the constitution panel likewise replaces the side panel (mockup F-07).
+	if (bConstitution && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetConstitutionRegistry() && VM.GetPolityRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildConstitutionPanel()];
+		return;
+	}
 
 	Side->AddSlot().AutoHeight().Padding(2.f, 0.f, 2.f, 6.f)
 	[
@@ -1194,6 +1201,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		{
 			Actions->AddSlot(0, 2)[MakeButton(LOCTEXT("POpenPersons", "Charaktereditor"), [Self]() { Self->SetPersonEditorOpen(true); })];
 		}
+		if (VM.GetConstitutionRegistry() && Active)
+		{
+			Actions->AddSlot(1, 2)[MakeButton(LOCTEXT("POpenConstitution", "Verfassung"), [Self]() { Self->SetConstitutionOpen(true); })];
+		}
 		break;
 	case EKodPolityTab::Identity:
 		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
@@ -1531,6 +1542,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildSymbolPanel() const
 void SKodAtlasPanel::SetPersonEditorOpen(bool bOpen)
 {
 	bPersonEditor = bOpen;
+	bConstitution = bConstitution && !bOpen;
 	PersonMessage.Reset();
 	Rebuild();
 }
@@ -1606,7 +1618,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPersonPanel() const
 			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 			[SNew(STextBlock).Text(LOCTEXT("CharEditor", "Charaktereditor")).Font(KodStyle::Font(13, true)).ColorAndOpacity(KodStyle::Brass)]
 			+ SHorizontalBox::Slot().AutoWidth()
-			[SNew(SBox).WidthOverride(30.f)[MakeButton(FText::FromString(TEXT("X")), [Self]() { Self->SetPersonEditorOpen(false); })]]
+			[MakeCloseButton([Self]() { Self->SetPersonEditorOpen(false); })]
 		]
 	];
 	TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(2.f);
@@ -1818,6 +1830,341 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPersonPanel() const
 			}
 		}), true)
 	];
+	return Box;
+}
+
+// ---------------------------------------------------------------- shared close button (#119)
+
+TSharedRef<SWidget> SKodAtlasPanel::MakeCloseButton(TFunction<void()> OnClick) const
+{
+	// No fixed width: the button style adds its own padding, and a 30 px box clipped the label (#119).
+	return SNew(SBox).MinDesiredWidth(30.f).MinDesiredHeight(26.f)[MakeButton(FText::FromString(TEXT("X")), MoveTemp(OnClick))];
+}
+
+// ---------------------------------------------------------------- F-07 constitution panel
+
+void SKodAtlasPanel::SetConstitutionOpen(bool bOpen)
+{
+	bConstitution = bOpen;
+	bPersonEditor = bPersonEditor && !bOpen;
+	Rebuild();
+}
+
+TArray<FText> SKodAtlasPanel::GetConstitutionTexts() const
+{
+	TArray<FText> Out;
+	const FKodConstitutionRegistry* Reg = ViewModel.IsValid() ? ViewModel->GetConstitutionRegistry() : nullptr;
+	const FKodPolityRegistry* Polities = ViewModel.IsValid() ? ViewModel->GetPolityRegistry() : nullptr;
+	const FKodConstitutionInfo* C = Reg && Polities ? Reg->Find(Polities->GetActive()) : nullptr;
+	if (!C)
+	{
+		return Out;
+	}
+	using R = FKodConstitutionRegistry;
+	const FKodConstOffice* Leg = C->Office(KodOrgan::Legislature);
+	const FKodConstOffice* Gov = C->Office(KodOrgan::Government);
+	const FKodConstOffice* Court = C->Office(KodOrgan::Court);
+	const FKodConstOffice* Head = C->Office(KodOrgan::HeadOfState);
+	Out.Add(FText::FromString(C->Name));
+	Out.Add(Leg ? FText::Format(LOCTEXT("KLeg", "{0} · {1} · {2} Sitze"), FText::FromString(Leg->Title), R::LegislatureName(C->Legislature), FText::AsNumber(C->Seats))
+		: LOCTEXT("KNoLeg", "keine"));
+	Out.Add(Gov ? FText::Format(LOCTEXT("KGov", "{0} · {1}"), FText::FromString(Gov->Title), R::AppointmentName(Gov->Appointment))
+		: (Head ? FText::FromString(Head->Title) : LOCTEXT("KNoGov", "–")));
+	Out.Add(!Court ? LOCTEXT("KNoCourt", "keine") : C->bCourtIndependent ? LOCTEXT("KIndependent", "Eigenständig") : LOCTEXT("KDependent", "Weisungsgebunden"));
+	Out.Add(Head ? R::TermText(Head->Term) : FText::GetEmpty());
+	return Out;
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildConstitutionPanel() const
+{
+	using R = FKodConstitutionRegistry;
+	FKodAtlasViewModel& VM = *ViewModel;
+	FKodConstitutionRegistry& Reg = *VM.GetConstitutionRegistry();
+	const FKodPolityRegistry& Polities = *VM.GetPolityRegistry();
+	const FKodPolityInfo* Polity = Polities.Find(Polities.GetActive());
+	const uint32 PolityId = Polity ? Polity->Id : 0;
+	const FKodConstitutionInfo* C = Reg.Find(PolityId);
+	SKodAtlasPanel* Self = const_cast<SKodAtlasPanel*>(this);
+	TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	auto WithReg = [Weak](TFunction<void(FKodConstitutionRegistry&)> Body)
+	{
+		return [Weak, Body]() { if (auto P = Weak.Pin()) if (FKodConstitutionRegistry* X = P->GetConstitutionRegistry()) Body(*X); };
+	};
+	auto Redraw = [Self]() { Self->Rebuild(); };
+	auto SubHeader = [](const FText& T)
+	{
+		return SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 5.f))
+			[SNew(STextBlock).Text(T).Font(KodStyle::Font(11, true)).ColorAndOpacity(KodStyle::Brass)];
+	};
+	auto Note = [](const FText& T, bool bWarn = false)
+	{
+		return SNew(STextBlock).Text(T).Font(KodStyle::Font(9)).ColorAndOpacity(bWarn ? KodStyle::Warning : KodStyle::TextDim).AutoWrapText(true);
+	};
+	// Votes of the inputs as the pending procedure needs them (-1 = not needed).
+	auto Votes = [Self](const FKodProcedure& P, int32& Leg, int32& Ref)
+	{
+		Leg = (P.Kind == 1 || P.Kind == 3) ? FMath::Clamp(FCString::Atoi(*Self->ConstLegYes), 0, 100) : -1;
+		Ref = (P.Kind == 2 || P.Kind == 3) ? FMath::Clamp(FCString::Atoi(*Self->ConstRefYes), 0, 100) : -1;
+	};
+	static const FKodProcedure Presets[] = {{0, 0, 0}, {1, 67, 0}, {1, 51, 0}, {2, 0, 51}, {3, 67, 51}};
+	auto Draft = [Self]()
+	{
+		switch (Self->ConstDraftKind)
+		{
+		case 1: return FKodConstChange::Grant(Self->ConstOrgan, Self->ConstPower);
+		case 2: return FKodConstChange::Revoke(Self->ConstOrgan, Self->ConstPower);
+		case 3:
+		{
+			const FKodProcedure& P = Presets[Self->ConstProcedurePreset % UE_ARRAY_COUNT(Presets)];
+			return FKodConstChange::Procedure(P.Kind, P.Legislature, P.Referendum);
+		}
+		case 5: return FKodConstChange::Adopt(Self->ConstTemplate);
+		default: return FKodConstChange::AddArticle(Self->ConstTitle.TrimStartAndEnd(), Self->ConstText.TrimStartAndEnd());
+		}
+	};
+
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+	[
+		SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[SNew(STextBlock).Text(LOCTEXT("KTitle", "Verfassung")).Font(KodStyle::Font(13, true)).ColorAndOpacity(KodStyle::Brass)]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[MakeCloseButton([Self]() { Self->SetConstitutionOpen(false); })]
+		]
+	];
+	TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(2.f);
+	const FText TabNames[] = {LOCTEXT("KTabForm", "Staatsform"), LOCTEXT("KTabPowers", "Kompetenzen"), LOCTEXT("KTabArticles", "Artikel")};
+	for (uint8 T = 0; T < 3; ++T)
+	{
+		Tabs->AddSlot(T, 0)[MakeButton(TabNames[T], WithReg([T](FKodConstitutionRegistry& X) { X.SetTab(static_cast<EKodConstitutionTab>(T)); }), Reg.GetTab() == static_cast<EKodConstitutionTab>(T))];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)[Tabs];
+
+	if (!C)
+	{
+		// Empty state: found a constitution from a template.
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("KStructure", "Hierarchie / Struktur"))];
+		Box->AddSlot().AutoHeight().Padding(2.f, 6.f)[Note(Polity
+			? FText::Format(LOCTEXT("KNone", "{0} hat noch keine Verfassung. Vorlage wählen und gründen."), FText::FromString(Polity->Name))
+			: LOCTEXT("KNoPolity", "Zuerst einen Staat wählen."))];
+		TSharedRef<SUniformGridPanel> Found = SNew(SUniformGridPanel).SlotPadding(2.f);
+		Found->AddSlot(0, 0)[MakeButton(FText::Format(LOCTEXT("KTemplate", "Vorlage: {0}"), R::TemplateName(ConstTemplate)), [Self, Redraw]() { Self->ConstTemplate = (Self->ConstTemplate + 1) % 5; Redraw(); })];
+		Found->AddSlot(1, 0)[MakeButton(LOCTEXT("KEstablish", "Verfassung gründen"), WithReg([Self, PolityId](FKodConstitutionRegistry& X) { X.Establish(PolityId, Self->ConstTemplate); }), true)];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Found];
+	}
+	else if (Reg.GetTab() == EKodConstitutionTab::Form)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("KStructure2", "Hierarchie / Struktur"))];
+		// Tree of the mockup: the form on top, three actions below.
+		auto ToTab = [WithReg](EKodConstitutionTab T) { return WithReg([T](FKodConstitutionRegistry& X) { X.SetTab(T); }); };
+		const FKodAmendmentInfo* Pending = C->FirstPending();
+		const uint32 PendingId = Pending ? Pending->Id : 0;
+		const FKodProcedure PendingProc = Pending ? Pending->Procedure : FKodProcedure();
+		auto Referendum = WithReg([Votes, PendingId, PendingProc](FKodConstitutionRegistry& X)
+		{
+			int32 Leg = -1, Ref = -1;
+			Votes(PendingProc, Leg, Ref);
+			X.Decide(PendingId, Leg, Ref);
+		});
+		TSharedRef<SUniformGridPanel> Children = SNew(SUniformGridPanel).SlotPadding(FMargin(4.f, 0.f));
+		Children->AddSlot(0, 0)[MakeButton(LOCTEXT("KAddArticle", "Artikel hinzufügen"), ToTab(EKodConstitutionTab::Articles))];
+		Children->AddSlot(1, 0)[MakeButton(LOCTEXT("KPowers", "Kompetenzen"), ToTab(EKodConstitutionTab::Powers))];
+		Children->AddSlot(2, 0)[MakeButton(LOCTEXT("KVote", "Volksabstimmung"), Referendum)];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)
+		[
+			SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Section).Padding(8.f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 2.f, 0.f, 8.f)
+				[
+					SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Brass).Padding(1.f)
+					[
+						SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(24.f, 6.f))
+						[SNew(STextBlock).Text(FText::FromString(C->Name)).Font(KodStyle::Font(10, true)).ColorAndOpacity(KodStyle::Brass)]
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight()[Children]
+			]
+		];
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("KDetails", "Details"))];
+		const TArray<FText> Lines = GetConstitutionTexts();
+		const FText Labels[] = {LOCTEXT("KForm", "Staatsform"), LOCTEXT("KLegislative", "Legislative"), LOCTEXT("KExecutive", "Exekutive"), LOCTEXT("KCourts", "Gerichte"), LOCTEXT("KTerm", "Amtszeit")};
+		TSharedRef<SVerticalBox> Details = SNew(SVerticalBox);
+		for (int32 i = 0; i < Lines.Num() && i < 5; ++i)
+		{
+			Details->AddSlot().AutoHeight()[Row(Labels[i], Lines[i])];
+		}
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("KProcedure", "Änderungsverfahren"), R::ProcedureText(C->Procedure))];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("KEmergency", "Notstand"), C->bEmergencyActive
+			? FText::Format(LOCTEXT("KEmergencyOn", "aktiv · Befugnisse bei {0}"), R::OrganName(C->EmergencyTo))
+			: C->EmergencyMaxYears == 0 ? LOCTEXT("KEmergencyNone", "nicht vorgesehen")
+			: FText::Format(LOCTEXT("KEmergencyMax", "höchstens {0} Jahr(e)"), FText::AsNumber(C->EmergencyMaxYears)), C->bEmergencyActive)];
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[Details];
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("KActions", "Aktionen"))];
+		TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(2.f);
+		Actions->AddSlot(0, 0)[MakeButton(LOCTEXT("KAddArticle2", "Artikel hinzufügen"), ToTab(EKodConstitutionTab::Articles))];
+		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("KPowers2", "Kompetenzen"), ToTab(EKodConstitutionTab::Powers))];
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("KVote2", "Volksabstimmung"), Referendum)];
+		const uint8 Declarer = C->OrganWith(8);
+		Actions->AddSlot(1, 1)[C->bEmergencyActive
+			? MakeButton(LOCTEXT("KEndEmergency", "Notstand beenden"), WithReg([PolityId](FKodConstitutionRegistry& X) { X.EndEmergency(PolityId); }))
+			: MakeButton(LOCTEXT("KDeclare", "Notstand ausrufen"), WithReg([PolityId, Declarer](FKodConstitutionRegistry& X) { X.DeclareEmergency(PolityId, Declarer == 255 ? 0 : Declarer, 1); }))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Actions];
+	}
+	else if (Reg.GetTab() == EKodConstitutionTab::Powers)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("KPowersOf", "Kompetenzen der Organe"))];
+		TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+		for (uint8 H = 0; H < KodOrgan::Count; ++H)
+		{
+			const FKodConstOffice* O = C->Office(H);
+			if (!O && H != KodOrgan::People) continue;
+			TArray<FString> Names;
+			for (const uint8 P : C->Powers[H]) Names.Add(R::PowerName(P).ToString());
+			const FText Label = O ? FText::Format(LOCTEXT("KOrganTitle", "{0} ({1})"), R::OrganName(H), FText::FromString(O->Title)) : R::OrganName(H);
+			List->AddSlot().AutoHeight()[Row(Label, Names.IsEmpty() ? LOCTEXT("KNoPowers", "keine") : FText::FromString(FString::Join(Names, TEXT(", "))))];
+			if (O)
+			{
+				List->AddSlot().AutoHeight().Padding(10.f, 0.f, 0.f, 4.f)[Note(FText::Format(LOCTEXT("KOfficeRule", "{0} · {1}"), R::AppointmentName(O->Appointment), R::TermText(O->Term)))];
+			}
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[List];
+		// The active person of the character editor acts through their offices (F-08).
+		if (const FKodPersonRegistry* Persons = VM.GetPersonRegistry())
+		{
+			if (const FKodPersonInfo* P = Persons->Find(Persons->GetActive()))
+			{
+				TArray<FString> Allowed;
+				for (uint8 Pw = 0; Pw < KodPowerCount; ++Pw)
+				{
+					if (Reg.MayPerson(*Persons, P->Id, PolityId, 0, Pw) != 255) Allowed.Add(R::PowerName(Pw).ToString());
+				}
+				Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(FText::Format(LOCTEXT("KPersonMay", "{0} darf: {1}"), FText::FromString(P->Name),
+					Allowed.IsEmpty() ? LOCTEXT("KPersonNothing", "nichts (kein Verfassungsamt)") : FText::FromString(FString::Join(Allowed, TEXT(", ")))))];
+			}
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("KDraftPowers", "Kompetenz ändern"))];
+		TSharedRef<SUniformGridPanel> Edit = SNew(SUniformGridPanel).SlotPadding(2.f);
+		Edit->AddSlot(0, 0)[MakeButton(FText::Format(LOCTEXT("KOrganCycle", "Organ: {0}"), R::OrganName(ConstOrgan)), [Self, Redraw]() { Self->ConstOrgan = (Self->ConstOrgan + 1) % KodOrgan::Count; Redraw(); })];
+		Edit->AddSlot(1, 0)[MakeButton(FText::Format(LOCTEXT("KPowerCycle", "Befugnis: {0}"), R::PowerName(ConstPower)), [Self, Redraw]() { Self->ConstPower = (Self->ConstPower + 1) % KodPowerCount; Redraw(); })];
+		Edit->AddSlot(0, 1)[MakeButton(LOCTEXT("KGrant", "Erteilen"), [Self, Redraw]() { Self->ConstDraftKind = 1; Redraw(); }, ConstDraftKind == 1)];
+		Edit->AddSlot(1, 1)[MakeButton(LOCTEXT("KRevoke", "Entziehen"), [Self, Redraw]() { Self->ConstDraftKind = 2; Redraw(); }, ConstDraftKind == 2)];
+		const FKodProcedure& Preset = Presets[ConstProcedurePreset % UE_ARRAY_COUNT(Presets)];
+		Edit->AddSlot(0, 2)[MakeButton(FText::Format(LOCTEXT("KProcCycle", "Verfahren: {0}"), R::ProcedureText(Preset)), [Self, Redraw]()
+		{
+			Self->ConstProcedurePreset = (Self->ConstProcedurePreset + 1) % UE_ARRAY_COUNT(Presets);
+			Self->ConstDraftKind = 3;
+			Redraw();
+		}, ConstDraftKind == 3)];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Edit];
+	}
+	else
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("KArticles", "Verfassungsartikel"))];
+		TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+		for (int32 i = 0; i < C->Articles.Num(); ++i)
+		{
+			const FKodArticle& A = C->Articles[i];
+			List->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock).Text(FText::Format(LOCTEXT("KArticleHead", "Art. {0} · {1}"), FText::AsNumber(i + 1), FText::FromString(A.Title)))
+				.Font(KodStyle::Font(10, true)).ColorAndOpacity(KodStyle::Text)];
+			List->AddSlot().AutoHeight().Padding(10.f, 0.f, 2.f, 4.f)[Note(FText::FromString(A.Text))];
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[SNew(SBox).MaxDesiredHeight(220.f)[SNew(SScrollBox) + SScrollBox::Slot()[List]]];
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("KNewArticle", "Neuer Artikel"))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f, 0.f, 2.f)
+		[SNew(SEditableTextBox).HintText(LOCTEXT("KTitleHint", "Titel …")).Text(FText::FromString(ConstTitle))
+			.OnTextChanged_Lambda([Self](const FText& T) { Self->ConstTitle = T.ToString(); Self->ConstDraftKind = 0; })];
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
+		[SNew(SEditableTextBox).HintText(LOCTEXT("KTextHint", "Text …")).Text(FText::FromString(ConstText))
+			.OnTextChanged_Lambda([Self](const FText& T) { Self->ConstText = T.ToString(); Self->ConstDraftKind = 0; })];
+		TSharedRef<SUniformGridPanel> Edit = SNew(SUniformGridPanel).SlotPadding(2.f);
+		Edit->AddSlot(0, 0)[MakeButton(LOCTEXT("KDraftArticle", "Artikel als Entwurf"), [Self, Redraw]() { Self->ConstDraftKind = 0; Redraw(); }, ConstDraftKind == 0)];
+		Edit->AddSlot(1, 0)[MakeButton(FText::Format(LOCTEXT("KNewConst", "Neu: {0}"), R::TemplateName(ConstTemplate)), [Self, Redraw]()
+		{
+			Self->ConstTemplate = Self->ConstDraftKind == 5 ? (Self->ConstTemplate + 1) % 5 : Self->ConstTemplate;
+			Self->ConstDraftKind = 5;
+			Redraw();
+		}, ConstDraftKind == 5)];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Edit];
+	}
+
+	if (C)
+	{
+		// Reform draft, votes and the amendments of this polity.
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("KReform", "Reform"))];
+		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(FText::Format(LOCTEXT("KDraft", "Entwurf: {0} · Verfahren: {1}"), R::ChangeText(Draft()), R::ProcedureText(C->Procedure)))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(2.f, 0.f, 6.f, 0.f)[Note(LOCTEXT("KLegYes", "Ja Legislative %"))]
+			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, 6.f, 0.f)
+			[SNew(SEditableTextBox).Text(FText::FromString(ConstLegYes)).OnTextChanged_Lambda([Self](const FText& T) { Self->ConstLegYes = T.ToString(); })]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)[Note(LOCTEXT("KRefYes", "Ja Volk %"))]
+			+ SHorizontalBox::Slot().FillWidth(1.f)
+			[SNew(SEditableTextBox).Text(FText::FromString(ConstRefYes)).OnTextChanged_Lambda([Self](const FText& T) { Self->ConstRefYes = T.ToString(); })]
+		];
+		TSharedRef<SVerticalBox> Amend = SNew(SVerticalBox);
+		for (int32 i = C->Amendments.Num() - 1, Shown = 0; i >= 0 && Shown < 4; --i, ++Shown)
+		{
+			const FKodAmendmentInfo& A = C->Amendments[i];
+			const FText Status = A.Status == TEXT("adopted") ? LOCTEXT("KAdopted", "angenommen")
+				: A.Status == TEXT("rejected") ? LOCTEXT("KRejected", "abgelehnt")
+				: A.Status == TEXT("withdrawn") ? LOCTEXT("KWithdrawn", "zurückgezogen") : LOCTEXT("KPending", "offen");
+			TSharedRef<SHorizontalBox> RowBox = SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+				[Note(FText::Format(LOCTEXT("KAmendRow", "Nr. {0} · {1} · {2} · {3}"), FText::AsNumber(A.Id), R::ChangeText(A.Change), R::OrganName(A.By), Status), false)];
+			if (A.IsPending())
+			{
+				const uint32 Id = A.Id;
+				const FKodProcedure Proc = A.Procedure;
+				RowBox->AddSlot().AutoWidth().Padding(2.f, 0.f)[MakeButton(LOCTEXT("KDecide", "Abstimmen"), WithReg([Votes, Id, Proc](FKodConstitutionRegistry& X)
+				{
+					int32 Leg = -1, Ref = -1;
+					Votes(Proc, Leg, Ref);
+					X.Decide(Id, Leg, Ref);
+				}))];
+				RowBox->AddSlot().AutoWidth()[MakeButton(LOCTEXT("KWithdraw", "Zurückziehen"), WithReg([Id](FKodConstitutionRegistry& X) { X.Withdraw(Id); }))];
+			}
+			Amend->AddSlot().AutoHeight().Padding(0.f, 1.f)[RowBox];
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[Amend];
+
+		// Rule mode and sandbox log (every override and mode change is logged in Rust).
+		TSharedRef<SUniformGridPanel> Mode = SNew(SUniformGridPanel).SlotPadding(2.f);
+		const bool bSandbox = Reg.IsSandbox();
+		Mode->AddSlot(0, 0)[MakeButton(bSandbox ? LOCTEXT("KSandbox", "Modus: Sandbox") : LOCTEXT("KRealism", "Modus: Realismus"),
+			WithReg([bSandbox](FKodConstitutionRegistry& X) { X.SetSandbox(!bSandbox, bSandbox ? TEXT("Zurück zum Realismus") : TEXT("Sandbox im Verfassungspanel")); }), bSandbox)];
+		if (bSandbox)
+		{
+			Mode->AddSlot(1, 0)[MakeButton(LOCTEXT("KOverride", "Direkt ändern"), WithReg([Draft, PolityId](FKodConstitutionRegistry& X) { X.Override(PolityId, Draft(), TEXT("Sandbox-Override im Verfassungspanel")); }))];
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Mode];
+		if (!Reg.GetLog().IsEmpty())
+		{
+			const FKodConstLogEntry& L = Reg.GetLog().Last();
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(FText::Format(LOCTEXT("KLog", "Protokoll: {0} Einträge · zuletzt {1} {2}: {3}"),
+				FText::AsNumber(Reg.GetLog().Num()), L.bOverride ? LOCTEXT("KLogOverride", "Override") : LOCTEXT("KLogMode", "Moduswechsel"),
+				FText::AsNumber(L.Year, &FNumberFormattingOptions::DefaultNoGrouping()), FText::FromString(L.Reason)))];
+		}
+	}
+	if (!Reg.GetMessage().IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];
+	}
+	if (C)
+	{
+		const uint8 Initiator = C->OrganWith(9);
+		Box->AddSlot().AutoHeight().Padding(0.f, 10.f, 0.f, 0.f)
+		[
+			MakeButton(LOCTEXT("KPropose", "Reform einbringen"), WithReg([Draft, PolityId, Initiator](FKodConstitutionRegistry& X)
+			{
+				X.Propose(PolityId, Initiator == 255 ? KodOrgan::Legislature : Initiator, Draft());
+			}), true)
+		];
+	}
 	return Box;
 }
 

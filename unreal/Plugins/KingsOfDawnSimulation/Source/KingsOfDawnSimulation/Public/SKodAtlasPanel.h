@@ -97,6 +97,13 @@ public:
 	const struct FSlateBrush* PortraitBrush(uint32 Seed) const;
 	/** Visible profile lines of the character editor, for tests: Name, Geburtsjahr, Rolle, Loyalität, Charisma. */
 	TArray<FText> GetPersonTexts() const;
+	/** F-07 constitution panel (replaces the side panel in states mode while open). */
+	void SetConstitutionOpen(bool bOpen);
+	bool IsConstitutionOpen() const { return bConstitution; }
+	/** Visible detail lines of the constitution panel, for tests: Staatsform, Legislative, Exekutive, Gerichte, Amtszeit. */
+	TArray<FText> GetConstitutionTexts() const;
+	/** Square close button of the editors ("X"); sized to its label (#119). */
+	TSharedRef<SWidget> MakeCloseButton(TFunction<void()> OnClick) const;
 	SLATE_BEGIN_ARGS(SKodAtlasPanel) {}
 		SLATE_ARGUMENT(TSharedPtr<FKodAtlasViewModel>, ViewModel)
 		SLATE_ARGUMENT(const FSlateBrush*, MapBrush)
@@ -152,6 +159,19 @@ private:
 	uint32 PersonDraftId = 0;
 	uint8 PersonOfficeKind = 0;
 	FString PersonMessage;
+	/** F-07 constitution panel: open state, template to found, reform draft, votes, sandbox reason. */
+	TSharedRef<SWidget> BuildConstitutionPanel() const;
+	bool bConstitution = false;
+	uint8 ConstTemplate = 4;
+	/** Draft kind: 0 article, 1 grant, 2 revoke, 3 procedure, 4 form, 5 template. */
+	uint8 ConstDraftKind = 0;
+	uint8 ConstOrgan = 0;
+	uint8 ConstPower = 0;
+	uint8 ConstProcedurePreset = 0;
+	FString ConstTitle;
+	FString ConstText;
+	FString ConstLegYes = TEXT("70");
+	FString ConstRefYes = TEXT("60");
 	/** Brushes stay alive while shown; keyed by content. */
 	mutable TMap<FString, TSharedPtr<struct FSlateDynamicImageBrush>> SymbolBrushes;
 
