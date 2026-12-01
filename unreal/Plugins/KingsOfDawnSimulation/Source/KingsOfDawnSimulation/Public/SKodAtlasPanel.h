@@ -90,6 +90,13 @@ public:
 	const struct FSlateBrush* FlagThumb(uint32 Owner) const;
 	/** Cache key of the flag thumbnail; contains the revision, empty without a flag. */
 	FString FlagThumbKey(uint32 Owner) const;
+	/** F-08 character editor (replaces the side panel in states mode while open). */
+	void SetPersonEditorOpen(bool bOpen);
+	bool IsPersonEditorOpen() const { return bPersonEditor; }
+	/** Procedural portrait brush of a seed (null without a rendering Slate renderer). */
+	const struct FSlateBrush* PortraitBrush(uint32 Seed) const;
+	/** Visible profile lines of the character editor, for tests: Name, Geburtsjahr, Rolle, Loyalität, Charisma. */
+	TArray<FText> GetPersonTexts() const;
 	SLATE_BEGIN_ARGS(SKodAtlasPanel) {}
 		SLATE_ARGUMENT(TSharedPtr<FKodAtlasViewModel>, ViewModel)
 		SLATE_ARGUMENT(const FSlateBrush*, MapBrush)
@@ -137,6 +144,14 @@ private:
 	uint32 SymbolDraftOwner = 0;
 	FString SymbolLicense;
 	FString SymbolMessage;
+	/** F-08 character editor: open state, name and birth inputs, draft owner, office kind to assign. */
+	TSharedRef<SWidget> BuildPersonPanel() const;
+	bool bPersonEditor = false;
+	FString PersonName;
+	FString PersonBirth;
+	uint32 PersonDraftId = 0;
+	uint8 PersonOfficeKind = 0;
+	FString PersonMessage;
 	/** Brushes stay alive while shown; keyed by content. */
 	mutable TMap<FString, TSharedPtr<struct FSlateDynamicImageBrush>> SymbolBrushes;
 

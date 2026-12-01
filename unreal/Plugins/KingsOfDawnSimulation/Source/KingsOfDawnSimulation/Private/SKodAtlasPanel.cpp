@@ -2,10 +2,13 @@
 
 #include "KodAtlasViewModel.h"
 #include "KodGeoEditor.h"
+#include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "HAL/FileManager.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Widgets/Images/SImage.h"
@@ -669,6 +672,13 @@ void SKodAtlasPanel::Rebuild()
 	auto Step = [Weak](int32 Delta) { return [Weak, Delta]() { if (auto P = Weak.Pin()) P->StepYear(Delta); }; };
 	Side->ClearChildren();
 
+	// F-08: the character editor takes the whole side panel (mockup F-08), closed with X.
+	if (bPersonEditor && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetPersonRegistry() && VM.GetPolityRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildPersonPanel()];
+		return;
+	}
+
 	Side->AddSlot().AutoHeight().Padding(2.f, 0.f, 2.f, 6.f)
 	[
 		SNew(STextBlock).Text(LOCTEXT("Title", "Historischer Atlas")).Font(KodStyle::Font(16, true)).ColorAndOpacity(KodStyle::Brass)
@@ -1180,6 +1190,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 			R.Found(Self->PolityName.TrimStartAndEnd(), 1, (C.R << 16) | (C.G << 8) | C.B, Prov ? TArray<uint32>{Prov} : TArray<uint32>{});
 		}))];
 		Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("PDissolve", "Staat auflösen"), Do([](FKodAtlasViewModel&, FKodPolityRegistry& R, uint32) { R.DissolveActive(); }))];
+		if (VM.GetPersonRegistry() && Active)
+		{
+			Actions->AddSlot(0, 2)[MakeButton(LOCTEXT("POpenPersons", "Charaktereditor"), [Self]() { Self->SetPersonEditorOpen(true); })];
+		}
 		break;
 	case EKodPolityTab::Identity:
 		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
@@ -1510,6 +1524,301 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildSymbolPanel() const
 		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[SNew(STextBlock).Text(FText::FromString(SymbolMessage)).Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::Brass).AutoWrapText(true)];
 	}
 	return Section(LOCTEXT("SSection", "Nationale Symbole"), Box);
+}
+
+// ---------------------------------------------------------------- F-08 character editor
+
+void SKodAtlasPanel::SetPersonEditorOpen(bool bOpen)
+{
+	bPersonEditor = bOpen;
+	PersonMessage.Reset();
+	Rebuild();
+}
+
+const FSlateBrush* SKodAtlasPanel::PortraitBrush(uint32 Seed) const
+{
+	const FString Key = FString::Printf(TEXT("KodPortrait_%u"), Seed);
+	if (const TSharedPtr<FSlateDynamicImageBrush>* Hit = SymbolBrushes.Find(Key))
+	{
+		return Hit->Get();
+	}
+	// Brush creation needs a rendering Slate renderer; -nullrhi runs have none.
+	if (!FApp::CanEverRender() || !FSlateApplication::IsInitialized() || !FSlateApplication::Get().GetRenderer())
+	{
+		return nullptr;
+	}
+	const TSharedPtr<FSlateDynamicImageBrush> Brush = FKodSymbolRegistry::MakeBrush(FKodPersonRegistry::RenderPortrait(Seed, 110, 140), 110, 140, Key);
+	SymbolBrushes.Add(Key, Brush);
+	return Brush.Get();
+}
+
+TArray<FText> SKodAtlasPanel::GetPersonTexts() const
+{
+	TArray<FText> Out;
+	const FKodPersonRegistry* Reg = ViewModel.IsValid() ? ViewModel->GetPersonRegistry() : nullptr;
+	if (const FKodPersonInfo* P = Reg ? Reg->Find(Reg->GetActive()) : nullptr)
+	{
+		Out.Add(FText::FromString(P->Name));
+		Out.Add(FText::AsNumber(P->Birth, &FNumberFormattingOptions::DefaultNoGrouping()));
+		Out.Add(Reg->RoleOf(*P));
+		Out.Add(FText::Format(LOCTEXT("PersonPercent", "{0} %"), FText::AsNumber(P->Loyalty)));
+		Out.Add(FText::Format(LOCTEXT("PersonPercent", "{0} %"), FText::AsNumber(P->Charisma)));
+	}
+	return Out;
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildPersonPanel() const
+{
+	FKodAtlasViewModel& VM = *ViewModel;
+	FKodPersonRegistry& Reg = *VM.GetPersonRegistry();
+	const FKodPolityRegistry& Polities = *VM.GetPolityRegistry();
+	const FKodPolityInfo* Polity = Polities.Find(Polities.GetActive());
+	const uint32 PolityId = Polity ? Polity->Id : 0;
+	const int32 Year = VM.GetYear();
+	SKodAtlasPanel* Self = const_cast<SKodAtlasPanel*>(this);
+	TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	const FKodPersonInfo* Active = Reg.Find(Reg.GetActive());
+	if (Active && Self->PersonDraftId != Active->Id)
+	{
+		Self->PersonDraftId = Active->Id;
+		Self->PersonName = Active->Name;
+		Self->PersonBirth = FString::FromInt(Active->Birth);
+	}
+	auto WithReg = [Weak](TFunction<void(FKodPersonRegistry&)> Body)
+	{
+		return [Weak, Body]() { if (auto P = Weak.Pin()) if (FKodPersonRegistry* R = P->GetPersonRegistry()) Body(*R); };
+	};
+	auto NoGroup = [](int32 V) { return FText::AsNumber(V, &FNumberFormattingOptions::DefaultNoGrouping()); };
+	auto Percent = [](uint8 V) { return FText::Format(LOCTEXT("PersonPercent", "{0} %"), FText::AsNumber(V)); };
+	auto SubHeader = [](const FText& T)
+	{
+		return SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 5.f))
+			[SNew(STextBlock).Text(T).Font(KodStyle::Font(11, true)).ColorAndOpacity(KodStyle::Brass)];
+	};
+
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	// Title bar with close button.
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+	[
+		SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[SNew(STextBlock).Text(LOCTEXT("CharEditor", "Charaktereditor")).Font(KodStyle::Font(13, true)).ColorAndOpacity(KodStyle::Brass)]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[SNew(SBox).WidthOverride(30.f)[MakeButton(FText::FromString(TEXT("X")), [Self]() { Self->SetPersonEditorOpen(false); })]]
+		]
+	];
+	TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(2.f);
+	const FText TabNames[] = {LOCTEXT("CTabProfile", "Profil"), LOCTEXT("CTabOffices", "Ämter"), LOCTEXT("CTabSkills", "Fähigkeiten")};
+	for (uint8 T = 0; T < 3; ++T)
+	{
+		Tabs->AddSlot(T, 0)[MakeButton(TabNames[T], WithReg([T](FKodPersonRegistry& R) { R.SetTab(static_cast<EKodPersonTab>(T)); }), Reg.GetTab() == static_cast<EKodPersonTab>(T))];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)[Tabs];
+
+	if (Reg.GetTab() == EKodPersonTab::Profile)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("CProfile", "Person / Staatsprofil"))];
+		if (Active)
+		{
+			Box->AddSlot().AutoHeight().Padding(0.f, 6.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::BrassDim).Padding(2.f)
+					[
+						SNew(SBox).WidthOverride(110.f).HeightOverride(140.f)[SNew(SImage).Image(PortraitBrush(Active->Portrait))]
+					]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.f).Padding(12.f, 6.f, 0.f, 0.f)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Active->Name)).Font(KodStyle::Font(16, true)).ColorAndOpacity(KodStyle::Brass).AutoWrapText(true)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f)[SNew(STextBlock).Text(NoGroup(Active->Birth)).Font(KodStyle::Font(11)).ColorAndOpacity(KodStyle::Text)]
+					+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock)
+						.Text(FText::Format(LOCTEXT("CPolityYear", "{0} • {1}"), Polity ? FText::FromString(Polity->Name) : LOCTEXT("CNoPolity", "ohne Staat"), NoGroup(Year)))
+						.Font(KodStyle::Font(10)).ColorAndOpacity(KodStyle::TextDim)]
+				]
+			];
+			Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("CDetails", "Details"))];
+			const FText Source = Active->bHistorical
+				? FText::Format(LOCTEXT("CHistorical", "historisch: {0}, {1}"), FText::FromString(Active->Source), FText::FromString(Active->Record))
+				: LOCTEXT("CFictional", "fiktiv");
+			Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("CName", "Name"), FText::FromString(Active->Name))]
+				+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("CBirth", "Geburtsjahr"), NoGroup(Active->Birth))]
+				+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("CRole", "Rolle"), Reg.RoleOf(*Active))]
+				+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("CLoyalty", "Loyalität"), Percent(Active->Loyalty))]
+				+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("CCharisma", "Charisma"), Percent(Active->Charisma))]
+				+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("CStatus", "Status"), Active->IsAlive() ? LOCTEXT("CAlive", "lebt")
+					: FText::Format(LOCTEXT("CDead", "gestorben {0}"), NoGroup(Active->Death)), !Active->IsAlive())]
+				+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("CSource", "Quellenstatus"), Source)]
+			];
+		}
+		else
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 6.f)[SNew(STextBlock).Text(LOCTEXT("CNoPerson", "Noch keine Person. „Person erstellen“ oder „Personen erzeugen“."))
+				.Font(KodStyle::Font(10)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f, 0.f, 2.f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(2.f).Padding(0.f, 0.f, 4.f, 0.f)
+			[SNew(SEditableTextBox).HintText(LOCTEXT("CNameHint", "Name …")).Text(FText::FromString(PersonName))
+				.OnTextChanged_Lambda([Self](const FText& T) { Self->PersonName = T.ToString(); })]
+			+ SHorizontalBox::Slot().FillWidth(1.f)
+			[SNew(SEditableTextBox).HintText(LOCTEXT("CBirthHint", "Geburtsjahr")).Text(FText::FromString(PersonBirth))
+				.OnTextChanged_Lambda([Self](const FText& T) { Self->PersonBirth = T.ToString(); })]
+		];
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("CActions", "Aktionen"))];
+		TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(2.f);
+		Actions->AddSlot(0, 0)[MakeButton(LOCTEXT("CPortrait", "Porträt wählen"), WithReg([](FKodPersonRegistry& R)
+		{
+			if (const FKodPersonInfo* P = R.Find(R.GetActive()))
+			{
+				FKodPersonDraft D = FKodPersonDraft::From(*P);
+				D.Portrait = P->Portrait * 1664525u + 1013904223u;
+				R.Edit(P->Id, D);
+			}
+		}))];
+		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("CCreate", "Person erstellen"), WithReg([Self, PolityId, Year](FKodPersonRegistry& R)
+		{
+			FKodPersonDraft D;
+			D.Name = Self->PersonName.TrimStartAndEnd();
+			D.Birth = Self->PersonBirth.IsNumeric() ? FCString::Atoi(*Self->PersonBirth) : Year - 40;
+			D.Origin = PolityId;
+			D.Portrait = GetTypeHash(D.Name) ^ static_cast<uint32>(R.GetPersons().Num() * 2654435761u);
+			D.Profession = 1;
+			Self->PersonMessage = R.Add(D) ? TEXT("Person erstellt (fiktiv).") : FString();
+			Self->Rebuild();
+		}))];
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("CAssign", "Amt zuweisen"), WithReg([](FKodPersonRegistry& R) { R.SetTab(EKodPersonTab::Offices); }))];
+		Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("CGenerate", "Personen erzeugen"), WithReg([PolityId, Year](FKodPersonRegistry& R)
+		{
+			R.Generate(static_cast<uint64>(R.GetPersons().Num()) * 7919u + PolityId, PolityId, Year, 5);
+		}))];
+		Actions->AddSlot(0, 2)[MakeButton(LOCTEXT("CDie", "Tod eintragen"), WithReg([Year](FKodPersonRegistry& R) { R.Die(R.GetActive(), Year); }))];
+		Actions->AddSlot(1, 2)[MakeButton(LOCTEXT("CRemove", "Person entfernen"), WithReg([](FKodPersonRegistry& R) { R.Remove(R.GetActive()); }))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Actions];
+
+		// Persons of this polity (origin), newest last; click selects.
+		TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+		for (const FKodPersonInfo& P : Reg.GetPersons())
+		{
+			if (P.Origin != PolityId) continue;
+			const uint32 Id = P.Id;
+			List->AddSlot().AutoHeight().Padding(0.f, 1.f)[MakeButton(
+				FText::Format(LOCTEXT("CListEntry", "{0} · {1}{2}"), FText::FromString(P.Name), Reg.RoleOf(P), P.IsAlive() ? FText::GetEmpty() : LOCTEXT("CListDead", " †")),
+				WithReg([Id](FKodPersonRegistry& R) { R.SetActive(Id); }), Active && Active->Id == Id)];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("CPersons", "Personen des Staats"))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[SNew(SBox).MaxDesiredHeight(160.f)[SNew(SScrollBox) + SScrollBox::Slot()[List]]];
+	}
+	else if (Reg.GetTab() == EKodPersonTab::Offices)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("COfficesOf", "Ämter des Staats"))];
+		for (const FKodOfficeInfo& O : Reg.GetOffices())
+		{
+			if (O.Polity != PolityId) continue;
+			TArray<FString> Names;
+			for (const uint32 H : O.Holders)
+			{
+				if (const FKodPersonInfo* P = Reg.Find(H)) Names.Add(P->Name);
+			}
+			Box->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("COfficeLabel", "{0} ({1}/{2})"), FText::FromString(O.Title), FText::AsNumber(O.Holders.Num()), FText::AsNumber(O.Seats)),
+				Names.IsEmpty() ? LOCTEXT("CVacant", "unbesetzt") : FText::FromString(FString::Join(Names, TEXT(", "))), Names.IsEmpty())];
+		}
+		const uint8 Kind = PersonOfficeKind;
+		const uint32 Office = Reg.OfficeOf(PolityId, Kind);
+		TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(2.f);
+		Actions->AddSlot(0, 0)[MakeButton(FText::Format(LOCTEXT("CKind", "Amt: {0}"), FKodPersonRegistry::OfficeKindName(Kind)), [Self]()
+		{
+			Self->PersonOfficeKind = (Self->PersonOfficeKind + 1) % 7;
+			Self->Rebuild();
+		})];
+		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("CCreateOffice", "Amt anlegen"), WithReg([PolityId, Kind](FKodPersonRegistry& R)
+		{
+			R.CreateOffice(PolityId, Kind, FKodPersonRegistry::OfficeKindName(Kind).ToString(), Kind == 0 ? 1 : 5);
+		}))];
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("CAppoint", "Ernennen"), WithReg([Self, Office, Year](FKodPersonRegistry& R)
+		{
+			Self->PersonMessage = Office == 0 ? TEXT("Erst das Amt anlegen.") : R.Appoint(Office, R.GetActive(), Year) ? TEXT("Ernannt.") : FString();
+			Self->Rebuild();
+		}), true)];
+		Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("CDismiss", "Entlassen"), WithReg([Office, Year](FKodPersonRegistry& R) { R.Dismiss(Office, R.GetActive(), Year); }))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 6.f)[Actions];
+		Box->AddSlot().AutoHeight()[SubHeader(Active ? FText::Format(LOCTEXT("CCareerOf", "Laufbahn: {0}"), FText::FromString(Active->Name)) : LOCTEXT("CCareer", "Laufbahn"))];
+		if (Active)
+		{
+			for (const FKodCareerInfo& C : Active->Career)
+			{
+				const FText Span = C.To == MIN_int32 ? FText::Format(LOCTEXT("CSince", "seit {0}"), NoGroup(C.From))
+					: FText::Format(LOCTEXT("CFromTo", "{0}–{1}"), NoGroup(C.From), NoGroup(C.To));
+				Box->AddSlot().AutoHeight()[Row(FText::FromString(C.Title), Span)];
+			}
+		}
+	}
+	else if (Active)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("CSkills", "Fähigkeiten"))];
+		for (int32 i = 0; i < 5; ++i)
+		{
+			Box->AddSlot().AutoHeight()[Row(FKodPersonRegistry::SkillName(i), Percent(Active->Skills[i]))];
+		}
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("CCharisma", "Charisma"), Percent(Active->Charisma))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("CLoyalty", "Loyalität"), Percent(Active->Loyalty))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("CEducation", "Bildung"), FKodPersonRegistry::EducationName(Active->Education))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("CProfession", "Beruf"), FKodPersonRegistry::ProfessionName(Active->Profession))];
+		TArray<FString> Traits, Beliefs;
+		for (const uint8 T : Active->Traits) Traits.Add(FKodPersonRegistry::TraitName(T).ToString());
+		for (const uint8 B : Active->Beliefs) Beliefs.Add(FKodPersonRegistry::BeliefName(B).ToString());
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("CTraits", "Eigenschaften"), FText::FromString(Traits.IsEmpty() ? TEXT("–") : FString::Join(Traits, TEXT(", "))))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("CBeliefs", "Überzeugungen"), FText::FromString(Beliefs.IsEmpty() ? TEXT("–") : FString::Join(Beliefs, TEXT(", "))))];
+		auto Change = [WithReg](TFunction<void(FKodPersonDraft&)> Mutate)
+		{
+			return WithReg([Mutate](FKodPersonRegistry& R)
+			{
+				if (const FKodPersonInfo* P = R.Find(R.GetActive()))
+				{
+					FKodPersonDraft D = FKodPersonDraft::From(*P);
+					Mutate(D);
+					R.Edit(P->Id, D);
+				}
+			});
+		};
+		TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(2.f);
+		Actions->AddSlot(0, 0)[MakeButton(LOCTEXT("CCycleEducation", "Bildung"), Change([](FKodPersonDraft& D) { D.Education = (D.Education + 1) % 6; }))];
+		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("CCycleProfession", "Beruf"), Change([](FKodPersonDraft& D) { D.Profession = (D.Profession + 1) % 10; }))];
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("CTrainAdmin", "Verwaltung +10"), Change([](FKodPersonDraft& D) { D.Skills[0] = static_cast<uint8>(FMath::Min(100, D.Skills[0] + 10)); }))];
+		Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("CTrainCharisma", "Charisma +10"), Change([](FKodPersonDraft& D) { D.Charisma = static_cast<uint8>(FMath::Min(100, D.Charisma + 10)); }))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 6.f)[Actions];
+	}
+
+	const FString Message = !Reg.GetMessage().IsEmpty() ? Reg.GetMessage().ToString() : PersonMessage;
+	if (!Message.IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[SNew(STextBlock).Text(FText::FromString(Message)).Font(KodStyle::Font(9))
+			.ColorAndOpacity(Reg.GetMessage().IsEmpty() ? KodStyle::Brass : KodStyle::Warning).AutoWrapText(true)];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 10.f, 0.f, 0.f)
+	[
+		MakeButton(LOCTEXT("CSave", "Person speichern"), WithReg([Self](FKodPersonRegistry& R)
+		{
+			if (const FKodPersonInfo* P = R.Find(R.GetActive()))
+			{
+				FKodPersonDraft D = FKodPersonDraft::From(*P);
+				D.Name = Self->PersonName.TrimStartAndEnd();
+				if (Self->PersonBirth.IsNumeric()) D.Birth = FCString::Atoi(*Self->PersonBirth);
+				Self->PersonMessage = R.Edit(P->Id, D) ? TEXT("Gespeichert.") : FString();
+			Self->Rebuild();
+			}
+		}), true)
+	];
+	return Box;
 }
 
 #undef LOCTEXT_NAMESPACE

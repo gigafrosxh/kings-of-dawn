@@ -3,6 +3,7 @@
 #include "Dom/JsonObject.h"
 #include "KodGeoEditor.h"
 #include "KodPolityRegistry.h"
+#include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
 #include "kod_ffi.h"
 #include "KingsOfDawnSimulationLog.h"
@@ -268,6 +269,24 @@ FKodAtlasViewModel::~FKodAtlasViewModel()
 	{
 		SymbolRegistry->OnChanged().Remove(SymbolChangedHandle);
 	}
+	if (PersonRegistry)
+	{
+		PersonRegistry->OnChanged().Remove(PersonChangedHandle);
+	}
+}
+
+void FKodAtlasViewModel::SetPersonRegistry(TSharedPtr<FKodPersonRegistry> Registry)
+{
+	if (PersonRegistry)
+	{
+		PersonRegistry->OnChanged().Remove(PersonChangedHandle);
+	}
+	PersonRegistry = MoveTemp(Registry);
+	if (PersonRegistry)
+	{
+		PersonChangedHandle = PersonRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
 }
 
 void FKodAtlasViewModel::SetSymbolRegistry(TSharedPtr<FKodSymbolRegistry> Registry)
