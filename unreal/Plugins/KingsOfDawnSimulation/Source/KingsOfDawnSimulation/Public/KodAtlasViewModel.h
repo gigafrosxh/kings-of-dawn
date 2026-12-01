@@ -8,6 +8,7 @@
 class FKodGeoEditor;
 class FKodPolityRegistry;
 class FKodSymbolRegistry;
+class FKodPersonRegistry;
 
 /** Which territory layer the map colours. */
 enum class EKodAtlasLayer : uint8
@@ -137,6 +138,9 @@ public:
 	/** Attaches the F-06 symbol registry (flags/arms/anthems per polity). */
 	void SetSymbolRegistry(TSharedPtr<FKodSymbolRegistry> Registry);
 	FKodSymbolRegistry* GetSymbolRegistry() const { return SymbolRegistry.Get(); }
+	/** Attaches the F-08 person registry (character editor in states mode). */
+	void SetPersonRegistry(TSharedPtr<FKodPersonRegistry> Registry);
+	FKodPersonRegistry* GetPersonRegistry() const { return PersonRegistry.Get(); }
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
 	uint32 ProvinceOf(uint32 Unit) const;
 	/** All F-04 provinces (territory ids of F-05). */
@@ -235,6 +239,8 @@ private:
 	FDelegateHandle PolityChangedHandle;
 	TSharedPtr<FKodSymbolRegistry> SymbolRegistry;
 	FDelegateHandle SymbolChangedHandle;
+	TSharedPtr<FKodPersonRegistry> PersonRegistry;
+	FDelegateHandle PersonChangedHandle;
 	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;

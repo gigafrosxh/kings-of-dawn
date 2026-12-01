@@ -72,3 +72,28 @@ Einschränkungen (v0.6):
 - Pfade werden nur mit geraden Segmenten importiert (M/L/H/V/Z); Kurven werden entfernt.
 - Die Hymne wird noch nicht abgespielt.
 - Symbole werden noch nicht im Spielstand gespeichert. `kod_symbol_save` und `kod_symbol_load` existieren, sind aber noch nicht an die UI angeschlossen.
+
+## Personen und Ämter (F-08, v0.7)
+
+Im Modus „Staaten“ öffnet die Schaltfläche **Charaktereditor** (Reiter „Übersicht“ des Staats) den Editor für Personen des gewählten Staats. **X** schließt ihn wieder. Alle Regeln prüft der Rust-Kern `kod-person`.
+
+- **Profil:** Porträt, Name, Geburtsjahr, Staat und Jahr; Details mit Rolle, Loyalität, Charisma, Status und Quellenstatus.
+  - **Porträt wählen** würfelt ein neues prozedurales Porträt. Es werden keine Fotos oder fremden Bilder verwendet.
+  - **Person erstellen** legt eine fiktive Person mit dem eingegebenen Namen und Geburtsjahr an.
+  - **Personen erzeugen** legt fünf fiktive Erwachsene an; die Namen stammen aus eigenen Silbenlisten.
+  - **Tod eintragen** und **Person entfernen** wirken auf die gewählte Person. Eine Person mit Amt lässt sich nicht entfernen.
+  - **Person speichern** übernimmt Name und Geburtsjahr.
+- **Ämter:** Ämter des Staats mit Inhabern und Plätzen.
+  - **Amt: …** wählt die Art: Herrscher, Minister, Richter, Beamter, General, Unternehmer oder Forschung.
+  - **Amt anlegen**: Herrscher haben genau einen Platz, andere Ämter fünf.
+  - **Ernennen** und **Entlassen** wirken auf die gewählte Person; darunter steht ihre Laufbahn.
+- **Fähigkeiten:** Verwaltung, Diplomatie, Militär, Wirtschaft, Wissenschaft, Charisma, Loyalität, Bildung, Beruf, Eigenschaften und Überzeugungen.
+- **Regeln:**
+  - Ein Amt übernehmen nur lebende Personen ab 16 Jahren.
+  - Ein Amt wird nicht über seine Plätze hinaus besetzt.
+  - Je Staat gibt es nur ein Herrscheramt, und eine Person herrscht über höchstens einen Staat.
+  - Ein Richter ist nie zugleich Herrscher oder Minister desselben Staats.
+  - Der Tod beendet alle Ämter.
+- **Quellenstatus:** Personen sind „fiktiv“ oder „historisch“. „Historisch“ verlangt Quelle und Datensatz. Ein historischer Personendatensatz ist noch nicht eingebunden.
+
+UI-Smoke-Test: `KingsOfDawn.Person.EditorUi`. Paketprüfung: `-KodPersonCheck` gründet bei Bedarf einen Prüfstaat, erzeugt fiktive Personen, besetzt Herrscher- und Ministeramt und öffnet den Editor.

@@ -9,6 +9,7 @@
 #include "KodAtlas.h"
 #include "KodAtlasViewModel.h"
 #include "KodGeoEditor.h"
+#include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
 #include "KodMapTexture.h"
@@ -124,6 +125,34 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						Symbols->SetText(Polities->GetActive(), 1, TEXT("aspect 5 6\nshield swiss\nfield #c8102e\ncross #ffffff 200 500\n"));
 					}
 				}
+				TSharedPtr<FKodPersonRegistry> Persons = MakeShared<FKodPersonRegistry>();
+				if (Persons->Create())
+				{
+					ViewModel->SetPersonRegistry(Persons);
+					// Packaged-game check of F-08: -KodPersonCheck founds an exile polity (if none) and
+					// fills its offices with generated fictional persons, so screenshots show the editor.
+					if (FParse::Param(FCommandLine::Get(), TEXT("KodPersonCheck")))
+					{
+						if (!Polities->Find(Polities->GetActive()))
+						{
+							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+						}
+						const uint32 State = Polities->GetActive();
+						const int32 CheckYear = ViewModel->GetYear();
+						Persons->Generate(1936, State, CheckYear, 6);
+						Persons->CreateOffice(State, 0, TEXT("Staatsoberhaupt"), 1);
+						Persons->CreateOffice(State, 1, TEXT("Minister"), 5);
+						const TArray<FKodPersonInfo> Generated = Persons->GetPersons();
+						for (int32 i = 0; i < 3 && i < Generated.Num(); ++i)
+						{
+							Persons->Appoint(Persons->OfficeOf(State, i == 0 ? 0 : 1), Generated[i].Id, CheckYear);
+						}
+						if (Generated.Num() > 0)
+						{
+							Persons->SetActive(Generated[0].Id);
+						}
+					}
+				}
 			}
 		}
 	}
@@ -165,6 +194,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		FParse::Value(FCommandLine::Get(), TEXT("KodAtlasLon="), Lon);
 		FParse::Value(FCommandLine::Get(), TEXT("KodAtlasLat="), Lat);
 		Panel->SetMapView(StartZoom, FVector2D((Lon + 180.0) / 360.0, (90.0 - Lat) / 180.0));
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("KodPersonCheck")))
+	{
+		Panel->SetPersonEditorOpen(true);
 	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);
