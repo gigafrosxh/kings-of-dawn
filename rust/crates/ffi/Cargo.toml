@@ -13,6 +13,7 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 kod-core = { path = "../core", features = ["fixtures"] }
+kod-administration = { path = "../administration" }
 kod-atlas = { path = "../atlas" }
 kod-constitution = { path = "../constitution" }
 kod-geography = { path = "../geography" }
