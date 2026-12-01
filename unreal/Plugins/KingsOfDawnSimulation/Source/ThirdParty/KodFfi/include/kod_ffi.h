@@ -20,6 +20,11 @@
 #define KOD_MAX_REJECTIONS 4096
 
 /**
+ * Number of most recent journal entries in the JSON view.
+ */
+#define VIEW_JOURNAL 24
+
+/**
  * Coverage: at least one de facto border, no declared gap.
  */
 #define KOD_ATLAS_COVERED 0
@@ -114,6 +119,11 @@ typedef enum KodStatus {
    */
   KOD_STATUS_POISONED = 10,
 } KodStatus;
+
+/**
+ * Opaque administration registry handle.
+ */
+typedef struct KodAdministration KodAdministration;
 
 /**
  * Opaque atlas handle (immutable after loading; may be shared read-only).
@@ -571,6 +581,255 @@ enum KodStatus kod_ledger_close(struct KodSim *sim,
  * `sim` live handle; `out` valid for writes.
  */
 enum KodStatus kod_ledger_balance(struct KodSim *sim, uint32_t account, int64_t *out);
+
+/**
+ * Creates an empty administration registry (realism mode).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_administration_create(uint32_t abi_version, struct KodAdministration **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_administration_destroy(struct KodAdministration *h);
+
+/**
+ * Establishes the civil service of a polity: opening treasury, yearly
+ * salary per post, base corruption % and federal structure with local
+ * autonomy % (unitary ≤ 30, decentralised ≤ 60, federal ≥ 20).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_administration_establish(struct KodAdministration *h,
+                                            uint32_t polity,
+                                            int64_t treasury,
+                                            int64_t salary,
+                                            uint8_t corruption,
+                                            uint8_t federalism_tag,
+                                            uint8_t autonomy,
+                                            int32_t year,
+                                            uint32_t *out_code);
+
+/**
+ * Founds a ministry with a central office whose staff target is
+ * `staff_needed`; `out_ministry` receives its id. One per portfolio and
+ * polity; in realism mode only from the portfolio's first year.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `len`; outputs null or valid.
+ */
+enum KodStatus kod_administration_found_ministry(struct KodAdministration *h,
+                                                 uint32_t polity,
+                                                 uint8_t portfolio_tag,
+                                                 const uint8_t *name,
+                                                 size_t len,
+                                                 uint32_t staff_needed,
+                                                 int32_t year,
+                                                 uint32_t *out_code,
+                                                 uint32_t *out_ministry);
+
+/**
+ * Dissolves a ministry with its agencies.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_administration_dissolve_ministry(struct KodAdministration *h,
+                                                    uint32_t ministry,
+                                                    uint32_t *out_code);
+
+/**
+ * Adds an agency to a ministry; `out_agency` receives its id. Tax agencies
+ * (function 1) belong to the finance ministry.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `len`; outputs null or valid.
+ */
+enum KodStatus kod_administration_found_agency(struct KodAdministration *h,
+                                               uint32_t ministry,
+                                               const uint8_t *name,
+                                               size_t len,
+                                               uint8_t function_tag,
+                                               uint32_t staff_needed,
+                                               uint32_t *out_code,
+                                               uint32_t *out_agency);
+
+/**
+ * Closes an agency (a ministry keeps at least one).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_administration_close_agency(struct KodAdministration *h,
+                                               uint32_t agency,
+                                               uint32_t *out_code);
+
+/**
+ * Hires or dismisses staff of an agency (no money moves).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_administration_set_staff(struct KodAdministration *h,
+                                            uint32_t agency,
+                                            uint32_t staff,
+                                            uint32_t *out_code);
+
+/**
+ * Sets the yearly budget allocation of a ministry (booked by settle).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_administration_set_budget(struct KodAdministration *h,
+                                             uint32_t ministry,
+                                             int64_t amount,
+                                             uint32_t *out_code);
+
+/**
+ * Appoints a minister (`person` 0 leaves the post vacant). Changes
+ * responsibility only. With a person handle the person must exist (code 2),
+ * live in `year` and belong to the ministry's polity by origin or by an
+ * office there (code 4).
+ *
+ * # Safety
+ * `h` live handle; `persons` null or live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_administration_appoint_minister(struct KodAdministration *h,
+                                                   struct KodPerson *persons,
+                                                   uint32_t ministry,
+                                                   uint32_t person,
+                                                   int32_t year,
+                                                   uint32_t *out_code);
+
+/**
+ * Sets the yearly salary per post.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_administration_set_salary(struct KodAdministration *h,
+                                             uint32_t polity,
+                                             int64_t salary,
+                                             uint32_t *out_code);
+
+/**
+ * Sets the federal structure and local autonomy %.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_administration_set_federalism(struct KodAdministration *h,
+                                                 uint32_t polity,
+                                                 uint8_t federalism_tag,
+                                                 uint8_t autonomy,
+                                                 uint32_t *out_code);
+
+/**
+ * Books the budget payments of `year` from the treasury (pro rata when it
+ * does not suffice); `out_paid` receives the total paid. Each year once and
+ * after every settled year.
+ *
+ * # Safety
+ * `h` live handle; outputs null or valid.
+ */
+enum KodStatus kod_administration_settle(struct KodAdministration *h,
+                                         uint32_t polity,
+                                         int32_t year,
+                                         uint32_t *out_code,
+                                         int64_t *out_paid);
+
+/**
+ * Sandbox only: deposits money into a treasury; logged with year and
+ * reason. Code 1 in realism mode.
+ *
+ * # Safety
+ * `h` live handle; `reason` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_administration_deposit(struct KodAdministration *h,
+                                          uint32_t polity,
+                                          int64_t amount,
+                                          const uint8_t *reason,
+                                          size_t len,
+                                          int32_t year,
+                                          uint32_t *out_code);
+
+/**
+ * Sandbox only: sets the base corruption %; logged. Code 1 in realism mode.
+ *
+ * # Safety
+ * `h` live handle; `reason` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_administration_set_corruption(struct KodAdministration *h,
+                                                 uint32_t polity,
+                                                 uint8_t corruption,
+                                                 const uint8_t *reason,
+                                                 size_t len,
+                                                 int32_t year,
+                                                 uint32_t *out_code);
+
+/**
+ * Removes the civil service and ministries of a polity (journal stays).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_administration_abolish(struct KodAdministration *h,
+                                          uint32_t polity,
+                                          uint32_t *out_code);
+
+/**
+ * Switches between realism (0) and sandbox (1); logged.
+ *
+ * # Safety
+ * `h` live handle; `reason` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_administration_set_mode(struct KodAdministration *h,
+                                           uint8_t mode,
+                                           const uint8_t *reason,
+                                           size_t len,
+                                           int32_t year,
+                                           uint32_t *out_code);
+
+/**
+ * Copies the JSON view for one polity (0 = all) (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_administration_view_json(struct KodAdministration *h,
+                                            uint32_t polity,
+                                            uint8_t *buf,
+                                            size_t cap,
+                                            size_t *out_len);
+
+/**
+ * Serialises the registry (save container v1, schema `kod.administration`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_administration_save(struct KodAdministration *h,
+                                       uint8_t *buf,
+                                       size_t cap,
+                                       size_t *out_len);
+
+/**
+ * Restores a registry from `kod_administration_save` output (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_administration_load(uint32_t abi_version,
+                                       const uint8_t *data,
+                                       size_t len,
+                                       struct KodAdministration **out);
 
 /**
  * Loads an atlas file (canonical `KODA` encoding). All invariants,
