@@ -64,6 +64,13 @@ pub struct KodPersonDraft {
     pub record_len: usize,
 }
 
+impl KodPerson {
+    /// Read-only state for other adapters (constitution checks).
+    pub(crate) fn state(&self) -> &PersonState {
+        self.sim.state()
+    }
+}
+
 /// # Safety
 /// `h` null or live handle.
 unsafe fn with_person(

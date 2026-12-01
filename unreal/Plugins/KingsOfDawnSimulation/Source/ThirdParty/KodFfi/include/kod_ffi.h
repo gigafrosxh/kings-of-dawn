@@ -121,6 +121,11 @@ typedef enum KodStatus {
 typedef struct KodAtlas KodAtlas;
 
 /**
+ * Opaque constitution registry handle.
+ */
+typedef struct KodConstitution KodConstitution;
+
+/**
  * Opaque geography-editor handle.
  */
 typedef struct KodGeo KodGeo;
@@ -284,6 +289,65 @@ typedef struct KodAtlasYear {
    */
   uint32_t conflict_cells;
 } KodAtlasYear;
+
+/**
+ * A change to a constitution (amendment content or sandbox override).
+ * `kind` selects the meaning of the other fields:
+ *
+ * | kind | change            | fields                                                        |
+ * |------|-------------------|---------------------------------------------------------------|
+ * | 0    | form              | `value` form, `text` name                                     |
+ * | 1    | office            | `holder`, `text` title, `term` years (0 = life), `value` appointment |
+ * | 2    | remove office     | `holder` (government or court)                                |
+ * | 3    | legislature       | `value` structure, `number` seats                             |
+ * | 4    | court independent | `value` 0/1                                                   |
+ * | 5    | grant power       | `holder`, `value` power                                       |
+ * | 6    | revoke power      | `holder`, `value` power                                       |
+ * | 7    | emergency rule    | `term` max years, `holder` receiver, `number` power bit mask  |
+ * | 8    | procedure         | `value` 0 decree, 1 legislature, 2 referendum, 3 both; `term` legislature %, `number` referendum % |
+ * | 9    | add article       | `text` title, `body` text                                     |
+ * | 10   | edit article      | `number` id, `text` title, `body` text                        |
+ * | 11   | remove article    | `number` id                                                   |
+ * | 12   | adopt template    | `value` template                                              |
+ */
+typedef struct KodConstitutionChange {
+  /**
+   * Change kind 0..=12.
+   */
+  uint8_t kind;
+  /**
+   * Organ tag.
+   */
+  uint8_t holder;
+  /**
+   * Kind-specific tag or flag.
+   */
+  uint8_t value;
+  /**
+   * Term, maximum years or legislature threshold.
+   */
+  uint8_t term;
+  /**
+   * Seats, article id, power mask or referendum threshold.
+   */
+  uint32_t number;
+  /**
+   * Name or title (UTF-8, explicit length).
+   */
+  const uint8_t *text;
+  /**
+   * Text length.
+   */
+  size_t text_len;
+  /**
+   * Article text (UTF-8, explicit length).
+   */
+  const uint8_t *body;
+  /**
+   * Body length.
+   */
+  size_t body_len;
+} KodConstitutionChange;
 
 /**
  * Attributes of a person for create and edit. Strings are UTF-8 with explicit
@@ -644,6 +708,206 @@ enum KodStatus kod_atlas_render_land(const struct KodAtlas *h,
                                      uint8_t *mask,
                                      size_t cap,
                                      size_t *out_count);
+
+/**
+ * Creates an empty constitution registry (realism mode).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_constitution_create(uint32_t abi_version, struct KodConstitution **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_constitution_destroy(struct KodConstitution *h);
+
+/**
+ * Gives a polity without constitution one from a template.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_constitution_establish(struct KodConstitution *h,
+                                          uint32_t polity,
+                                          uint8_t template_tag,
+                                          int32_t year,
+                                          uint32_t *out_code);
+
+/**
+ * Proposes an amendment by an organ holding the amend power;
+ * `out_amendment` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `change` valid; outputs null or valid.
+ */
+enum KodStatus kod_constitution_propose(struct KodConstitution *h,
+                                        uint32_t polity,
+                                        uint8_t by,
+                                        const struct KodConstitutionChange *change,
+                                        int32_t year,
+                                        uint32_t *out_code,
+                                        uint32_t *out_amendment);
+
+/**
+ * Records the vote on a pending amendment and decides it. Votes are
+ * yes-percentages 0..=100, or -1 where the procedure needs none.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_constitution_decide(struct KodConstitution *h,
+                                       uint32_t amendment,
+                                       int32_t legislature_yes,
+                                       int32_t referendum_yes,
+                                       int32_t year,
+                                       uint32_t *out_code);
+
+/**
+ * Withdraws a pending amendment.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_constitution_withdraw(struct KodConstitution *h,
+                                         uint32_t amendment,
+                                         int32_t year,
+                                         uint32_t *out_code);
+
+/**
+ * Declares a state of emergency for `years` years from `year`.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_constitution_declare_emergency(struct KodConstitution *h,
+                                                  uint32_t polity,
+                                                  uint8_t by,
+                                                  int32_t year,
+                                                  uint8_t years,
+                                                  uint32_t *out_code);
+
+/**
+ * Ends the state of emergency.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_constitution_end_emergency(struct KodConstitution *h,
+                                              uint32_t polity,
+                                              int32_t year,
+                                              uint32_t *out_code);
+
+/**
+ * An organ performs an action (`action` 0 use power, 1 appoint organ,
+ * 2 dismiss organ; `arg` the power or organ tag). Code 1 = not allowed.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_constitution_exercise(struct KodConstitution *h,
+                                         uint32_t polity,
+                                         uint8_t by,
+                                         uint8_t action_kind,
+                                         uint8_t arg,
+                                         int32_t year,
+                                         uint32_t *out_code);
+
+/**
+ * Checks whether a person may perform an action through the offices they
+ * hold in `polity` (ruler = head of state, minister = government, judge =
+ * court). Read-only: nothing is recorded. `out_code` 0 = allowed,
+ * 1 = not allowed, 2 = unknown polity, person or organ; `out_organ`
+ * receives the authorising organ tag (255 if none).
+ *
+ * # Safety
+ * `h`, `persons` live handles; outputs null or valid.
+ */
+enum KodStatus kod_constitution_authorize_person(struct KodConstitution *h,
+                                                 struct KodPerson *persons,
+                                                 uint32_t person,
+                                                 uint32_t polity,
+                                                 uint8_t action_kind,
+                                                 uint8_t arg,
+                                                 int32_t year,
+                                                 uint32_t *out_code,
+                                                 uint8_t *out_organ);
+
+/**
+ * Sandbox only: changes (or with kind 12 establishes) a constitution
+ * directly; logged with year and reason. Code 1 in realism mode.
+ *
+ * # Safety
+ * `h` live handle; `change` valid; `reason` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_constitution_override(struct KodConstitution *h,
+                                         uint32_t polity,
+                                         const struct KodConstitutionChange *change,
+                                         const uint8_t *reason,
+                                         size_t len,
+                                         int32_t year,
+                                         uint32_t *out_code);
+
+/**
+ * Removes the constitution of a polity; pending amendments are withdrawn.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_constitution_abolish(struct KodConstitution *h,
+                                        uint32_t polity,
+                                        uint32_t *out_code);
+
+/**
+ * Switches between realism (0) and sandbox (1); logged with reason.
+ *
+ * # Safety
+ * `h` live handle; `reason` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_constitution_set_mode(struct KodConstitution *h,
+                                         uint8_t mode,
+                                         const uint8_t *reason,
+                                         size_t len,
+                                         int32_t year,
+                                         uint32_t *out_code);
+
+/**
+ * Copies the JSON view for one polity (0 = all) in `year` (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_constitution_view_json(struct KodConstitution *h,
+                                          uint32_t polity,
+                                          int32_t year,
+                                          uint8_t *buf,
+                                          size_t cap,
+                                          size_t *out_len);
+
+/**
+ * Serialises the registry (save container v1, schema `kod.constitution`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_constitution_save(struct KodConstitution *h,
+                                     uint8_t *buf,
+                                     size_t cap,
+                                     size_t *out_len);
+
+/**
+ * Restores a registry from `kod_constitution_save` output (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_constitution_load(uint32_t abi_version,
+                                     const uint8_t *data,
+                                     size_t len,
+                                     struct KodConstitution **out);
 
 /**
  * Creates an editor on the synthetic 8 × 4 seed world (tests, UI smoke test).

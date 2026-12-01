@@ -38,6 +38,7 @@ name = "kod-ffi"
 version = "0.1.0"
 dependencies = [
  "kod-atlas",
+ "kod-constitution",
  "kod-core",
  "kod-ffi",
  "kod-geography",
