@@ -1,0 +1,10 @@
+[package]
+name = "kod-constitution"
+version = "0.1.0"
+description = "F-07 constitutions and forms of government: offices with term and appointment rules, separation of powers, emergency and amendment procedures, epoch rules and a logged sandbox override."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
