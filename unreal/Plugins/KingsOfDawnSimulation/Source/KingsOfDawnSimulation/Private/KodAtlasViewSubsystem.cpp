@@ -11,6 +11,7 @@
 #include "KodGeoEditor.h"
 #include "KodConstitutionRegistry.h"
 #include "KodAdministrationRegistry.h"
+#include "KodLegislationRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -227,6 +228,55 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						}
 					}
 				}
+				TSharedPtr<FKodLegislationRegistry> Legislation = MakeShared<FKodLegislationRegistry>();
+				if (Legislation->Create())
+				{
+					ViewModel->SetLegislationRegistry(Legislation);
+					// Packaged-game check of F-10: -KodLegislationCheck founds an exile polity (if none) with a
+					// federal constitution and a civil service, passes a law from 1 July of the year (income
+					// tax, minimum wage, schooling, conscription) and leaves a second draft for the panel.
+					if (FParse::Param(FCommandLine::Get(), TEXT("KodLegislationCheck")))
+					{
+						if (!Polities->Find(Polities->GetActive()))
+						{
+							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+						}
+						const uint32 State = Polities->GetActive();
+						const int32 CheckYear = ViewModel->GetYear();
+						FKodConstitutionRegistry* Con = ViewModel->GetConstitutionRegistry();
+						if (Con && !Con->Find(State))
+						{
+							Con->Establish(State, 4);
+						}
+						FKodAdministrationRegistry* Adm = ViewModel->GetAdministrationRegistry();
+						if (Adm && !Adm->Find(State) && Adm->Establish(State, 142000000, 1000, 10, 2, 40))
+						{
+							uint32 Ministry = 0;
+							if (Adm->FoundMinistry(State, KodPortfolio::Interior, FKodAdministrationRegistry::DefaultMinistryName(KodPortfolio::Interior), 20000, &Ministry))
+							{
+								Adm->SetStaff(Adm->Find(State)->Ministry(Ministry)->Agencies[0].Id, 18400);
+								Adm->SetBudget(Ministry, 18400 * 1000);
+							}
+						}
+						auto Clause = [](uint8 Param, int64 Value, uint8 Addressee, uint8 Enforcement)
+						{
+							FKodLawClauseInfo C;
+							C.Parameter = Param;
+							C.Value = Value;
+							C.Addressee = Addressee;
+							C.Enforcement = Enforcement;
+							return C;
+						};
+						uint32 Law = 0;
+						if (Legislation->Draft(State, TEXT("Arbeits- und Steuergesetz"), {Clause(KodLawParam::IncomeTax, 25, 5, 80), Clause(KodLawParam::MinimumWage, 8, 2, 60),
+							Clause(KodLawParam::Schooling, 8, 3, 70), Clause(KodLawParam::Conscription, 6, 4, 90)}, {}, CheckYear, 7, 1, &Law)
+							&& Legislation->Introduce(Con, Law, KodOrgan::Legislature))
+						{
+							Legislation->Vote(Law, 120, 80, 5);
+						}
+						Legislation->Draft(State, TEXT("Schulgesetz-Novelle"), {Clause(KodLawParam::Schooling, 9, 3, 70)}, {Law}, CheckYear + 1, 9, 1);
+					}
+				}
 			}
 		}
 	}
@@ -280,6 +330,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (FParse::Param(FCommandLine::Get(), TEXT("KodAdministrationCheck")))
 	{
 		Panel->SetAdministrationOpen(true);
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("KodLegislationCheck")))
+	{
+		Panel->SetLegislationOpen(true);
 	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);
