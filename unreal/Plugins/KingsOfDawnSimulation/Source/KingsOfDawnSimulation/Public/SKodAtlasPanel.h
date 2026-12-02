@@ -112,6 +112,11 @@ public:
 	bool IsLegislationOpen() const { return bLegislation; }
 	/** Visible detail lines of the legislation panel, for tests: Einkommensteuer, Mindestlohn, Schulpflicht, Wehrpflicht, Inkrafttreten. */
 	TArray<FText> GetLegislationTexts() const;
+	/** F-15 budget panel (replaces the side panel in states mode while open). */
+	void SetBudgetOpen(bool bOpen);
+	bool IsBudgetOpen() const { return bBudget; }
+	/** Visible detail lines of the budget panel, for tests: Einnahmen, Ausgaben, Saldo, Staatsschuld, Schuldendienst. */
+	TArray<FText> GetBudgetTexts() const;
 	/** Square close button of the editors ("X"); sized to its label (#119). */
 	TSharedRef<SWidget> MakeCloseButton(TFunction<void()> OnClick) const;
 	SLATE_BEGIN_ARGS(SKodAtlasPanel) {}
@@ -201,6 +206,19 @@ private:
 	FString LegYes = TEXT("120");
 	FString LegNo = TEXT("80");
 	bool bLegPreview = false;
+	/** F-15 budget panel: open state, budget editor shown, draft lines, selected bond, bond terms. */
+	TSharedRef<SWidget> BuildBudgetPanel() const;
+	bool bBudget = false;
+	bool bBudEdit = false;
+	/** Draft budget lines and plan; loaded from the view when BudLoaded differs from the polity and year. */
+	int64 BudSpend[7] = {};
+	int64 BudRevenue = 0;
+	int64 BudBorrow = 0;
+	FString BudLoaded;
+	uint32 BudBond = 0;
+	int64 BudPrincipal = 50000000;
+	int32 BudCoupon = 450;
+	int32 BudYears = 10;
 	/** Law whose clauses were loaded into LegValues/LegInclude (0 = none). */
 	uint32 LegLoaded = 0;
 	/** Selected law of the panel: LegLaw if it exists, else the first draft, else the first law; 0 = none. */

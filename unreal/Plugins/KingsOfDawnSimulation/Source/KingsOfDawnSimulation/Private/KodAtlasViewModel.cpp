@@ -6,6 +6,7 @@
 #include "KodConstitutionRegistry.h"
 #include "KodAdministrationRegistry.h"
 #include "KodLegislationRegistry.h"
+#include "KodBudgetRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
 #include "kod_ffi.h"
@@ -115,6 +116,10 @@ bool FKodAtlasViewModel::SetYear(int32 NewYear)
 	{
 		LegislationRegistry->SetYear(Year);
 		SyncLaws();
+	}
+	if (BudgetRegistry)
+	{
+		BudgetRegistry->SetYear(Year);
 	}
 	return Refresh();
 }
@@ -301,6 +306,25 @@ FKodAtlasViewModel::~FKodAtlasViewModel()
 	{
 		LegislationRegistry->OnChanged().Remove(LegislationChangedHandle);
 	}
+	if (BudgetRegistry)
+	{
+		BudgetRegistry->OnChanged().Remove(BudgetChangedHandle);
+	}
+}
+
+void FKodAtlasViewModel::SetBudgetRegistry(TSharedPtr<FKodBudgetRegistry> Registry)
+{
+	if (BudgetRegistry)
+	{
+		BudgetRegistry->OnChanged().Remove(BudgetChangedHandle);
+	}
+	BudgetRegistry = MoveTemp(Registry);
+	if (BudgetRegistry)
+	{
+		BudgetRegistry->SetYear(Year);
+		BudgetChangedHandle = BudgetRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
 }
 
 void FKodAtlasViewModel::SetLegislationRegistry(TSharedPtr<FKodLegislationRegistry> Registry)

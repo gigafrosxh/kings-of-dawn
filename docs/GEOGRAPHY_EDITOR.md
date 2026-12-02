@@ -150,3 +150,32 @@ Im Staatenmodus öffnet **Gesetzgebung** im Staatspanel den Gesetzeseditor des a
 UI-Smoke-Test: `KingsOfDawn.Legislation.EditorUi`. Paketprüfung: `-KodLegislationCheck` gründet bei Bedarf einen Prüfstaat mit Verfassung und Verwaltung, beschließt ein Arbeits- und Steuergesetz ab 1. Juli des Kartenjahrs, legt eine Schulgesetz-Novelle als Entwurf an und öffnet das Panel.
 
 Einschränkungen: Haushaltseinnahmen aus der Steuer kommen erst mit dem Staatshaushalt (F-15). Schul- und Wehrpflicht wirken bis zu Bildung und Militär nur auf die Rechtslage. Adressaten, Durchsetzung und Sanktionen setzt das Panel mit Standardwerten; der Kern unterstützt sie vollständig.
+
+## Staatshaushalt (F-15, v0.11)
+
+Im Staatenmodus öffnet **Staatshaushalt** im Staatspanel den Haushalt des aktiven Staats. Er ersetzt die Seitenleiste wie die anderen Editoren. Alle Regeln liegen im Rust-Kern (`kod-budget`, C-ABI `kod_budget_*`); das Panel sendet nur Commands und liest den Snapshot.
+
+- **Staatskasse eröffnen:** Ohne Kasse zeigt das Panel nur diese Schaltfläche. Die Kasse startet leer in der Spielwährung KDS; Geld kommt aus Steuern und Anleihen. Szenarien setzen einen Eröffnungsbestand.
+- **Übersicht:**
+  - Haushaltsbilanz des Kartenjahrs: I Einnahmen, II Ausgaben (mit Zinsen), III Neuverschuldung, IV Schuldendienst.
+  - Details: Einnahmen, Ausgaben, Saldo, Staatsschuld (Anleihen und Rückstände), Schuldendienst des Jahres, Kasse.
+  - **Steuern** und **Anleihen** wechseln den Reiter. **Budget** zeigt den Budgetentwurf. **Tilgung** zahlt alle bis 31. Dezember fälligen Kupons und Tilgungen.
+  - Budget: Linien je Bereich (Verwaltung, Militär, Bildung, Gesundheit, Infrastruktur, Transfers, Sonstiges), geplante Einnahmen und Kreditrahmen, je mit −/+. **Bedarf / Deckung** vergleicht Ausgaben plus Schuldendienst mit Kasse, Einnahmen und Kreditrahmen. Nach dem Beschluss zeigt jede Linie die freien Mittel. **Verwaltung finanzieren** überweist die freie Linie Verwaltung in die Staatskasse der Verwaltung (F-12).
+- **Steuern:** je Steuerart Satz (progressiv oder flach), Basis und Ertrag. **−1 % / +1 %** setzt einen flachen Satz, **Basis −/+** ändert die Steuerbasis. **Steuern … einziehen** bucht einmal je Jahr Satz × Basis × Steuerdurchsetzung der Verwaltung. **Satz aus Gesetz (F-10)** übernimmt die geltende Einkommensteuer.
+- **Schulden:** Anleihen, Rückstände, Schuldendienst und Kasse; Liste der Anleihen mit Betrag, Kupon, Fälligkeit und Status.
+  - **Sondertilgung** zahlt eine laufende Anleihe aus der Kasse vorzeitig zurück. Bei Zahlungsausfall zahlt **Rückstände zahlen** die offenen Beträge.
+  - **Umschulden (−20 %)** ersetzt Anleihe und Rückstände durch eine neue Anleihe mit 3 % Kupon und 20 Jahren Laufzeit, mit 20 % Schuldenschnitt.
+  - **Anleihe ausgeben** mit Betrag, Kupon und Laufzeit, nur im Kreditrahmen des beschlossenen Budgets.
+  - Schuldenplan der nächsten Zahlungen und die letzten Buchungen. Ausgaben lassen sich mit **Storno** zurückbuchen; nichts wird gelöscht.
+  - **Modus: Realismus/Sandbox**: Im Sandbox-Modus sind Ausgaben ohne Budgetlinie erlaubt, aber nie ohne Kasse.
+- **Haushalt … beschließen** speichert die Budgetlinien und gibt das Budget frei, wenn es finanziert ist.
+- **Regeln:**
+  - Jede Buchung ist ausgeglichen (Soll = Haben) und in genau einer Währung. Buchungen werden nie geändert; Fehler werden storniert.
+  - Keine unfinanzierten Ausgaben: Ausgaben brauchen eine freigegebene Budgetlinie und Kasse; die Kasse wird nie negativ.
+  - Kupons und Tilgungen werden erst am Fälligkeitstag gezahlt. Was die Kasse nicht deckt, wird Rückstand, und die Anleihe gerät in Zahlungsausfall.
+  - Ein Defizit ist immer durch Kasse, Anleihen oder Rückstände finanziert.
+  - Im Realismus-Modus gibt es die Einkommensteuer ab 1799 und die Körperschaftsteuer ab 1900. Das sind Spielregeln, keine historischen Messwerte.
+
+UI-Smoke-Test: `KingsOfDawn.Budget.EditorUi`. Paketprüfung: `-KodBudgetCheck` gründet bei Bedarf einen Prüfstaat, eröffnet die Kasse mit 140 Mio. KDS, setzt eine progressive Einkommensteuer und Zölle mit Basis, beschließt ein finanziertes Budget, gibt eine Anleihe über zehn Jahre aus, zieht die Steuern ein, bucht die Ausgaben und finanziert mit `-KodAdministrationCheck` die Verwaltung. Danach öffnet sie das Panel.
+
+Einschränkungen: Steuerbasen sind Eingaben, bis es ein Wirtschafts- und Bevölkerungsmodell gibt. Es gibt keine Wechselkurse, keine Marktzinsen und kein Rating. Haushalte werden noch nicht im Spielstand gespeichert.
