@@ -1,0 +1,10 @@
+[package]
+name = "kod-budget"
+version = "0.1.0"
+description = "F-15 public finance: journal-based double-entry bookkeeping per currency, progressive tax rules, budget planning and release, spending, bonds with coupons and maturities, debt service, arrears, default and restructuring."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
