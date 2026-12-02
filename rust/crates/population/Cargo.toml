@@ -1,0 +1,10 @@
+[package]
+name = "kod-population"
+version = "0.1.0"
+description = "F-19 population: aggregated cohorts by region, settlement, age, sex, education, occupation, culture and religion; births, deaths, ageing, urbanisation and migration with a per-tick population balance; labour force, households, income, wealth and living standard."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
