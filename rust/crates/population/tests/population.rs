@@ -412,3 +412,21 @@ fn seed_fixture_is_consistent_and_deterministic() {
     };
     assert_eq!(enc(&seed_fixture()), enc(&seed_fixture()));
 }
+
+#[test]
+fn start_year_is_set_before_regions_exist() {
+    let mut s = PopulationState::new();
+    ok(&mut s, C::SetStartYear(1871));
+    assert_eq!(s.year, 1871);
+    assert!(matches!(
+        err(&s, C::SetStartYear(9_999)),
+        CommandError::InvalidArgument(_)
+    ));
+    region(&mut s, 1, 1, Provenance::Estimated);
+    assert!(matches!(
+        err(&s, C::SetStartYear(1900)),
+        CommandError::Conflict(_)
+    ));
+    assert!(s.flows.contains_key(&(1871, 1)));
+    roundtrip(&C::SetStartYear(-200));
+}

@@ -426,6 +426,8 @@ pub enum PopulationCommand {
     },
     /// Close the current year: deaths, births, ageing, urbanisation, labour status, wealth.
     AdvanceYear,
+    /// Set the current year of a new registry (scenario start; only while no region exists).
+    SetStartYear(i32),
 }
 
 /// Events.
@@ -732,6 +734,14 @@ impl PopulationState {
                     return Err(invalid("year out of range"));
                 }
             }
+            C::SetStartYear(year) => {
+                if !YEAR_RANGE.contains(year) {
+                    return Err(invalid("year out of range"));
+                }
+                if !self.regions.is_empty() || !self.flows.is_empty() {
+                    return Err(conflict("the start year is fixed once regions exist"));
+                }
+            }
         }
         Ok(())
     }
@@ -810,6 +820,10 @@ impl PopulationState {
                 for id in self.regions.keys().copied().collect::<Vec<_>>() {
                     self.flow(id);
                 }
+                ev.push(PopulationEvent::Year(self.year));
+            }
+            C::SetStartYear(year) => {
+                self.year = *year;
                 ev.push(PopulationEvent::Year(self.year));
             }
         }
@@ -1507,6 +1521,10 @@ impl Encode for PopulationCommand {
                 enc.put(religion);
             }
             C::AdvanceYear => enc.put(&6u8),
+            C::SetStartYear(y) => {
+                enc.put(&7u8);
+                enc.put(y);
+            }
         }
     }
 }
@@ -1547,6 +1565,7 @@ impl Decode for PopulationCommand {
                 religion: dec.get()?,
             },
             6 => C::AdvanceYear,
+            7 => C::SetStartYear(dec.get()?),
             _ => return Err(bad_tag("PopulationCommand", tag)),
         })
     }

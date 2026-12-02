@@ -126,6 +126,19 @@ unsafe fn with_handle(
     status
 }
 
+/// Runs one budget command for another adapter (one tick, code out).
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+pub(crate) unsafe fn submit(
+    h: *mut KodBudget,
+    command: BudgetCommand,
+    out_code: *mut u32,
+) -> KodStatus {
+    // SAFETY: forwarded.
+    unsafe { run(h, command, out_code, std::ptr::null_mut()) }
+}
+
 fn new_handle(sim: Simulation<BudgetDomain>) -> *mut KodBudget {
     let sequence = sim.last_sequence(ActorId::new(1)).unwrap_or(0);
     Box::into_raw(Box::new(KodBudget {
