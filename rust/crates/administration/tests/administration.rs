@@ -490,3 +490,37 @@ fn replay_gives_the_same_state() {
     };
     assert_eq!(enc(&a), enc(&b));
 }
+
+#[test]
+fn appropriations_from_the_state_budget_fund_the_treasury_in_realism() {
+    let mut s = AdministrationState::new();
+    establish(&mut s, 1, 0, 1936);
+    let a = C::Appropriate {
+        polity: 1,
+        amount: 5_000,
+        year: 1936,
+    };
+    s.execute(&a).expect("allowed in realism mode");
+    let svc = &s.services[&1];
+    assert_eq!((svc.treasury, svc.deposits), (5_000, 5_000));
+    assert_eq!(s.journal.last().unwrap().kind, BookingKind::Appropriation);
+    assert!(s.log.is_empty(), "not a sandbox override");
+    assert!(s.check().is_empty(), "{:?}", s.check());
+    assert!(matches!(
+        s.validate(&C::Appropriate {
+            polity: 1,
+            amount: 0,
+            year: 1936
+        }),
+        Err(CommandError::InvalidArgument(_))
+    ));
+    assert!(matches!(
+        s.validate(&C::Appropriate {
+            polity: 9,
+            amount: 1,
+            year: 1936
+        }),
+        Err(CommandError::UnknownTarget(_))
+    ));
+    roundtrip(&a);
+}

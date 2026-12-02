@@ -131,6 +131,11 @@ typedef struct KodAdministration KodAdministration;
 typedef struct KodAtlas KodAtlas;
 
 /**
+ * Opaque budget registry handle.
+ */
+typedef struct KodBudget KodBudget;
+
+/**
  * Opaque constitution registry handle.
  */
 typedef struct KodConstitution KodConstitution;
@@ -304,6 +309,20 @@ typedef struct KodAtlasYear {
    */
   uint32_t conflict_cells;
 } KodAtlasYear;
+
+/**
+ * One marginal tax bracket.
+ */
+typedef struct KodTaxBracket {
+  /**
+   * Lower bound of the bracket.
+   */
+  int64_t from;
+  /**
+   * Marginal rate in basis points.
+   */
+  uint16_t rate_bp;
+} KodTaxBracket;
 
 /**
  * A change to a constitution (amendment content or sandbox override).
@@ -1028,6 +1047,303 @@ enum KodStatus kod_atlas_render_land(const struct KodAtlas *h,
                                      uint8_t *mask,
                                      size_t cap,
                                      size_t *out_count);
+
+/**
+ * Creates an empty budget registry (realism mode).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_budget_create(uint32_t abi_version, struct KodBudget **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_budget_destroy(struct KodBudget *h);
+
+/**
+ * Opens the treasury of a polity in a currency with an opening cash balance.
+ *
+ * # Safety
+ * `h` live handle; `currency` valid for `currency_len`; `out_code` null or valid.
+ */
+enum KodStatus kod_budget_open_treasury(struct KodBudget *h,
+                                        uint32_t polity,
+                                        const uint8_t *currency,
+                                        size_t currency_len,
+                                        int64_t opening,
+                                        int32_t year,
+                                        uint8_t month,
+                                        uint8_t day,
+                                        uint32_t *out_code);
+
+/**
+ * Sets a progressive tax rule (count 0 removes it).
+ *
+ * # Safety
+ * `h` live handle; `brackets` valid for `count`; `out_code` null or valid.
+ */
+enum KodStatus kod_budget_set_tax_rule(struct KodBudget *h,
+                                       uint32_t polity,
+                                       uint8_t kind,
+                                       const struct KodTaxBracket *brackets,
+                                       size_t count,
+                                       int32_t year,
+                                       uint8_t month,
+                                       uint8_t day,
+                                       uint32_t *out_code);
+
+/**
+ * Sets the tax base of a kind and year (host input until an economic model exists).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_budget_set_tax_base(struct KodBudget *h,
+                                       uint32_t polity,
+                                       uint8_t kind,
+                                       int32_t year,
+                                       int64_t base,
+                                       uint32_t *out_code);
+
+/**
+ * Collects the taxes of a year once. With an administration handle the tax
+ * enforcement of its civil service applies (0 without one); otherwise
+ * `enforcement` (percent).
+ *
+ * # Safety
+ * `h` live handle; `adm` null or live handle; `currency` valid; `out_code` null or valid.
+ */
+enum KodStatus kod_budget_collect_taxes(struct KodBudget *h,
+                                        struct KodAdministration *adm,
+                                        uint32_t polity,
+                                        const uint8_t *currency,
+                                        size_t currency_len,
+                                        int32_t fiscal_year,
+                                        uint8_t enforcement,
+                                        int32_t year,
+                                        uint8_t month,
+                                        uint8_t day,
+                                        uint32_t *out_code);
+
+/**
+ * F-10: turns the income tax in force at the date into a flat income tax
+ * rule. `out_rate_bp` receives the rate, -1 if no law sets it (rule unchanged).
+ *
+ * # Safety
+ * `h`, `leg` live handles; outputs null or valid.
+ */
+enum KodStatus kod_budget_sync_legislation(struct KodBudget *h,
+                                           struct KodLegislation *leg,
+                                           uint32_t polity,
+                                           int32_t year,
+                                           uint8_t month,
+                                           uint8_t day,
+                                           uint32_t *out_code,
+                                           int32_t *out_rate_bp);
+
+/**
+ * Replaces the draft budget of a year. `spending` holds one amount per
+ * category tag (`count` ≤ 7; missing categories are 0).
+ *
+ * # Safety
+ * `h` live handle; `currency` valid; `spending` valid for `count`; `out_code` null or valid.
+ */
+enum KodStatus kod_budget_plan(struct KodBudget *h,
+                               uint32_t polity,
+                               const uint8_t *currency,
+                               size_t currency_len,
+                               int32_t fiscal_year,
+                               const int64_t *spending,
+                               size_t count,
+                               int64_t revenue,
+                               int64_t borrowing,
+                               uint32_t *out_code);
+
+/**
+ * Releases the draft budget of a year if it is financed (code 4 otherwise).
+ *
+ * # Safety
+ * `h` live handle; `currency` valid; `out_code` null or valid.
+ */
+enum KodStatus kod_budget_release(struct KodBudget *h,
+                                  uint32_t polity,
+                                  const uint8_t *currency,
+                                  size_t currency_len,
+                                  int32_t fiscal_year,
+                                  uint32_t *out_code);
+
+/**
+ * Spends from a released budget line (needs cash).
+ *
+ * # Safety
+ * `h` live handle; `currency`, `memo` valid; `out_code` null or valid.
+ */
+enum KodStatus kod_budget_spend(struct KodBudget *h,
+                                uint32_t polity,
+                                const uint8_t *currency,
+                                size_t currency_len,
+                                uint8_t category_tag,
+                                int64_t amount,
+                                const uint8_t *memo,
+                                size_t memo_len,
+                                int32_t year,
+                                uint8_t month,
+                                uint8_t day,
+                                uint32_t *out_code);
+
+/**
+ * F-12: spends `amount` from the budget line "administration" and transfers
+ * it into the treasury of the civil service. Both sides are validated first;
+ * nothing is booked unless both succeed.
+ *
+ * # Safety
+ * `h`, `adm` live handles; `currency` valid; `out_code` null or valid.
+ */
+enum KodStatus kod_budget_fund_administration(struct KodBudget *h,
+                                              struct KodAdministration *adm,
+                                              uint32_t polity,
+                                              const uint8_t *currency,
+                                              size_t currency_len,
+                                              int64_t amount,
+                                              int32_t year,
+                                              uint8_t month,
+                                              uint8_t day,
+                                              uint32_t *out_code);
+
+/**
+ * Issues a bond within the authorised borrowing; `out_bond` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `currency` valid; outputs null or valid.
+ */
+enum KodStatus kod_budget_issue_bond(struct KodBudget *h,
+                                     uint32_t polity,
+                                     const uint8_t *currency,
+                                     size_t currency_len,
+                                     int64_t principal,
+                                     uint16_t coupon_bp,
+                                     uint8_t years,
+                                     int32_t year,
+                                     uint8_t month,
+                                     uint8_t day,
+                                     uint32_t *out_code,
+                                     uint32_t *out_bond);
+
+/**
+ * Pays every coupon and principal due up to the date; shortfalls become arrears.
+ *
+ * # Safety
+ * `h` live handle; `currency` valid; `out_code` null or valid.
+ */
+enum KodStatus kod_budget_service_debt(struct KodBudget *h,
+                                       uint32_t polity,
+                                       const uint8_t *currency,
+                                       size_t currency_len,
+                                       int32_t year,
+                                       uint8_t month,
+                                       uint8_t day,
+                                       uint32_t *out_code);
+
+/**
+ * Repays principal early (`arrears` false) or pays arrears (`arrears` true).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_budget_repay(struct KodBudget *h,
+                                uint32_t bond,
+                                int64_t amount,
+                                bool arrears,
+                                int32_t year,
+                                uint8_t month,
+                                uint8_t day,
+                                uint32_t *out_code);
+
+/**
+ * Replaces a bond (principal and arrears) by a new one with an optional
+ * haircut; `out_bond` receives the new id.
+ *
+ * # Safety
+ * `h` live handle; outputs null or valid.
+ */
+enum KodStatus kod_budget_restructure(struct KodBudget *h,
+                                      uint32_t bond,
+                                      uint16_t coupon_bp,
+                                      uint8_t years,
+                                      uint16_t haircut_bp,
+                                      int32_t year,
+                                      uint8_t month,
+                                      uint8_t day,
+                                      uint32_t *out_code,
+                                      uint32_t *out_bond);
+
+/**
+ * Reverses (storno) a spending or manual entry.
+ *
+ * # Safety
+ * `h` live handle; `memo` valid; `out_code` null or valid.
+ */
+enum KodStatus kod_budget_reverse(struct KodBudget *h,
+                                  uint32_t entry,
+                                  const uint8_t *memo,
+                                  size_t memo_len,
+                                  int32_t year,
+                                  uint8_t month,
+                                  uint8_t day,
+                                  uint32_t *out_code);
+
+/**
+ * Switches between realism (0) and sandbox (1); logged.
+ *
+ * # Safety
+ * `h` live handle; `reason` valid; `out_code` null or valid.
+ */
+enum KodStatus kod_budget_set_mode(struct KodBudget *h,
+                                   uint8_t mode,
+                                   const uint8_t *reason,
+                                   size_t len,
+                                   int32_t year,
+                                   uint8_t month,
+                                   uint8_t day,
+                                   uint32_t *out_code);
+
+/**
+ * Copies the JSON view of one treasury and fiscal year (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `currency` valid; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_budget_view_json(struct KodBudget *h,
+                                    uint32_t polity,
+                                    const uint8_t *currency,
+                                    size_t currency_len,
+                                    int32_t fiscal_year,
+                                    uint8_t *buf,
+                                    size_t cap,
+                                    size_t *out_len);
+
+/**
+ * Serialises the registry (save container v1, schema `kod.budget`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_budget_save(struct KodBudget *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a registry from `kod_budget_save` output (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_budget_load(uint32_t abi_version,
+                               const uint8_t *data,
+                               size_t len,
+                               struct KodBudget **out);
 
 /**
  * Creates an empty constitution registry (realism mode).

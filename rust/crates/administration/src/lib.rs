@@ -204,6 +204,8 @@ tagged_enum!(
         Deposit = 1,
         /// Budget payment to a ministry.
         Payment = 2,
+        /// Appropriation from the state budget (F-15).
+        Appropriation = 3,
     }
 );
 
@@ -512,6 +514,15 @@ pub enum AdministrationCommand {
         amount: Money,
         /// Reason.
         reason: String,
+        /// Year.
+        year: Year,
+    },
+    /// Transfer from the state budget (F-15) into the treasury; counted with the deposits.
+    Appropriate {
+        /// Polity.
+        polity: PolityRef,
+        /// Amount.
+        amount: Money,
         /// Year.
         year: Year,
     },
@@ -964,6 +975,20 @@ impl AdministrationState {
                     return Err(invalid("treasury would exceed its limit"));
                 }
             }
+            C::Appropriate {
+                polity,
+                amount,
+                year,
+            } => {
+                check_year(*year)?;
+                let s = self.service(*polity)?;
+                if *amount <= 0 || *amount > MAX_MONEY {
+                    return Err(invalid("appropriation out of range"));
+                }
+                if s.treasury + amount > MAX_MONEY || s.deposits + amount > MAX_MONEY * 10 {
+                    return Err(invalid("treasury would exceed its limit"));
+                }
+            }
             C::SetCorruption {
                 polity,
                 corruption,
@@ -1192,6 +1217,23 @@ impl AdministrationState {
                     amount: *amount,
                     reason: reason.clone(),
                 }));
+            }
+            C::Appropriate {
+                polity,
+                amount,
+                year,
+            } => {
+                let s = self.services.get_mut(polity).expect("validated");
+                s.treasury += amount;
+                s.deposits += amount;
+                self.journal.push(Booking {
+                    polity: *polity,
+                    year: *year,
+                    kind: BookingKind::Appropriation,
+                    ministry: None,
+                    amount: *amount,
+                });
+                ev.push(E::Service(*polity));
             }
             C::SetCorruption {
                 polity,
@@ -1787,6 +1829,16 @@ impl Encode for AdministrationCommand {
                 enc.put(reason);
                 enc.put(year);
             }
+            C::Appropriate {
+                polity,
+                amount,
+                year,
+            } => {
+                enc.put(&15u8);
+                enc.put(polity);
+                enc.put(amount);
+                enc.put(year);
+            }
             C::SetCorruption {
                 polity,
                 corruption,
@@ -1879,6 +1931,11 @@ impl Decode for AdministrationCommand {
                 year: dec.get()?,
             },
             13 => C::Abolish(dec.get()?),
+            15 => C::Appropriate {
+                polity: dec.get()?,
+                amount: dec.get()?,
+                year: dec.get()?,
+            },
             14 => C::SetMode {
                 mode: dec.get()?,
                 reason: dec.get()?,
