@@ -130,6 +130,8 @@ public:
 
 	bool Create();
 	bool IsValid() const { return Handle != nullptr; }
+	/** Raw handle for read-only checks of other adapters (legislation). */
+	KodConstitution* GetHandle() const { return Handle; }
 
 	/** Year of the snapshot (effective powers and emergency depend on it). */
 	void SetYear(int32 Year);

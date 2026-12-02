@@ -126,3 +126,27 @@ Im Modus „Staaten“ öffnet die Schaltfläche **Ministerien** (Reiter „Übe
   - Diese Formeln sind Spielregeln, keine historischen Messwerte.
 
 UI-Smoke-Test: `KingsOfDawn.Administration.EditorUi`. Paketprüfung: `-KodAdministrationCheck` gründet bei Bedarf einen Prüfstaat, richtet die Verwaltung mit Eröffnungsbestand ein, besetzt drei Ministerien, ernennt mit `-KodPersonCheck` einen Finanzminister, verbucht das Budget des Jahres und öffnet das Panel.
+
+## Gesetzgebung (F-10, v0.10)
+
+Im Staatenmodus öffnet **Gesetzgebung** im Staatspanel den Gesetzeseditor des aktiven Staats. Er ersetzt die Seitenleiste wie die anderen Editoren; es ist immer nur ein Editor offen. Alle Regeln liegen im Rust-Kern (`kod-legislation`, C-ABI `kod_legislation_*`); das Panel sendet nur Commands und liest Snapshot und Vorschau.
+
+- **Entwürfe:**
+  - **Parameter / Vorschau:** Regler für Einkommensteuer (0–90 %), Mindestlohn (Regler 0–40 je Tag, Kern bis 10 000), Schulpflicht (0–13 Jahre) und Wehrpflicht (0–48 Monate). **geregelt / nicht geregelt** nimmt einen Parameter in den Entwurf auf oder lässt ihn weg.
+  - **Details:** die Werte des Entwurfs und das Inkrafttreten. **Gültig ab: Monat …** und **Jahr …** setzen das Datum (1. des Monats, bis drei Jahre nach dem Kartenjahr).
+  - **Entwurf bearbeiten** speichert die Eingaben in den gewählten Entwurf; ohne Entwurf legt es einen neuen an. **Neuer Entwurf** legt immer einen neuen an.
+  - **Wirkung prüfen** speichert und zeigt die **Folgenvorschau**: Beamtengehalt und Personalkosten der Verwaltung (F-12) vorher und nachher, wirksame Steuer nach Durchsetzung, die Rechtslage danach und Normenkonflikte. Der Kern rechnet die Vorschau in einer isolierten Kopie zum Datum des Gesetzes.
+  - **Abstimmung** bringt einen Entwurf ein und stimmt mit den Ja/Nein-Stimmen ab. Es gilt die einfache Mehrheit der abgegebenen Stimmen.
+  - **Gesetz einbringen** speichert und bringt den Entwurf durch die Legislative ein. Mit Verfassung (F-07) braucht die Legislative die Befugnis Gesetzgebung. **Zurückziehen** zieht ein eingebrachtes Gesetz zurück.
+- **Aktive Gesetze:** geltendes Recht am 1. Januar des Kartenjahrs und alle beschlossenen, abgelehnten, zurückgezogenen und aufgehobenen Gesetze mit Datum und Abstimmung. **Modus: Realismus/Sandbox**; im Sandbox-Modus hebt **Aufheben (Sandbox)** ein Gesetz ohne Verfahren auf. Jeder Eingriff wird protokolliert.
+- **Verfassung:** welches Organ die Befugnis Gesetzgebung hat und ob die Legislative einbringen darf. **Verfassung öffnen** wechselt in den Verfassungseditor.
+- **Regeln:**
+  - Ungültige Parameter, Daten oder leere Entwürfe lehnt der Kern ab; das Panel zeigt die Meldung.
+  - Ein Gesetz wirkt erst ab seinem Datum. Vorher bleibt die Rechtslage unverändert.
+  - Regelt ein neues Gesetz einen Parameter, den ein geltendes Gesetz schon regelt, ist das ein Normenkonflikt. Der Entwurf muss das alte Gesetz aufheben.
+  - Wirkung auf F-12: Beim Jahreswechsel erhält jede Verwaltung mit geltendem Mindestlohn mindestens Mindestlohn × 250 als Gehalt je Stelle und Jahr. Das ändert die Personalkosten. Steuersatz × Steuerdurchsetzung ergibt die wirksame Steuer der Vorschau.
+  - Diese Formeln sind Spielregeln, keine historischen Messwerte.
+
+UI-Smoke-Test: `KingsOfDawn.Legislation.EditorUi`. Paketprüfung: `-KodLegislationCheck` gründet bei Bedarf einen Prüfstaat mit Verfassung und Verwaltung, beschließt ein Arbeits- und Steuergesetz ab 1. Juli des Kartenjahrs, legt eine Schulgesetz-Novelle als Entwurf an und öffnet das Panel.
+
+Einschränkungen: Haushaltseinnahmen aus der Steuer kommen erst mit dem Staatshaushalt (F-15). Schul- und Wehrpflicht wirken bis zu Bildung und Militär nur auf die Rechtslage. Adressaten, Durchsetzung und Sanktionen setzt das Panel mit Standardwerten; der Kern unterstützt sie vollständig.

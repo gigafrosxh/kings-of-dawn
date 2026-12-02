@@ -107,6 +107,11 @@ public:
 	bool IsAdministrationOpen() const { return bAdministration; }
 	/** Visible indicator and detail lines of the ministries panel, for tests: Kapazität, Personal, Finanzierung, Steuern, Budget, Kasse. */
 	TArray<FText> GetAdministrationTexts() const;
+	/** F-10 legislation panel (replaces the side panel in states mode while open). */
+	void SetLegislationOpen(bool bOpen);
+	bool IsLegislationOpen() const { return bLegislation; }
+	/** Visible detail lines of the legislation panel, for tests: Einkommensteuer, Mindestlohn, Schulpflicht, Wehrpflicht, Inkrafttreten. */
+	TArray<FText> GetLegislationTexts() const;
 	/** Square close button of the editors ("X"); sized to its label (#119). */
 	TSharedRef<SWidget> MakeCloseButton(TFunction<void()> OnClick) const;
 	SLATE_BEGIN_ARGS(SKodAtlasPanel) {}
@@ -184,6 +189,26 @@ private:
 	uint32 AdmAgency = 0;
 	uint8 AdmPortfolio = 0;
 	uint8 AdmFunction = 0;
+	/** F-10 legislation panel: open state, selected law, draft parameters, effective month, votes, preview. */
+	TSharedRef<SWidget> BuildLegislationPanel() const;
+	bool bLegislation = false;
+	uint32 LegLaw = 0;
+	int64 LegValues[4] = {25, 8, 8, 6};
+	bool LegInclude[4] = {true, true, true, true};
+	int32 LegMonth = 7;
+	int32 LegYearOffset = 0;
+	FString LegTitle = TEXT("Neues Gesetz");
+	FString LegYes = TEXT("120");
+	FString LegNo = TEXT("80");
+	bool bLegPreview = false;
+	/** Law whose clauses were loaded into LegValues/LegInclude (0 = none). */
+	uint32 LegLoaded = 0;
+	/** Selected law of the panel: LegLaw if it exists, else the first draft, else the first law; 0 = none. */
+	uint32 LegSelected() const;
+	/** Loads the clauses and effective date of a law into the draft inputs. */
+	void LoadLaw(uint32 Law);
+	/** Clauses of the draft inputs (one per included parameter). */
+	TArray<struct FKodLawClauseInfo> LegClauses() const;
 	/** Brushes stay alive while shown; keyed by content. */
 	mutable TMap<FString, TSharedPtr<struct FSlateDynamicImageBrush>> SymbolBrushes;
 

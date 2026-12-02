@@ -3,6 +3,8 @@
 #include "KodAtlasViewModel.h"
 #include "KodConstitutionRegistry.h"
 #include "KodAdministrationRegistry.h"
+#include "KodLegislationRegistry.h"
+#include "Widgets/Input/SSlider.h"
 #include "KodGeoEditor.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
@@ -680,6 +682,12 @@ void SKodAtlasPanel::Rebuild()
 		Side->AddSlot().AutoHeight()[BuildPersonPanel()];
 		return;
 	}
+	// F-10: the legislation panel likewise replaces the side panel (mockup F-10).
+	if (bLegislation && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetLegislationRegistry() && VM.GetPolityRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildLegislationPanel()];
+		return;
+	}
 	// F-12: the ministries panel likewise replaces the side panel (mockup F-12).
 	if (bAdministration && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetAdministrationRegistry() && VM.GetPolityRegistry())
 	{
@@ -1216,6 +1224,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		{
 			Actions->AddSlot(0, 3)[MakeButton(LOCTEXT("POpenAdministration", "Ministerien"), [Self]() { Self->SetAdministrationOpen(true); })];
 		}
+		if (VM.GetLegislationRegistry() && Active)
+		{
+			Actions->AddSlot(1, 3)[MakeButton(LOCTEXT("POpenLegislation", "Gesetzgebung"), [Self]() { Self->SetLegislationOpen(true); })];
+		}
 		break;
 	case EKodPolityTab::Identity:
 		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
@@ -1555,6 +1567,7 @@ void SKodAtlasPanel::SetPersonEditorOpen(bool bOpen)
 	bPersonEditor = bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
+	bLegislation = bLegislation && !bOpen;
 	PersonMessage.Reset();
 	Rebuild();
 }
@@ -1860,6 +1873,7 @@ void SKodAtlasPanel::SetConstitutionOpen(bool bOpen)
 	bConstitution = bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bAdministration = bAdministration && !bOpen;
+	bLegislation = bLegislation && !bOpen;
 	Rebuild();
 }
 
@@ -2188,6 +2202,7 @@ void SKodAtlasPanel::SetAdministrationOpen(bool bOpen)
 	bAdministration = bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
+	bLegislation = bLegislation && !bOpen;
 	Rebuild();
 }
 
@@ -2503,6 +2518,439 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildAdministrationPanel() const
 			: FText::Format(LOCTEXT("ASettle", "Budget {0} bestätigen"), FText::AsNumber(Year, &FNumberFormattingOptions::DefaultNoGrouping())),
 			WithReg([PolityId](FKodAdministrationRegistry& X) { X.Settle(PolityId); }), !bSettled)
 	];
+	return Box;
+}
+
+// ---------------------------------------------------------------- F-10 legislation panel
+
+void SKodAtlasPanel::SetLegislationOpen(bool bOpen)
+{
+	bLegislation = bOpen;
+	bPersonEditor = bPersonEditor && !bOpen;
+	bConstitution = bConstitution && !bOpen;
+	bAdministration = bAdministration && !bOpen;
+	Rebuild();
+}
+
+uint32 SKodAtlasPanel::LegSelected() const
+{
+	const FKodLegislationRegistry* Reg = ViewModel.IsValid() ? ViewModel->GetLegislationRegistry() : nullptr;
+	const FKodPolityRegistry* Polities = ViewModel.IsValid() ? ViewModel->GetPolityRegistry() : nullptr;
+	if (!Reg || !Polities)
+	{
+		return 0;
+	}
+	const uint32 Polity = Polities->GetActive();
+	const FKodLawInfo* L = Reg->Find(LegLaw);
+	if (L && L->Polity == Polity)
+	{
+		return L->Id;
+	}
+	const FKodLawInfo* First = nullptr;
+	for (const FKodLawInfo& X : Reg->GetLaws())
+	{
+		if (X.Polity != Polity)
+		{
+			continue;
+		}
+		if (X.IsDraft())
+		{
+			return X.Id;
+		}
+		First = First ? First : &X;
+	}
+	return First ? First->Id : 0;
+}
+
+void SKodAtlasPanel::LoadLaw(uint32 Law)
+{
+	LegLoaded = Law;
+	const FKodLegislationRegistry* Reg = ViewModel.IsValid() ? ViewModel->GetLegislationRegistry() : nullptr;
+	const FKodLawInfo* L = Reg ? Reg->Find(Law) : nullptr;
+	if (!L)
+	{
+		return;
+	}
+	for (uint8 P = 0; P < KodLawParam::Count; ++P)
+	{
+		const FKodLawClauseInfo* C = L->Clauses.FindByPredicate([P](const FKodLawClauseInfo& X) { return X.Parameter == P; });
+		LegInclude[P] = C != nullptr;
+		if (C)
+		{
+			LegValues[P] = C->Value;
+		}
+	}
+	LegTitle = L->Title;
+	// "YYYY-MM-DD" → offset from the panel year and month.
+	TArray<FString> Parts;
+	L->Effective.ParseIntoArray(Parts, TEXT("-"));
+	if (Parts.Num() >= 2)
+	{
+		LegYearOffset = FMath::Clamp(FCString::Atoi(*Parts[0]) - Reg->GetYear(), 0, 10);
+		LegMonth = FMath::Clamp(FCString::Atoi(*Parts[1]), 1, 12);
+	}
+}
+
+TArray<FKodLawClauseInfo> SKodAtlasPanel::LegClauses() const
+{
+	// Default addressees per parameter: taxpayers, employers, children, young men.
+	static const uint8 Addressees[KodLawParam::Count] = {5, 2, 3, 4};
+	const FKodLegislationRegistry* Reg = ViewModel.IsValid() ? ViewModel->GetLegislationRegistry() : nullptr;
+	const FKodLawInfo* L = Reg ? Reg->Find(LegLoaded) : nullptr;
+	TArray<FKodLawClauseInfo> Out;
+	for (uint8 P = 0; P < KodLawParam::Count; ++P)
+	{
+		if (!LegInclude[P])
+		{
+			continue;
+		}
+		const FKodLawClauseInfo* Old = L ? L->Clauses.FindByPredicate([P](const FKodLawClauseInfo& X) { return X.Parameter == P; }) : nullptr;
+		FKodLawClauseInfo C = Old ? *Old : FKodLawClauseInfo();
+		C.Parameter = P;
+		C.Value = LegValues[P];
+		if (!Old)
+		{
+			C.Addressee = Addressees[P];
+		}
+		Out.Add(C);
+	}
+	return Out;
+}
+
+TArray<FText> SKodAtlasPanel::GetLegislationTexts() const
+{
+	TArray<FText> Out;
+	const FKodLegislationRegistry* Reg = ViewModel.IsValid() ? ViewModel->GetLegislationRegistry() : nullptr;
+	if (!Reg || !LegSelected())
+	{
+		return Out;
+	}
+	for (uint8 P = 0; P < KodLawParam::Count; ++P)
+	{
+		Out.Add(FKodLegislationRegistry::ValueText(P, LegInclude[P] ? LegValues[P] : -1));
+	}
+	Out.Add(FKodLegislationRegistry::DateText(Reg->GetYear() + LegYearOffset, LegMonth, 1));
+	return Out;
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildLegislationPanel() const
+{
+	using R = FKodLegislationRegistry;
+	FKodAtlasViewModel& VM = *ViewModel;
+	FKodLegislationRegistry& Reg = *VM.GetLegislationRegistry();
+	const FKodPolityRegistry& Polities = *VM.GetPolityRegistry();
+	const FKodPolityInfo* Polity = Polities.Find(Polities.GetActive());
+	const uint32 PolityId = Polity ? Polity->Id : 0;
+	SKodAtlasPanel* Self = const_cast<SKodAtlasPanel*>(this);
+	const uint32 LawId = LegSelected();
+	if (LawId != LegLoaded)
+	{
+		Self->LoadLaw(LawId);
+	}
+	const FKodLawInfo* Law = Reg.Find(LawId);
+	TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	auto WithReg = [Weak](TFunction<void(FKodLegislationRegistry&)> Body)
+	{
+		return [Weak, Body]() { if (auto P = Weak.Pin()) if (FKodLegislationRegistry* X = P->GetLegislationRegistry()) Body(*X); };
+	};
+	auto Redraw = [Self]() { Self->Rebuild(); };
+	auto SubHeader = [](const FText& T)
+	{
+		return SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 5.f))
+			[SNew(STextBlock).Text(T).Font(KodStyle::Font(11, true)).ColorAndOpacity(KodStyle::Brass)];
+	};
+	auto Note = [](const FText& T, bool bWarn = false)
+	{
+		return SNew(STextBlock).Text(T).Font(KodStyle::Font(9)).ColorAndOpacity(bWarn ? KodStyle::Warning : KodStyle::TextDim).AutoWrapText(true);
+	};
+	// Detail row whose value follows the draft inputs without a rebuild (sliders keep their drag).
+	auto LiveRow = [](const FText& Label, TFunction<FText()> Value)
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.f, 3.f)
+			[SNew(STextBlock).Text(Label).Font(KodStyle::Font(10)).ColorAndOpacity(KodStyle::TextDim)]
+			+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right).Padding(8.f, 3.f, 2.f, 3.f)
+			[SNew(STextBlock).Text_Lambda(MoveTemp(Value)).Font(KodStyle::Font(10, true)).ColorAndOpacity(KodStyle::Text)];
+	};
+	auto Year = [](int32 Y) { return FText::AsNumber(Y, &FNumberFormattingOptions::DefaultNoGrouping()); };
+
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+	[
+		SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[SNew(STextBlock).Text(LOCTEXT("LTitle", "Gesetzgebung")).Font(KodStyle::Font(13, true)).ColorAndOpacity(KodStyle::Brass)]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[MakeCloseButton([Self]() { Self->SetLegislationOpen(false); })]
+		]
+	];
+	TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(2.f);
+	const FText TabNames[] = {LOCTEXT("LTabDrafts", "Entwürfe"), LOCTEXT("LTabActive", "Aktive Gesetze"), LOCTEXT("LTabConst", "Verfassung")};
+	for (uint8 T = 0; T < 3; ++T)
+	{
+		Tabs->AddSlot(T, 0)[MakeButton(TabNames[T], WithReg([T](FKodLegislationRegistry& X) { X.SetTab(static_cast<EKodLegislationTab>(T)); }), Reg.GetTab() == static_cast<EKodLegislationTab>(T))];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)[Tabs];
+
+	if (!Polity)
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 6.f)[Note(LOCTEXT("LNoPolity", "Zuerst einen Staat wählen."))];
+		return Box;
+	}
+
+	if (Reg.GetTab() == EKodLegislationTab::Drafts)
+	{
+		// Law list (drafts and laws before the vote) when there is more than one.
+		TArray<const FKodLawInfo*> Open;
+		for (const FKodLawInfo& L : Reg.GetLaws())
+		{
+			if (L.Polity == PolityId && (L.IsDraft() || L.IsIntroduced()))
+			{
+				Open.Add(&L);
+			}
+		}
+		if (Open.Num() > 1 || (Law && !Law->IsDraft() && !Law->IsIntroduced()))
+		{
+			TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+			for (const FKodLawInfo* L : Open)
+			{
+				const uint32 Id = L->Id;
+				List->AddSlot().AutoHeight().Padding(0.f, 1.f)
+				[MakeButton(FText::Format(LOCTEXT("LDraftRow", "{0} · {1}"), FText::FromString(L->Title), R::StatusText(L->Status)),
+					[Self, Redraw, Id]() { Self->LegLaw = Id; Self->bLegPreview = false; Redraw(); }, Id == LawId)];
+			}
+			Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)[List];
+		}
+
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("LParams", "Parameter / Vorschau"))];
+		TSharedRef<SVerticalBox> Sliders = SNew(SVerticalBox);
+		for (uint8 P = 0; P < KodLawParam::Count; ++P)
+		{
+			Sliders->AddSlot().AutoHeight().Padding(4.f, 4.f, 4.f, 0.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+				[SNew(STextBlock).Text(R::ParamName(P)).Font(KodStyle::Font(9)).ColorAndOpacity(LegInclude[P] ? KodStyle::TextDim : KodStyle::Warning)]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[MakeButton(LegInclude[P] ? LOCTEXT("LRegulated", "geregelt") : LOCTEXT("LFree", "nicht geregelt"),
+					[Self, Redraw, P]() { Self->LegInclude[P] = !Self->LegInclude[P]; Redraw(); }, LegInclude[P])]
+			];
+			Sliders->AddSlot().AutoHeight().Padding(4.f, 0.f, 4.f, 2.f)
+			[
+				SNew(SSlider).MinValue(0.f).MaxValue(static_cast<float>(R::ParamMax(P))).StepSize(1.f).MouseUsesStep(true)
+				.IsEnabled(LegInclude[P])
+				.Value(static_cast<float>(LegValues[P]))
+				.OnValueChanged_Lambda([Self, P](float V) { Self->LegValues[P] = FMath::RoundToInt64(V); })
+			];
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f, 0.f, 4.f)[Sliders];
+
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("LDetails", "Details"))];
+		TSharedRef<SVerticalBox> Details = SNew(SVerticalBox);
+		for (uint8 P = 0; P < KodLawParam::Count; ++P)
+		{
+			Details->AddSlot().AutoHeight()[LiveRow(R::ParamName(P), [Self, P]() { return R::ValueText(P, Self->LegInclude[P] ? Self->LegValues[P] : -1); })];
+		}
+		const int32 EffYear = Reg.GetYear() + LegYearOffset;
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("LEffective", "Inkrafttreten"), R::DateText(EffYear, LegMonth, 1))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[Details];
+		TSharedRef<SUniformGridPanel> Date = SNew(SUniformGridPanel).SlotPadding(2.f);
+		Date->AddSlot(0, 0)[MakeButton(FText::Format(LOCTEXT("LMonth", "Gültig ab: Monat {0}"), FText::AsNumber(LegMonth)), [Self, Redraw]() { Self->LegMonth = Self->LegMonth % 12 + 1; Redraw(); })];
+		Date->AddSlot(1, 0)[MakeButton(FText::Format(LOCTEXT("LYear", "Jahr {0}"), Year(EffYear)), [Self, Redraw]() { Self->LegYearOffset = (Self->LegYearOffset + 1) % 4; Redraw(); })];
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[Date];
+
+		const bool bDraft = Law && Law->IsDraft();
+		const bool bIntroduced = Law && Law->IsIntroduced();
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("LActions", "Aktionen"))];
+		TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(2.f);
+		// Saves the inputs into the selected draft or creates a new draft from them.
+		auto Save = [Self, PolityId, LawId, bDraft](FKodLegislationRegistry& X)
+		{
+			const int32 Y = X.GetYear() + Self->LegYearOffset;
+			if (bDraft)
+			{
+				return X.Edit(LawId, Self->LegTitle, Self->LegClauses(), TArray<uint32>(), Y, Self->LegMonth, 1);
+			}
+			uint32 Id = 0;
+			const bool bOk = X.Draft(PolityId, Self->LegTitle, Self->LegClauses(), TArray<uint32>(), Y, Self->LegMonth, 1, &Id);
+			if (bOk)
+			{
+				Self->LegLaw = Id;
+				Self->LegLoaded = Id;
+			}
+			return bOk;
+		};
+		Actions->AddSlot(0, 0)[MakeButton(bDraft ? LOCTEXT("LEdit", "Entwurf bearbeiten") : LOCTEXT("LNew", "Neuer Entwurf"), WithReg([Save](FKodLegislationRegistry& X) { Save(X); }))];
+		// A draft is saved and introduced by the legislature before the vote.
+		const FKodConstitutionRegistry* Con = VM.GetConstitutionRegistry();
+		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("LVote", "Abstimmung"), WithReg([Self, Save, Con, LawId, bDraft, bIntroduced](FKodLegislationRegistry& X)
+		{
+			if (bIntroduced || (bDraft && Save(X) && X.Introduce(Con, LawId, KodOrgan::Legislature)))
+			{
+				X.Vote(LawId, FCString::Atoi(*Self->LegYes), FCString::Atoi(*Self->LegNo), 0);
+			}
+		}), bIntroduced)];
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("LCheck", "Wirkung prüfen"), WithReg([Self, Save, bDraft](FKodLegislationRegistry& X)
+		{
+			Self->bLegPreview = !bDraft || Save(X);
+			Self->Rebuild();
+		}), bLegPreview)];
+		if (bDraft || !Law)
+		{
+			Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("LNewDraft", "Neuer Entwurf"), WithReg([Self, PolityId](FKodLegislationRegistry& X)
+			{
+				uint32 Id = 0;
+				if (X.Draft(PolityId, TEXT("Neues Gesetz"), Self->LegClauses(), TArray<uint32>(), X.GetYear() + Self->LegYearOffset, Self->LegMonth, 1, &Id))
+				{
+					Self->LegLaw = Id;
+					Self->LegLoaded = Id;
+				}
+			}))];
+		}
+		else if (bIntroduced)
+		{
+			Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("LWithdraw", "Zurückziehen"), WithReg([LawId](FKodLegislationRegistry& X) { X.Withdraw(LawId); }))];
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Actions];
+		if (bDraft || bIntroduced)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 4.f, 0.f)[Note(LOCTEXT("LYes", "Ja"))]
+				+ SHorizontalBox::Slot().FillWidth(1.f)[SNew(SEditableTextBox).Text(FText::FromString(LegYes)).OnTextChanged_Lambda([Self](const FText& T) { Self->LegYes = T.ToString(); })]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 4.f, 0.f)[Note(LOCTEXT("LNo", "Nein"))]
+				+ SHorizontalBox::Slot().FillWidth(1.f)[SNew(SEditableTextBox).Text(FText::FromString(LegNo)).OnTextChanged_Lambda([Self](const FText& T) { Self->LegNo = T.ToString(); })]
+			];
+		}
+
+		if (bLegPreview && Law)
+		{
+			// Folgenvorschau: the Rust core evaluates the law in an isolated snapshot at its effective date.
+			const FKodLawPreview Pv = Reg.Preview(LawId, VM.GetAdministrationRegistry());
+			Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("LPreview", "Folgenvorschau"))];
+			if (!Pv.bValid)
+			{
+				Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(LOCTEXT("LNoPreview", "Keine Vorschau verfügbar."), true)];
+			}
+			else
+			{
+				if (Pv.bCivilService)
+				{
+					Box->AddSlot().AutoHeight()[Row(LOCTEXT("LSalary", "Beamtengehalt je Jahr"), FText::Format(LOCTEXT("LSalaryVal", "{0} → {1}"), FText::AsNumber(Pv.Salary), FText::AsNumber(Pv.SalaryAfter)), Pv.SalaryAfter > Pv.Salary)];
+					Box->AddSlot().AutoHeight()[Row(LOCTEXT("LCost", "Personalkosten"), FText::Format(LOCTEXT("LCostVal", "{0} → {1}"),
+						FKodAdministrationRegistry::MoneyText(Pv.CostNow), FKodAdministrationRegistry::MoneyText(Pv.CostAfter)), Pv.CostAfter > Pv.CostNow)];
+					Box->AddSlot().AutoHeight()[Row(LOCTEXT("LTax", "Wirksame Steuer"), Pv.EffectiveTax < 0 ? FText::FromString(TEXT("–"))
+						: FText::Format(LOCTEXT("LTaxVal", "{0} % (Durchsetzung {1} %)"), FText::AsNumber(Pv.EffectiveTax), FText::AsNumber(Pv.TaxEnforcement)))];
+				}
+				else
+				{
+					Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("LNoService", "Ohne Verwaltung (F-12) wirkt das Gesetz nur auf die Rechtslage."))];
+				}
+				for (uint8 P = 0; P < KodLawParam::Count; ++P)
+				{
+					Box->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("LAfter", "{0} danach"), R::ParamName(P)), R::ValueText(P, Pv.After.Get(P)))];
+				}
+				if (Pv.Conflicts.Num() > 0)
+				{
+					TArray<FString> Titles;
+					for (const uint32 C : Pv.Conflicts)
+					{
+						const FKodLawInfo* Other = Reg.Find(C);
+						Titles.Add(Other ? Other->Title : FString::Printf(TEXT("Gesetz %u"), C));
+					}
+					Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(FText::Format(LOCTEXT("LConflict", "Normenkonflikt mit: {0}. Aufhebung im Entwurf nötig."), FText::FromString(FString::Join(Titles, TEXT(", ")))), true)];
+				}
+			}
+		}
+
+		if (!Reg.GetMessage().IsEmpty())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];
+		}
+		// Saves the inputs (a new draft when none is selected) and introduces the law by the legislature.
+		Box->AddSlot().AutoHeight().Padding(0.f, 10.f, 0.f, 0.f)
+		[
+			MakeButton(LOCTEXT("LIntroduce", "Gesetz einbringen"), WithReg([Self, Save, Con, LawId, bDraft, bIntroduced](FKodLegislationRegistry& X)
+			{
+				if (!bIntroduced && Save(X))
+				{
+					X.Introduce(Con, bDraft ? LawId : Self->LegLaw, KodOrgan::Legislature);
+				}
+			}), bDraft)
+		];
+	}
+	else if (Reg.GetTab() == EKodLegislationTab::Active)
+	{
+		const FKodPolicyInfo Now = Reg.Policy(PolityId);
+		Box->AddSlot().AutoHeight()[SubHeader(FText::Format(LOCTEXT("LInForce", "Geltendes Recht · 1. Januar {0}"), Year(Reg.GetYear())))];
+		for (uint8 P = 0; P < KodLawParam::Count; ++P)
+		{
+			Box->AddSlot().AutoHeight()[Row(R::ParamName(P), R::ValueText(P, Now.Get(P)))];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("LLaws", "Gesetze"))];
+		int32 Shown = 0;
+		for (const FKodLawInfo& L : Reg.GetLaws())
+		{
+			if (L.Polity != PolityId || L.IsDraft() || L.IsIntroduced())
+			{
+				continue;
+			}
+			++Shown;
+			const FText When = L.IsEnacted()
+				? FText::Format(LOCTEXT("LWhen", "ab {0}{1}"), R::DateText(L.Effective), L.Until.IsEmpty() ? FText::GetEmpty() : FText::Format(LOCTEXT("LUntil", " bis {0}"), R::DateText(L.Until)))
+				: FText::GetEmpty();
+			Box->AddSlot().AutoHeight()[Row(FText::FromString(L.Title), FText::Format(LOCTEXT("LLawRow", "{0} {1}"), L.bInForce ? LOCTEXT("LActiveNow", "in Kraft") : R::StatusText(L.Status), When), !L.bInForce)];
+			if (L.VoteYes >= 0)
+			{
+				Box->AddSlot().AutoHeight().Padding(10.f, 0.f, 0.f, 2.f)[Note(FText::Format(LOCTEXT("LVotes", "Abstimmung: {0} Ja · {1} Nein"), FText::AsNumber(L.VoteYes), FText::AsNumber(L.VoteNo)))];
+			}
+			if (L.IsEnacted() && Reg.IsSandbox())
+			{
+				const uint32 Id = L.Id;
+				Box->AddSlot().AutoHeight().Padding(10.f, 0.f, 0.f, 2.f)[MakeButton(LOCTEXT("LOverride", "Aufheben (Sandbox)"), WithReg([Id](FKodLegislationRegistry& X) { X.Override(Id, TEXT("Aufhebung im Gesetzgebungspanel")); }))];
+			}
+		}
+		if (Shown == 0)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(LOCTEXT("LNoLaws", "Noch keine beschlossenen Gesetze."))];
+		}
+		const bool bSandbox = Reg.IsSandbox();
+		Box->AddSlot().AutoHeight().Padding(0.f, 6.f)
+		[MakeButton(bSandbox ? LOCTEXT("LSandbox", "Modus: Sandbox") : LOCTEXT("LRealism", "Modus: Realismus"),
+			WithReg([bSandbox](FKodLegislationRegistry& X) { X.SetSandbox(!bSandbox, bSandbox ? TEXT("Zurück zum Realismus") : TEXT("Sandbox im Gesetzgebungspanel")); }), bSandbox)];
+		if (Reg.GetLogCount() > 0)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(FText::Format(LOCTEXT("LLog", "Protokoll: {0} Einträge"), FText::AsNumber(Reg.GetLogCount())))];
+		}
+		if (!Reg.GetMessage().IsEmpty())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];
+		}
+	}
+	else
+	{
+		const FKodConstitutionRegistry* Con = VM.GetConstitutionRegistry();
+		const FKodConstitutionInfo* C = Con ? Con->Find(PolityId) : nullptr;
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("LConstHead", "Verfassungsrahmen"))];
+		if (!C)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(LOCTEXT("LNoConst", "Keine Verfassung: Gesetze werden ohne Zuständigkeitsprüfung eingebracht. Verfassung im Staatspanel gründen."))];
+		}
+		else
+		{
+			// Power tag 0 = Gesetzgebung (legislate).
+			const uint8 Organ = C->OrganWith(0);
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("LForm", "Staatsform"), FText::FromString(C->Name))];
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("LOrgan", "Gesetzgebung durch"), Organ == 255 ? LOCTEXT("LNobody", "kein Organ") : FKodConstitutionRegistry::OrganName(Organ), Organ == 255)];
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("LLegCan", "Legislative darf einbringen"), C->Has(KodOrgan::Legislature, 0) ? LOCTEXT("LYesC", "ja") : LOCTEXT("LNoC", "nein"), !C->Has(KodOrgan::Legislature, 0))];
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("LSeats", "Sitze"), FText::AsNumber(C->Seats))];
+			Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(LOCTEXT("LConstNote", "Die Verfassung (F-07) legt fest, wer Gesetze einbringen darf; Änderungen im Verfassungspanel."))];
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 6.f)[MakeButton(LOCTEXT("LOpenConst", "Verfassung öffnen"), [Self]() { Self->SetConstitutionOpen(true); })];
+	}
 	return Box;
 }
 

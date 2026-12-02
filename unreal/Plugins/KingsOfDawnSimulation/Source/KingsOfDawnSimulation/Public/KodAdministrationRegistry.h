@@ -130,6 +130,10 @@ public:
 
 	bool Create();
 	bool IsValid() const { return Handle != nullptr; }
+	/** Raw handle for other adapters (legislation applies its effects through it). */
+	KodAdministration* GetHandle() const { return Handle; }
+	/** Re-reads the snapshot after another adapter changed the registry. */
+	void Reload() { Refresh(); }
 
 	/** Year in which commands are issued (founding, settlement, log). */
 	void SetYear(int32 NewYear) { Year = NewYear; }

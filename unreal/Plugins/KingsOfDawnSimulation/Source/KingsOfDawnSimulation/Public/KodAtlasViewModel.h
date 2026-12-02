@@ -11,6 +11,7 @@ class FKodSymbolRegistry;
 class FKodPersonRegistry;
 class FKodConstitutionRegistry;
 class FKodAdministrationRegistry;
+class FKodLegislationRegistry;
 
 /** Which territory layer the map colours. */
 enum class EKodAtlasLayer : uint8
@@ -149,6 +150,11 @@ public:
 	/** Attaches the F-12 administration registry (ministries panel in states mode; follows the year). */
 	void SetAdministrationRegistry(TSharedPtr<FKodAdministrationRegistry> Registry);
 	FKodAdministrationRegistry* GetAdministrationRegistry() const { return AdministrationRegistry.Get(); }
+	/** Attaches the F-10 legislation registry (legislation panel; follows the year and applies laws in force to F-12). */
+	void SetLegislationRegistry(TSharedPtr<FKodLegislationRegistry> Registry);
+	FKodLegislationRegistry* GetLegislationRegistry() const { return LegislationRegistry.Get(); }
+	/** Applies the laws in force at the current year to every civil service (F-10 → F-12). */
+	void SyncLaws();
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
 	uint32 ProvinceOf(uint32 Unit) const;
 	/** All F-04 provinces (territory ids of F-05). */
@@ -253,6 +259,8 @@ private:
 	FDelegateHandle ConstitutionChangedHandle;
 	TSharedPtr<FKodAdministrationRegistry> AdministrationRegistry;
 	FDelegateHandle AdministrationChangedHandle;
+	TSharedPtr<FKodLegislationRegistry> LegislationRegistry;
+	FDelegateHandle LegislationChangedHandle;
 	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;

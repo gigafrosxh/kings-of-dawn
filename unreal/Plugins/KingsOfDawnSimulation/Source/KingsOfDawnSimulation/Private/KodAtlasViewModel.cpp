@@ -5,6 +5,7 @@
 #include "KodPolityRegistry.h"
 #include "KodConstitutionRegistry.h"
 #include "KodAdministrationRegistry.h"
+#include "KodLegislationRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
 #include "kod_ffi.h"
@@ -109,6 +110,11 @@ bool FKodAtlasViewModel::SetYear(int32 NewYear)
 	if (AdministrationRegistry)
 	{
 		AdministrationRegistry->SetYear(Year);
+	}
+	if (LegislationRegistry)
+	{
+		LegislationRegistry->SetYear(Year);
+		SyncLaws();
 	}
 	return Refresh();
 }
@@ -290,6 +296,45 @@ FKodAtlasViewModel::~FKodAtlasViewModel()
 	if (AdministrationRegistry)
 	{
 		AdministrationRegistry->OnChanged().Remove(AdministrationChangedHandle);
+	}
+	if (LegislationRegistry)
+	{
+		LegislationRegistry->OnChanged().Remove(LegislationChangedHandle);
+	}
+}
+
+void FKodAtlasViewModel::SetLegislationRegistry(TSharedPtr<FKodLegislationRegistry> Registry)
+{
+	if (LegislationRegistry)
+	{
+		LegislationRegistry->OnChanged().Remove(LegislationChangedHandle);
+	}
+	LegislationRegistry = MoveTemp(Registry);
+	if (LegislationRegistry)
+	{
+		LegislationRegistry->SetYear(Year);
+		LegislationChangedHandle = LegislationRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SyncLaws()
+{
+	if (!LegislationRegistry || !AdministrationRegistry)
+	{
+		return;
+	}
+	TArray<uint32> InForce;
+	for (const FKodLawInfo& L : LegislationRegistry->GetLaws())
+	{
+		if (L.bInForce && AdministrationRegistry->Find(L.Polity))
+		{
+			InForce.AddUnique(L.Polity);
+		}
+	}
+	for (const uint32 P : InForce)
+	{
+		LegislationRegistry->SyncAdministration(*AdministrationRegistry, P);
 	}
 }
 
