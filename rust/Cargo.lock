@@ -53,6 +53,7 @@ version = "0.1.0"
 dependencies = [
  "kod-administration",
  "kod-atlas",
+ "kod-budget",
  "kod-constitution",
  "kod-core",
  "kod-ffi",

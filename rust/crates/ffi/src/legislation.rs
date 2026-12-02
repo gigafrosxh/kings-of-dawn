@@ -192,6 +192,13 @@ unsafe fn with_handle(
     status
 }
 
+impl KodLegislation {
+    /// Read-only state for other adapters (the budget reads the income tax in force).
+    pub(crate) fn state(&self) -> &LegislationState {
+        self.sim.state()
+    }
+}
+
 fn new_handle(sim: Simulation<LegislationDomain>) -> *mut KodLegislation {
     let sequence = sim.last_sequence(ActorId::new(1)).unwrap_or(0);
     Box::into_raw(Box::new(KodLegislation {
