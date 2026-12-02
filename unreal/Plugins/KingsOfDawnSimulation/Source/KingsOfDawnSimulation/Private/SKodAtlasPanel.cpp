@@ -4,6 +4,7 @@
 #include "KodConstitutionRegistry.h"
 #include "KodAdministrationRegistry.h"
 #include "KodLegislationRegistry.h"
+#include "KodBudgetRegistry.h"
 #include "Widgets/Input/SSlider.h"
 #include "KodGeoEditor.h"
 #include "KodPersonRegistry.h"
@@ -682,6 +683,12 @@ void SKodAtlasPanel::Rebuild()
 		Side->AddSlot().AutoHeight()[BuildPersonPanel()];
 		return;
 	}
+	// F-15: the budget panel likewise replaces the side panel (mockup F-15).
+	if (bBudget && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetBudgetRegistry() && VM.GetPolityRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildBudgetPanel()];
+		return;
+	}
 	// F-10: the legislation panel likewise replaces the side panel (mockup F-10).
 	if (bLegislation && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetLegislationRegistry() && VM.GetPolityRegistry())
 	{
@@ -1228,6 +1235,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		{
 			Actions->AddSlot(1, 3)[MakeButton(LOCTEXT("POpenLegislation", "Gesetzgebung"), [Self]() { Self->SetLegislationOpen(true); })];
 		}
+		if (VM.GetBudgetRegistry() && Active)
+		{
+			Actions->AddSlot(0, 4)[MakeButton(LOCTEXT("POpenBudget", "Staatshaushalt"), [Self]() { Self->SetBudgetOpen(true); })];
+		}
 		break;
 	case EKodPolityTab::Identity:
 		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
@@ -1568,6 +1579,7 @@ void SKodAtlasPanel::SetPersonEditorOpen(bool bOpen)
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
 	bLegislation = bLegislation && !bOpen;
+	bBudget = bBudget && !bOpen;
 	PersonMessage.Reset();
 	Rebuild();
 }
@@ -1874,6 +1886,7 @@ void SKodAtlasPanel::SetConstitutionOpen(bool bOpen)
 	bPersonEditor = bPersonEditor && !bOpen;
 	bAdministration = bAdministration && !bOpen;
 	bLegislation = bLegislation && !bOpen;
+	bBudget = bBudget && !bOpen;
 	Rebuild();
 }
 
@@ -2203,6 +2216,7 @@ void SKodAtlasPanel::SetAdministrationOpen(bool bOpen)
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bLegislation = bLegislation && !bOpen;
+	bBudget = bBudget && !bOpen;
 	Rebuild();
 }
 
@@ -2480,12 +2494,12 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildAdministrationPanel() const
 		}
 		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("AJournal", "Buchungen"))];
 		TSharedRef<SVerticalBox> Journal = SNew(SVerticalBox);
-		const FText Kinds[] = {LOCTEXT("AKOpen", "Eröffnung"), LOCTEXT("AKDeposit", "Einlage"), LOCTEXT("AKPayment", "Zahlung")};
+		const FText Kinds[] = {LOCTEXT("AKOpen", "Eröffnung"), LOCTEXT("AKDeposit", "Einlage"), LOCTEXT("AKPayment", "Zahlung"), LOCTEXT("AKAppropriation", "Zuweisung")};
 		for (int32 i = S->Journal.Num() - 1, Shown = 0; i >= 0 && Shown < 5; --i, ++Shown)
 		{
 			const FKodBookingInfo& B = S->Journal[i];
 			const FKodMinistryInfo* M = S->Ministry(B.Ministry);
-			Journal->AddSlot().AutoHeight()[Note(FText::Format(LOCTEXT("ABooking", "{0} · {1} · {2} · {3}"), FText::AsNumber(B.Year, &FNumberFormattingOptions::DefaultNoGrouping()), Kinds[FMath::Min<int32>(B.Kind, 2)],
+			Journal->AddSlot().AutoHeight()[Note(FText::Format(LOCTEXT("ABooking", "{0} · {1} · {2} · {3}"), FText::AsNumber(B.Year, &FNumberFormattingOptions::DefaultNoGrouping()), Kinds[FMath::Min<int32>(B.Kind, 3)],
 				M ? FText::FromString(M->Name) : LOCTEXT("AKTreasury", "Kasse"), R::MoneyText(B.Amount)))];
 		}
 		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Journal];
@@ -2526,6 +2540,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildAdministrationPanel() const
 void SKodAtlasPanel::SetLegislationOpen(bool bOpen)
 {
 	bLegislation = bOpen;
+	bBudget = bBudget && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -2951,6 +2966,384 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildLegislationPanel() const
 		}
 		Box->AddSlot().AutoHeight().Padding(0.f, 6.f)[MakeButton(LOCTEXT("LOpenConst", "Verfassung öffnen"), [Self]() { Self->SetConstitutionOpen(true); })];
 	}
+	return Box;
+}
+
+// ---------------------------------------------------------------- F-15 budget panel
+
+void SKodAtlasPanel::SetBudgetOpen(bool bOpen)
+{
+	bBudget = bOpen;
+	bPersonEditor = bPersonEditor && !bOpen;
+	bConstitution = bConstitution && !bOpen;
+	bAdministration = bAdministration && !bOpen;
+	bLegislation = bLegislation && !bOpen;
+	Rebuild();
+}
+
+TArray<FText> SKodAtlasPanel::GetBudgetTexts() const
+{
+	TArray<FText> Out;
+	const FKodBudgetRegistry* Reg = ViewModel.IsValid() ? ViewModel->GetBudgetRegistry() : nullptr;
+	const FKodPolityRegistry* Polities = ViewModel.IsValid() ? ViewModel->GetPolityRegistry() : nullptr;
+	if (!Reg || !Polities)
+	{
+		return Out;
+	}
+	const FKodBudgetView V = Reg->View(Polities->GetActive());
+	if (!V.bOpen)
+	{
+		return Out;
+	}
+	using R = FKodBudgetRegistry;
+	Out.Add(R::MoneyText(V.Revenue, V.Currency));
+	Out.Add(R::MoneyText(V.Spending + V.Interest, V.Currency));
+	Out.Add(R::MoneyText(V.Balance, V.Currency, true));
+	Out.Add(R::MoneyText(V.Debt + V.Arrears, V.Currency));
+	Out.Add(R::MoneyText(V.DebtService, V.Currency));
+	return Out;
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildBudgetPanel() const
+{
+	using R = FKodBudgetRegistry;
+	FKodAtlasViewModel& VM = *ViewModel;
+	FKodBudgetRegistry& Reg = *VM.GetBudgetRegistry();
+	const FKodPolityRegistry& Polities = *VM.GetPolityRegistry();
+	const FKodPolityInfo* Polity = Polities.Find(Polities.GetActive());
+	const uint32 PolityId = Polity ? Polity->Id : 0;
+	const FKodBudgetView V = Reg.View(PolityId);
+	const int32 Year = Reg.GetYear();
+	const FString Cur = V.Currency;
+	SKodAtlasPanel* Self = const_cast<SKodAtlasPanel*>(this);
+	// Draft inputs follow the budget of the polity and year until the player edits them.
+	const FString Key = FString::Printf(TEXT("%u:%d:%d:%lld"), PolityId, Year, V.bHasBudget ? 1 : 0, V.PlanTotal());
+	if (BudLoaded != Key)
+	{
+		Self->BudLoaded = Key;
+		for (int32 i = 0; i < KodSpend::Count; ++i)
+		{
+			Self->BudSpend[i] = V.PlanSpending[i];
+		}
+		Self->BudRevenue = V.bHasBudget ? V.PlanRevenue : V.Revenue;
+		Self->BudBorrow = V.bHasBudget ? V.PlanBorrowing : 0;
+	}
+	TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	auto WithReg = [Weak](TFunction<void(FKodBudgetRegistry&)> Body)
+	{
+		return [Weak, Body]() { if (auto P = Weak.Pin()) if (FKodBudgetRegistry* X = P->GetBudgetRegistry()) Body(*X); };
+	};
+	auto Redraw = [Self]() { Self->Rebuild(); };
+	auto SubHeader = [](const FText& T)
+	{
+		return SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 5.f))
+			[SNew(STextBlock).Text(T).Font(KodStyle::Font(11, true)).ColorAndOpacity(KodStyle::Brass)];
+	};
+	auto Note = [](const FText& T, bool bWarn = false)
+	{
+		return SNew(STextBlock).Text(T).Font(KodStyle::Font(9)).ColorAndOpacity(bWarn ? KodStyle::Warning : KodStyle::TextDim).AutoWrapText(true);
+	};
+	auto Money = [Cur](int64 A, bool bSigned = false) { return R::MoneyText(A, Cur, bSigned); };
+	auto YearText = [](int32 Y) { return FText::AsNumber(Y, &FNumberFormattingOptions::DefaultNoGrouping()); };
+	// Balance bar of the mockup: roman numeral, filled share, green for income and red for outflow.
+	auto Bar = [](const FText& Label, double Share, bool bGood)
+	{
+		const float Fill = FMath::Clamp(static_cast<float>(Share), 0.f, 1.f);
+		const FLinearColor Color = bGood ? FLinearColor(0.42f, 0.52f, 0.32f, 1.f) : FLinearColor(0.62f, 0.30f, 0.26f, 1.f);
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(2.f, 4.f, 8.f, 4.f)
+			[SNew(SBox).WidthOverride(26.f)[SNew(STextBlock).Text(Label).Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim)]]
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				SNew(SBox).HeightOverride(12.f)
+				[
+					SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Panel).Padding(1.f)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(FMath::Max(Fill, 0.0001f))[SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(Color)]
+						+ SHorizontalBox::Slot().FillWidth(FMath::Max(1.f - Fill, 0.0001f))[SNullWidget::NullWidget]
+					]
+				]
+			];
+	};
+
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+	[
+		SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[SNew(STextBlock).Text(LOCTEXT("BTitle", "Staatshaushalt")).Font(KodStyle::Font(13, true)).ColorAndOpacity(KodStyle::Brass)]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[MakeCloseButton([Self]() { Self->SetBudgetOpen(false); })]
+		]
+	];
+	TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(2.f);
+	const FText TabNames[] = {LOCTEXT("BTabOverview", "Übersicht"), LOCTEXT("BTabTaxes", "Steuern"), LOCTEXT("BTabDebt", "Schulden")};
+	for (uint8 T = 0; T < 3; ++T)
+	{
+		Tabs->AddSlot(T, 0)[MakeButton(TabNames[T], WithReg([T](FKodBudgetRegistry& X) { X.SetTab(static_cast<EKodBudgetTab>(T)); }), Reg.GetTab() == static_cast<EKodBudgetTab>(T))];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)[Tabs];
+
+	if (!Polity || !V.bOpen)
+	{
+		// Empty state: a treasury in the default currency, starting without cash.
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("BNoTreasury", "Staatskasse"))];
+		Box->AddSlot().AutoHeight().Padding(2.f, 6.f)[Note(Polity
+			? FText::Format(LOCTEXT("BNone", "{0} hat noch keine Staatskasse. Sie startet leer; Geld kommt aus Steuern und Anleihen."), FText::FromString(Polity->Name))
+			: LOCTEXT("BNoPolity", "Zuerst einen Staat wählen."))];
+		if (Polity)
+		{
+			Box->AddSlot().AutoHeight().Padding(0.f, 4.f)
+			[MakeButton(FText::Format(LOCTEXT("BOpen", "Staatskasse eröffnen ({0})"), FText::FromString(Cur)), WithReg([PolityId](FKodBudgetRegistry& X) { X.OpenTreasury(PolityId, 0); }), true)];
+		}
+		if (!Reg.GetMessage().IsEmpty())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];
+		}
+		return Box;
+	}
+
+	if (Reg.GetTab() == EKodBudgetTab::Overview)
+	{
+		const int64 Outlays = V.Spending + V.Interest;
+		const double Scale = static_cast<double>(FMath::Max<int64>(1, FMath::Max(FMath::Max(V.Revenue, Outlays), FMath::Max(V.Borrowed, V.DebtService))));
+		Box->AddSlot().AutoHeight()[SubHeader(FText::Format(LOCTEXT("BBalanceHead", "Haushaltsbilanz {0} · {1}"), YearText(Year), FText::FromString(Cur)))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)
+		[
+			SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Section).Padding(8.f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Bar(LOCTEXT("BBar1", "I"), V.Revenue / Scale, true)]
+				+ SVerticalBox::Slot().AutoHeight()[Bar(LOCTEXT("BBar2", "II"), Outlays / Scale, false)]
+				+ SVerticalBox::Slot().AutoHeight()[Bar(LOCTEXT("BBar3", "III"), V.Borrowed / Scale, true)]
+				+ SVerticalBox::Slot().AutoHeight()[Bar(LOCTEXT("BBar4", "IV"), V.DebtService / Scale, false)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(2.f, 4.f, 2.f, 0.f)
+				[Note(LOCTEXT("BBarLegend", "I Einnahmen · II Ausgaben · III Neuverschuldung · IV Schuldendienst"))]
+			]
+		];
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("BDetails", "Details"))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("BRevenue", "Einnahmen"), Money(V.Revenue))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("BSpending", "Ausgaben"), Money(Outlays))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("BBalance", "Saldo"), Money(V.Balance, true), V.Balance < 0)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("BDebt", "Staatsschuld"), Money(V.Debt + V.Arrears), V.Arrears > 0)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("BService", "Schuldendienst"), Money(V.DebtService))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("BCash", "Kasse"), Money(V.Cash))];
+		if (V.Balance < 0)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(FText::Format(LOCTEXT("BDeficit", "Defizit finanziert durch Kasse und Anleihen ({0} aufgenommen){1}."), Money(V.Borrowed),
+				V.Arrears > 0 ? FText::Format(LOCTEXT("BDeficitArrears", " sowie Rückstände {0}"), Money(V.Arrears)) : FText::GetEmpty()))];
+		}
+		if (V.bDefaulted)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("BDefaulted", "Zahlungsausfall: Rückstände bezahlen oder umschulden (Reiter Schulden)."), true)];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("BActions", "Aktionen"))];
+		TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(2.f);
+		Actions->AddSlot(0, 0)[MakeButton(LOCTEXT("BActTaxes", "Steuern"), WithReg([](FKodBudgetRegistry& X) { X.SetTab(EKodBudgetTab::Taxes); }))];
+		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("BActBonds", "Anleihen"), WithReg([](FKodBudgetRegistry& X) { X.SetTab(EKodBudgetTab::Debt); }))];
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("BActBudget", "Budget"), [Self, Redraw]() { Self->bBudEdit = !Self->bBudEdit; Redraw(); }, bBudEdit)];
+		Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("BActService", "Tilgung"), WithReg([PolityId](FKodBudgetRegistry& X) { X.ServiceDebt(PolityId); }))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Actions];
+
+		if (bBudEdit)
+		{
+			const FText State = !V.bHasBudget ? LOCTEXT("BNoBudget", "kein Budget") : V.bReleased ? LOCTEXT("BReleased", "beschlossen") : LOCTEXT("BDraft", "Entwurf");
+			Box->AddSlot().AutoHeight()[SubHeader(FText::Format(LOCTEXT("BBudgetHead", "Budget {0} · {1}"), YearText(Year), State))];
+			auto Step = [](int64 V) { return FMath::Max<int64>(1000000, V / 10); };
+			auto EditRow = [&](const FText& Label, int64 Value, const FText& Extra, TFunction<void(int64)> Set)
+			{
+				Box->AddSlot().AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1.f)[Row(Label, Extra.IsEmpty() ? Money(Value) : FText::Format(LOCTEXT("BLineExtra", "{0} · {1}"), Money(Value), Extra))]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(2.f, 1.f)[MakeButton(FText::FromString(TEXT("−")), [Set, Value, Step]() { Set(FMath::Max<int64>(0, Value - Step(Value))); })]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(2.f, 1.f)[MakeButton(FText::FromString(TEXT("+")), [Set, Value, Step]() { Set(Value + Step(Value)); })]
+				];
+			};
+			for (uint8 C = 0; C < KodSpend::Count; ++C)
+			{
+				const FText Extra = V.bReleased ? FText::Format(LOCTEXT("BAvail", "frei {0}"), Money(V.Available[C])) : FText::GetEmpty();
+				EditRow(R::CategoryName(C), BudSpend[C], Extra, [Self, Redraw, C](int64 X) { Self->BudSpend[C] = X; Redraw(); });
+			}
+			EditRow(LOCTEXT("BPlanRevenue", "Geplante Einnahmen"), BudRevenue, FText::GetEmpty(), [Self, Redraw](int64 X) { Self->BudRevenue = X; Redraw(); });
+			EditRow(LOCTEXT("BPlanBorrow", "Kreditrahmen"), BudBorrow, FText::GetEmpty(), [Self, Redraw](int64 X) { Self->BudBorrow = X; Redraw(); });
+			int64 Total = 0;
+			for (const int64 X : BudSpend)
+			{
+				Total += X;
+			}
+			const int64 Cover = V.Cash + BudRevenue + BudBorrow;
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("BCover", "Bedarf / Deckung"), FText::Format(LOCTEXT("BCoverVal", "{0} / {1}"), Money(Total + V.DebtService), Money(Cover)), Total + V.DebtService > Cover)];
+			TSharedRef<SUniformGridPanel> Edit = SNew(SUniformGridPanel).SlotPadding(2.f);
+			if (!V.bReleased)
+			{
+				Edit->AddSlot(0, 0)[MakeButton(LOCTEXT("BSave", "Entwurf speichern"), WithReg([Self, PolityId](FKodBudgetRegistry& X) { X.PlanBudget(PolityId, Self->BudSpend, Self->BudRevenue, Self->BudBorrow); }))];
+			}
+			else if (FKodAdministrationRegistry* Adm = VM.GetAdministrationRegistry())
+			{
+				const int64 Free = V.Available[KodSpend::Administration];
+				Edit->AddSlot(0, 0)[MakeButton(FText::Format(LOCTEXT("BFund", "Verwaltung finanzieren ({0})"), Money(Free)),
+					WithReg([PolityId, Adm, Free](FKodBudgetRegistry& X) { X.FundAdministration(PolityId, *Adm, Free); }), Free > 0)];
+			}
+			Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Edit];
+		}
+	}
+	else if (Reg.GetTab() == EKodBudgetTab::Taxes)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(FText::Format(LOCTEXT("BTaxHead", "Steuern {0}"), YearText(Year)))];
+		for (uint8 K = 0; K < KodTax::Count; ++K)
+		{
+			const int32 Rate = V.TaxRate[K];
+			const int64 Base = V.Base[K];
+			const FText RateLabel = V.Brackets[K] > 1 ? FText::Format(LOCTEXT("BProgressive", "progressiv bis {0}"), R::RateText(Rate)) : R::RateText(Rate);
+			Box->AddSlot().AutoHeight()[Row(R::TaxName(K), FText::Format(LOCTEXT("BTaxRow", "{0} · Basis {1} · Ertrag {2}"), RateLabel,
+				Base < 0 ? FText::FromString(TEXT("–")) : Money(Base), Money(V.RevenueByKind[K])))];
+			TSharedRef<SUniformGridPanel> Edit = SNew(SUniformGridPanel).SlotPadding(2.f);
+			const int32 Now = FMath::Max(Rate, 0);
+			Edit->AddSlot(0, 0)[MakeButton(LOCTEXT("BRateDown", "−1 %"), WithReg([PolityId, K, Now](FKodBudgetRegistry& X) { X.SetTaxRate(PolityId, K, FMath::Max(0, Now - 100)); }))];
+			Edit->AddSlot(1, 0)[MakeButton(LOCTEXT("BRateUp", "+1 %"), WithReg([PolityId, K, Now](FKodBudgetRegistry& X) { X.SetTaxRate(PolityId, K, FMath::Min(10000, Now + 100)); }))];
+			const int64 B = FMath::Max<int64>(Base, 0);
+			const int64 BStep = FMath::Max<int64>(10000000, B / 10);
+			Edit->AddSlot(2, 0)[MakeButton(LOCTEXT("BBaseDown", "Basis −"), WithReg([PolityId, K, B, BStep](FKodBudgetRegistry& X) { X.SetTaxBase(PolityId, K, FMath::Max<int64>(0, B - BStep)); }))];
+			Edit->AddSlot(3, 0)[MakeButton(LOCTEXT("BBaseUp", "Basis +"), WithReg([PolityId, K, B, BStep](FKodBudgetRegistry& X) { X.SetTaxBase(PolityId, K, B + BStep); }))];
+			Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)[Edit];
+		}
+		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("BBaseNote", "Die Steuerbasis ist eine Eingabe, bis es ein Wirtschaftsmodell gibt. Eingezogen wird Satz × Basis × Steuerdurchsetzung der Verwaltung (F-12)."))];
+		TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(2.f);
+		const FKodAdministrationRegistry* Adm = VM.GetAdministrationRegistry();
+		Actions->AddSlot(0, 0)[MakeButton(V.bCollected ? FText::Format(LOCTEXT("BCollected", "Steuern {0} eingezogen"), YearText(Year)) : FText::Format(LOCTEXT("BCollect", "Steuern {0} einziehen"), YearText(Year)),
+			WithReg([PolityId, Adm](FKodBudgetRegistry& X) { X.CollectTaxes(PolityId, Adm); }), !V.bCollected)];
+		if (const FKodLegislationRegistry* Leg = VM.GetLegislationRegistry())
+		{
+			Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("BFromLaw", "Satz aus Gesetz (F-10)"), WithReg([PolityId, Leg](FKodBudgetRegistry& X) { X.SyncLegislation(PolityId, *Leg); }))];
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Actions];
+	}
+	else
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("BDebtHead", "Staatsschuld"))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("BBonds", "Anleihen"), Money(V.Debt))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("BArrears", "Rückstände"), Money(V.Arrears), V.Arrears > 0)];
+		Box->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("BServiceYear", "Schuldendienst {0}"), YearText(Year)), Money(V.DebtService))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("BCash2", "Kasse"), Money(V.Cash))];
+		const FKodBondInfo* Sel = V.Bonds.FindByPredicate([this](const FKodBondInfo& B) { return B.Id == BudBond; });
+		TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+		for (const FKodBondInfo& B : V.Bonds)
+		{
+			const uint32 Id = B.Id;
+			List->AddSlot().AutoHeight().Padding(0.f, 1.f)
+			[MakeButton(FText::Format(LOCTEXT("BBondRow", "Anleihe {0} · {1} · {2} · bis {3} · {4}"), FText::AsNumber(Id), Money(B.Outstanding + B.Arrears), R::RateText(B.CouponBp),
+				R::DateText(B.Maturity), R::StatusText(B.Status)), [Self, Redraw, Id]() { Self->BudBond = Id; Redraw(); }, Sel && Sel->Id == Id)];
+		}
+		if (V.Bonds.Num() == 0)
+		{
+			List->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(LOCTEXT("BNoBonds", "Noch keine Anleihen."))];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("BBondsHead", "Anleihen"))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[List];
+		if (Sel && Sel->IsOpen())
+		{
+			const uint32 Id = Sel->Id;
+			const int64 Out = Sel->Outstanding;
+			const int64 Arr = Sel->Arrears;
+			const int64 Cash = V.Cash;
+			TSharedRef<SUniformGridPanel> Bond = SNew(SUniformGridPanel).SlotPadding(2.f);
+			if (Arr > 0)
+			{
+				Bond->AddSlot(0, 0)[MakeButton(LOCTEXT("BPayArrears", "Rückstände zahlen"), WithReg([Id, Arr, Cash](FKodBudgetRegistry& X) { X.Repay(Id, FMath::Min(Arr, Cash), true); }))];
+			}
+			else
+			{
+				Bond->AddSlot(0, 0)[MakeButton(LOCTEXT("BRepay", "Sondertilgung"), WithReg([Id, Out, Cash](FKodBudgetRegistry& X) { X.Repay(Id, FMath::Min(Out, Cash), false); }))];
+			}
+			Bond->AddSlot(1, 0)[MakeButton(LOCTEXT("BRestructure", "Umschulden (−20 %)"), WithReg([Self, Id](FKodBudgetRegistry& X)
+			{
+				uint32 New = 0;
+				if (X.Restructure(Id, 300, 20, 2000, &New))
+				{
+					Self->BudBond = New;
+				}
+			}))];
+			Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[Bond];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("BNewBond", "Anleihe ausgeben"))];
+		TSharedRef<SUniformGridPanel> Terms = SNew(SUniformGridPanel).SlotPadding(2.f);
+		Terms->AddSlot(0, 0)[MakeButton(FText::Format(LOCTEXT("BPrincipal", "Betrag {0}"), Money(BudPrincipal)), [Self, Redraw]() { Self->BudPrincipal = Self->BudPrincipal >= 500000000 ? 10000000 : Self->BudPrincipal * 2; Redraw(); })];
+		Terms->AddSlot(1, 0)[MakeButton(FText::Format(LOCTEXT("BCoupon", "Kupon {0}"), R::RateText(BudCoupon)), [Self, Redraw]() { Self->BudCoupon = Self->BudCoupon >= 1000 ? 200 : Self->BudCoupon + 50; Redraw(); })];
+		Terms->AddSlot(2, 0)[MakeButton(FText::Format(LOCTEXT("BYears", "{0} Jahre"), FText::AsNumber(BudYears)), [Self, Redraw]()
+		{
+			static const int32 Steps[] = {1, 5, 10, 20, 30};
+			int32 i = 0;
+			while (i < 5 && Steps[i] <= Self->BudYears) ++i;
+			Self->BudYears = Steps[i % 5];
+			Redraw();
+		})];
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[Terms];
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
+		[MakeButton(LOCTEXT("BIssue", "Anleihe ausgeben"), WithReg([Self, PolityId](FKodBudgetRegistry& X)
+		{
+			uint32 Id = 0;
+			if (X.IssueBond(PolityId, Self->BudPrincipal, Self->BudCoupon, Self->BudYears, &Id))
+			{
+				Self->BudBond = Id;
+			}
+		}))];
+		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("BIssueNote", "Neue Anleihen nur im Kreditrahmen des beschlossenen Budgets; Kupons jährlich, Tilgung bei Fälligkeit."))];
+		if (V.Schedule.Num() > 0)
+		{
+			Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("BSchedule", "Schuldenplan"))];
+			for (int32 i = 0; i < V.Schedule.Num() && i < 5; ++i)
+			{
+				const FKodPaymentInfo& P = V.Schedule[i];
+				Box->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("BPayDate", "{0} · Anleihe {1}"), R::DateText(P.Date), FText::AsNumber(P.Bond)), Money(P.Interest + P.Principal))];
+			}
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(FText::Format(LOCTEXT("BJournal", "Journal ({0} Buchungen)"), FText::AsNumber(V.JournalCount)))];
+		for (int32 i = V.Journal.Num() - 1, Shown = 0; i >= 0 && Shown < 6; --i, ++Shown)
+		{
+			const FKodEntryInfo& E = V.Journal[i];
+			const FText Line = FText::Format(LOCTEXT("BEntry", "{0} · {1} · {2} · {3}{4}"), R::DateText(E.Date), R::SourceText(E.Source), Money(E.Amount), FText::FromString(E.Memo),
+				E.bReversed ? LOCTEXT("BReversedMark", " (storniert)") : FText::GetEmpty());
+			if (E.Source == TEXT("spending") && !E.bReversed)
+			{
+				const uint32 Id = E.Id;
+				Box->AddSlot().AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Note(Line)]
+					+ SHorizontalBox::Slot().AutoWidth()[MakeButton(LOCTEXT("BStorno", "Storno"), WithReg([Id](FKodBudgetRegistry& X) { X.Reverse(Id, TEXT("Storno im Haushaltspanel")); }))]
+				];
+			}
+			else
+			{
+				Box->AddSlot().AutoHeight()[Note(Line)];
+			}
+		}
+		const bool bSandbox = V.bSandbox;
+		Box->AddSlot().AutoHeight().Padding(0.f, 6.f)
+		[MakeButton(bSandbox ? LOCTEXT("BSandboxMode", "Modus: Sandbox") : LOCTEXT("BRealismMode", "Modus: Realismus"),
+			WithReg([bSandbox](FKodBudgetRegistry& X) { X.SetSandbox(!bSandbox, bSandbox ? TEXT("Zurück zum Realismus") : TEXT("Sandbox im Haushaltspanel")); }), bSandbox)];
+	}
+
+	if (!Reg.GetMessage().IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];
+	}
+	// "Haushalt beschließen": saves the draft lines and releases the budget if it is financed.
+	Box->AddSlot().AutoHeight().Padding(0.f, 10.f, 0.f, 0.f)
+	[
+		MakeButton(V.bReleased ? FText::Format(LOCTEXT("BDone", "Haushalt {0} beschlossen"), YearText(Year)) : FText::Format(LOCTEXT("BDecide", "Haushalt {0} beschließen"), YearText(Year)),
+			WithReg([Self, PolityId](FKodBudgetRegistry& X)
+			{
+				if (X.PlanBudget(PolityId, Self->BudSpend, Self->BudRevenue, Self->BudBorrow))
+				{
+					X.ReleaseBudget(PolityId);
+				}
+			}), !V.bReleased)
+	];
 	return Box;
 }
 

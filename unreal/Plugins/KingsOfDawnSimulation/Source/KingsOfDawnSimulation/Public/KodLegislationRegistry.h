@@ -101,6 +101,8 @@ public:
 
 	bool Create();
 	bool IsValid() const { return Handle != nullptr; }
+	/** Raw handle for other adapters (the budget reads the income tax in force). */
+	KodLegislation* GetHandle() const { return Handle; }
 
 	/** Current date of the panel (the atlas year, 1 January); policy and in-force flags follow it. */
 	void SetYear(int32 Year);

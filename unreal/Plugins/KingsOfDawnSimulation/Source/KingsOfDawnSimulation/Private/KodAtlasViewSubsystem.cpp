@@ -12,6 +12,7 @@
 #include "KodConstitutionRegistry.h"
 #include "KodAdministrationRegistry.h"
 #include "KodLegislationRegistry.h"
+#include "KodBudgetRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -277,6 +278,44 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						Legislation->Draft(State, TEXT("Schulgesetz-Novelle"), {Clause(KodLawParam::Schooling, 9, 3, 70)}, {Law}, CheckYear + 1, 9, 1);
 					}
 				}
+				TSharedPtr<FKodBudgetRegistry> Budget = MakeShared<FKodBudgetRegistry>();
+				if (Budget->Create())
+				{
+					ViewModel->SetBudgetRegistry(Budget);
+					// Packaged-game check of F-15: -KodBudgetCheck founds an exile polity (if none), opens a
+					// treasury with 140 Mio., sets progressive income tax and customs with their bases, releases
+					// a financed budget, issues a ten-year bond, collects the taxes and spends the lines.
+					if (FParse::Param(FCommandLine::Get(), TEXT("KodBudgetCheck")))
+					{
+						if (!Polities->Find(Polities->GetActive()))
+						{
+							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+						}
+						const uint32 State = Polities->GetActive();
+						Budget->OpenTreasury(State, 140000000);
+						Budget->SetTaxBrackets(State, KodTax::Income, {TPair<int64, int32>(0, 0), TPair<int64, int32>(200000000, 1500), TPair<int64, int32>(1000000000, 3000)});
+						Budget->SetTaxRate(State, KodTax::Customs, 800);
+						Budget->SetTaxBase(State, KodTax::Income, 2400000000);
+						Budget->SetTaxBase(State, KodTax::Customs, 1500000000);
+						const int64 Lines[KodSpend::Count] = {180000000, 240000000, 90000000, 40000000, 120000000, 60000000, 20000000};
+						Budget->PlanBudget(State, Lines, 600000000, 200000000);
+						Budget->ReleaseBudget(State);
+						Budget->IssueBond(State, 150000000, 450, 10);
+						Budget->CollectTaxes(State, nullptr);
+						const FString Memo = TEXT("Haushaltsvollzug");
+						for (uint8 C = 1; C < KodSpend::Count; ++C)
+						{
+							Budget->Spend(State, C, Lines[C] * 9 / 10, Memo);
+						}
+						if (FKodAdministrationRegistry* Adm = ViewModel->GetAdministrationRegistry())
+						{
+							if (Adm->Find(State))
+							{
+								Budget->FundAdministration(State, *Adm, Lines[KodSpend::Administration] / 2);
+							}
+						}
+					}
+				}
 			}
 		}
 	}
@@ -334,6 +373,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (FParse::Param(FCommandLine::Get(), TEXT("KodLegislationCheck")))
 	{
 		Panel->SetLegislationOpen(true);
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("KodBudgetCheck")))
+	{
+		Panel->SetBudgetOpen(true);
 	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);
