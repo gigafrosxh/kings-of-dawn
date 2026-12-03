@@ -21,6 +21,7 @@ kod-geography = { path = "../geography" }
 kod-legislation = { path = "../legislation" }
 kod-person = { path = "../person" }
 kod-polity = { path = "../polity" }
+kod-population = { path = "../population" }
 kod-scenario = { path = "../scenario" }
 kod-symbol = { path = "../symbol" }
 

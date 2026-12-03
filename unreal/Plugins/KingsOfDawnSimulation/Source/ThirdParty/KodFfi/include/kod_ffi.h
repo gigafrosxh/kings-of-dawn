@@ -161,6 +161,11 @@ typedef struct KodPerson KodPerson;
 typedef struct KodPolity KodPolity;
 
 /**
+ * Opaque population registry handle.
+ */
+typedef struct KodPopulation KodPopulation;
+
+/**
  * Opaque scenario-setup handle.
  */
 typedef struct KodScenario KodScenario;
@@ -2360,6 +2365,181 @@ enum KodStatus kod_polity_load(uint32_t abi_version,
                                const uint8_t *data,
                                size_t len,
                                struct KodPolity **out);
+
+/**
+ * Creates an empty population registry (current year 1936).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_population_create(uint32_t abi_version, struct KodPopulation **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_population_destroy(struct KodPopulation *h);
+
+/**
+ * Sets the current year of a new registry (scenario start; only while no region exists).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_population_set_start_year(struct KodPopulation *h,
+                                             int32_t year,
+                                             uint32_t *out_code);
+
+/**
+ * Adds a region (F-04 unit) of a polity.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_population_add_region(struct KodPopulation *h,
+                                         uint32_t region,
+                                         uint32_t polity,
+                                         const uint8_t *name,
+                                         size_t len,
+                                         uint32_t *out_code);
+
+/**
+ * Moves a region to another polity.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_population_set_polity(struct KodPopulation *h,
+                                         uint32_t region,
+                                         uint32_t polity,
+                                         uint32_t *out_code);
+
+/**
+ * Seeds a region from an age pyramid (7 male and 7 female counts), the
+ * urban share and the sector shares of the working population, with one
+ * education, culture and religion, its provenance and a source note.
+ *
+ * # Safety
+ * `h` live handle; `males`, `females` valid for 7, `sectors_bp` for 3;
+ * `source` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_population_seed_pyramid(struct KodPopulation *h,
+                                           uint32_t region,
+                                           const uint64_t *males,
+                                           const uint64_t *females,
+                                           uint16_t urban_bp,
+                                           const uint16_t *sectors_bp,
+                                           uint8_t education_tag,
+                                           uint32_t culture,
+                                           uint32_t religion,
+                                           uint8_t provenance,
+                                           const uint8_t *source,
+                                           size_t len,
+                                           uint32_t *out_code);
+
+/**
+ * Sets the crude birth rate (‰), mortality per age band (7 values, ‰) and
+ * the urbanisation of rural adults (‰ per year) of a region.
+ *
+ * # Safety
+ * `h` live handle; `mortality` valid for 7; `out_code` null or valid.
+ */
+enum KodStatus kod_population_set_rates(struct KodPopulation *h,
+                                        uint32_t region,
+                                        uint16_t birth_rate,
+                                        const uint16_t *mortality,
+                                        uint16_t urbanisation,
+                                        uint32_t *out_code);
+
+/**
+ * Sets labour and income parameters of a region: sector shares of school
+ * leavers (3 values, bp), their education, yearly wages per sector (3),
+ * subsistence per person and household size in tenths.
+ *
+ * # Safety
+ * `h` live handle; arrays valid for 3; `out_code` null or valid.
+ */
+enum KodStatus kod_population_set_economy(struct KodPopulation *h,
+                                          uint32_t region,
+                                          const uint16_t *sectors_bp,
+                                          uint8_t education_tag,
+                                          const int64_t *wages,
+                                          int64_t subsistence,
+                                          uint16_t household_size,
+                                          uint32_t *out_code);
+
+/**
+ * Moves persons between regions (0 = abroad); immigrants from abroad get the
+ * culture and religion.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_population_migrate(struct KodPopulation *h,
+                                      uint32_t from,
+                                      uint32_t to,
+                                      uint64_t amount,
+                                      uint32_t culture,
+                                      uint32_t religion,
+                                      uint32_t *out_code);
+
+/**
+ * Closes the current year (deaths, births, ageing, urbanisation, labour status).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_population_advance_year(struct KodPopulation *h, uint32_t *out_code);
+
+/**
+ * F-15: sets the income tax base of the polity for the current year to the
+ * yearly household income. `out_base` receives the base.
+ *
+ * # Safety
+ * `h`, `bud` live handles; outputs null or valid.
+ */
+enum KodStatus kod_population_sync_budget(struct KodPopulation *h,
+                                          struct KodBudget *bud,
+                                          uint32_t polity,
+                                          uint32_t *out_code,
+                                          int64_t *out_base);
+
+/**
+ * Copies the JSON view of a polity (`region` 0) or one region (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_population_view_json(struct KodPopulation *h,
+                                        uint32_t polity,
+                                        uint32_t region,
+                                        uint8_t *buf,
+                                        size_t cap,
+                                        size_t *out_len);
+
+/**
+ * Serialises the registry (save container v1, schema `kod.population`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_population_save(struct KodPopulation *h,
+                                   uint8_t *buf,
+                                   size_t cap,
+                                   size_t *out_len);
+
+/**
+ * Restores a registry from `kod_population_save` output (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_population_load(uint32_t abi_version,
+                                   const uint8_t *data,
+                                   size_t len,
+                                   struct KodPopulation **out);
 
 /**
  * Creates a setup against the synthetic M0 fixture atlas (tests only).

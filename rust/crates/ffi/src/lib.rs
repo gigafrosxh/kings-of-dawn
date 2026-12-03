@@ -27,6 +27,7 @@ pub mod geography;
 pub mod legislation;
 pub mod person;
 pub mod polity;
+pub mod population;
 pub mod scenario;
 pub mod symbol;
 
