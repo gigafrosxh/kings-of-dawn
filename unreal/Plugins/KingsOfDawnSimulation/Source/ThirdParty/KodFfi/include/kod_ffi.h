@@ -151,6 +151,11 @@ typedef struct KodGeo KodGeo;
 typedef struct KodLegislation KodLegislation;
 
 /**
+ * Opaque market registry handle.
+ */
+typedef struct KodMarket KodMarket;
+
+/**
  * Opaque person registry handle.
  */
 typedef struct KodPerson KodPerson;
@@ -1958,6 +1963,230 @@ enum KodStatus kod_legislation_load(uint32_t abi_version,
                                     const uint8_t *data,
                                     size_t len,
                                     struct KodLegislation **out);
+
+/**
+ * Creates an empty market registry (first period January 1936).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_market_create(uint32_t abi_version, struct KodMarket **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_market_destroy(struct KodMarket *h);
+
+/**
+ * Sets the first period of a new registry (only while no market exists).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_market_set_start(struct KodMarket *h,
+                                    int32_t year,
+                                    uint8_t month,
+                                    uint32_t *out_code);
+
+/**
+ * Defines a commodity: category tag, unit, base price and basket weight
+ * (household need per 1 000 inhabitants and month; 0 = not in the basket).
+ *
+ * # Safety
+ * `h` live handle; `name`, `unit` valid for their lengths; `out_code` null or valid.
+ */
+enum KodStatus kod_market_add_commodity(struct KodMarket *h,
+                                        uint32_t id,
+                                        const uint8_t *name,
+                                        size_t name_len,
+                                        uint8_t category,
+                                        const uint8_t *unit,
+                                        size_t unit_len,
+                                        int64_t base_price,
+                                        uint64_t basket_weight,
+                                        uint32_t *out_code);
+
+/**
+ * Sets or clears (0) the substitute of a commodity with the share of a
+ * shortage that may move to it (basis points).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_market_set_substitute(struct KodMarket *h,
+                                         uint32_t commodity,
+                                         uint32_t substitute,
+                                         uint16_t share_bp,
+                                         uint32_t *out_code);
+
+/**
+ * Opens a market of a polity (money economy or barter).
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_market_add_market(struct KodMarket *h,
+                                     uint32_t id,
+                                     const uint8_t *name,
+                                     size_t len,
+                                     uint32_t polity,
+                                     bool money,
+                                     uint32_t *out_code);
+
+/**
+ * Opens or closes the market access between two markets.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_market_set_access(struct KodMarket *h,
+                                     uint32_t a,
+                                     uint32_t b,
+                                     bool open,
+                                     uint32_t *out_code);
+
+/**
+ * Switches a market between money and barter (epoch rule in realism mode).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_market_set_money(struct KodMarket *h,
+                                    uint32_t market,
+                                    bool money,
+                                    uint32_t *out_code);
+
+/**
+ * Adds initial stock (scenario data).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_market_seed(struct KodMarket *h,
+                               uint32_t market,
+                               uint32_t commodity,
+                               uint64_t amount,
+                               uint32_t *out_code);
+
+/**
+ * Places a supply order of the current period (source 0 production, 1 import).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_market_supply(struct KodMarket *h,
+                                 uint32_t market,
+                                 uint32_t commodity,
+                                 uint64_t amount,
+                                 uint8_t source,
+                                 uint32_t *out_code);
+
+/**
+ * Places a demand order of the current period (consumer 0 households,
+ * 1 industry, 2 state, 3 export).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_market_demand(struct KodMarket *h,
+                                 uint32_t market,
+                                 uint32_t commodity,
+                                 uint64_t amount,
+                                 uint8_t consumer,
+                                 uint32_t *out_code);
+
+/**
+ * Ships stock between two linked markets now.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_market_ship(struct KodMarket *h,
+                               uint32_t from,
+                               uint32_t to,
+                               uint32_t commodity,
+                               uint64_t amount,
+                               uint32_t *out_code);
+
+/**
+ * Settles all markets and starts the next month.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_market_clear_period(struct KodMarket *h, uint32_t *out_code);
+
+/**
+ * Switches realism (0) and sandbox (1) with a reason.
+ *
+ * # Safety
+ * `h` live handle; `reason` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_market_set_mode(struct KodMarket *h,
+                                   uint8_t mode,
+                                   const uint8_t *reason,
+                                   size_t len,
+                                   uint32_t *out_code);
+
+/**
+ * Sets the commodity barter prices are expressed in.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_market_set_numeraire(struct KodMarket *h,
+                                        uint32_t commodity,
+                                        uint32_t *out_code);
+
+/**
+ * F-19: places household demand of the current period in every market of
+ * the polity whose id is a population region: inhabitants × basket weight /
+ * 1 000 per commodity. `out_orders` receives the number of orders placed;
+ * `out_code` the first rejection (0 if all applied).
+ *
+ * # Safety
+ * `h`, `pop` live handles; outputs null or valid.
+ */
+enum KodStatus kod_market_sync_population(struct KodMarket *h,
+                                          struct KodPopulation *pop,
+                                          uint32_t polity,
+                                          uint32_t *out_code,
+                                          uint32_t *out_orders);
+
+/**
+ * Copies the JSON view of a polity (`market` 0) or one market (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_market_view_json(struct KodMarket *h,
+                                    uint32_t polity,
+                                    uint32_t market,
+                                    uint8_t *buf,
+                                    size_t cap,
+                                    size_t *out_len);
+
+/**
+ * Serialises the registry (save container v1, schema `kod.market`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_market_save(struct KodMarket *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a registry from `kod_market_save` output (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_market_load(uint32_t abi_version,
+                               const uint8_t *data,
+                               size_t len,
+                               struct KodMarket **out);
 
 /**
  * Creates an empty person registry.

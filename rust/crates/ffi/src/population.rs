@@ -104,6 +104,27 @@ unsafe fn with_handle(
     status
 }
 
+/// Read access to the population state for another adapter (F-16 demand).
+///
+/// # Safety
+/// `h` null or live handle.
+pub(crate) unsafe fn read_state<R>(
+    h: *mut KodPopulation,
+    body: impl FnOnce(&PopulationState) -> R,
+) -> Result<R, KodStatus> {
+    if h.is_null() {
+        set_error("null population handle");
+        return Err(KodStatus::NullPointer);
+    }
+    // SAFETY: caller guarantees a live handle; read only.
+    let handle = unsafe { &*h };
+    if handle.poisoned {
+        set_error("population handle poisoned by an earlier panic");
+        return Err(KodStatus::Poisoned);
+    }
+    Ok(body(handle.sim.state()))
+}
+
 fn new_handle(sim: Simulation<PopulationDomain>) -> *mut KodPopulation {
     let sequence = sim.last_sequence(ActorId::new(1)).unwrap_or(0);
     Box::into_raw(Box::new(KodPopulation {

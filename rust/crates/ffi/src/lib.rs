@@ -25,6 +25,7 @@ pub mod budget;
 pub mod constitution;
 pub mod geography;
 pub mod legislation;
+pub mod market;
 pub mod person;
 pub mod polity;
 pub mod population;
