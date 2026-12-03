@@ -196,3 +196,47 @@ Im Staatenmodus öffnet **Bevölkerung** im Staatspanel die Bevölkerung des akt
 UI-Smoke-Test: `KingsOfDawn.Population.EditorUi`. Paketprüfung: `-KodPopulationCheck` gründet bei Bedarf einen Prüfstaat, erfasst seine Provinzen mit Einwohnern oder sonst zwei Prüfregionen (1,8 und 4,96 Mio. Prüfdaten), siedelt 20.000 Personen um, holt 8.000 aus dem Ausland, schließt ein Jahr ab und setzt mit offener Staatskasse (`-KodBudgetCheck`) die Steuerbasis. Danach öffnet sie das Panel.
 
 Einschränkungen: Startwerte kommen aus der Karte und einer Modellannahme, nicht aus historischen Quellen (Vorschlag HYDE 3.3, noch nicht freigegeben). Kultur und Religion der erfassten Kohorten sind noch unbestimmt (0). Raten und Löhne lassen sich im Panel noch nicht ändern; der Kern unterstützt es. Bevölkerung wird noch nicht im Spielstand gespeichert.
+
+## Waren & Märkte (F-16, v0.13)
+
+Im Staatenmodus öffnet **Waren & Märkte** im Staatspanel die Märkte des aktiven Staats. Das Panel ersetzt die Seitenleiste wie die anderen Editoren. Alle Regeln liegen im Rust-Kern (`kod-market`, C-ABI `kod_market_*`); das Panel sendet nur Commands und liest den Snapshot. Eine Periode ist ein Monat.
+
+- **Märkte eröffnen:** Ohne Märkte zeigt das Panel nur diese Schaltfläche. Sie eröffnet je Bevölkerungsregion (sonst je Provinz) einen Regionalmarkt und verbindet sie zu einer Kette (Marktzugang). Dazu kommt der Warenkatalog des Spiels:
+  - Getreide, Stahl, Kohle, Textilien, Holz und Kartoffeln mit Spielpreisen in KDS. Das sind keine historischen Preise.
+  - Kartoffeln ersetzen bis zur Hälfte fehlenden Getreides.
+  - Das Warenkorbgewicht ist der Bedarf je 1.000 Einwohner und Monat.
+  - Die Lager starten leer.
+  - Vor 650 v. Chr. gibt es im Realismus-Modus nur Tauschmärkte; deren Preise stehen in Einheiten des ersten Guts.
+- **Reiter:**
+  - **Waren:** Auswahl der Güter, Details mit den Preisen der ersten drei Güter sowie Nachfrage und Lagerbestand des gewählten Guts. Eine Knappheit im Vormonat wird gemeldet.
+  - **Preise:** Preis je Gut mit Änderung zum Vormonat und Basispreis, Preisindex des Warenkorbs (Basis 100), Inflation zum Vormonat und Verlauf der letzten zwölf Monate.
+  - **Bestände:** Lager, Angebot und Nachfrage je Gut. Mit gewähltem Regionalmarkt kann man für das gewählte Gut Aufträge erteilen:
+    - Menge mit −/+ wählen;
+    - **Produktion** oder **Import** als Angebot melden;
+    - **Staatsbedarf** oder **Export** als Nachfrage melden;
+    - **Versand** in den verbundenen Markt;
+    - **Haushaltsbedarf (F-19)**: Einwohner × Bedarf je Gut.
+- **Aktionen:** Die Gut-Schaltflächen wählen ein Gut. **Monat … abrechnen** räumt alle Märkte:
+  1. Verfügbar sind Lager plus Angebot.
+  2. Fehlt ein Gut, geht ein Teil der Nachfrage an sein Substitut.
+  3. Verbraucht wird höchstens, was verfügbar ist; der Rest bleibt ungedeckt.
+  4. Danach passt sich der Preis gedämpft an.
+- **Markt analysieren:** Angebot und Nachfrage des laufenden Monats sowie die Lagerbilanz des Vormonats: Anfang, Produktion/Import, Zulieferung/Versand, Verbrauch je Verbraucher, ungedeckt, Substitution, Schluss. Darunter stehen die regionalen Märkte mit Preisindex und Inflation; ein Klick wählt einen Markt, **Alle Märkte** zeigt den Staat.
+- **Regeln:**
+  - Bestände sind nie negativ, und die Lagerbilanz stimmt in jedem Monat: Schluss = Anfang + Erfassung + Produktion + Import + Zulieferung − Versand − Verbrauch.
+  - Preise reagieren auf Knappheit, aber gedämpft: Zielpreis = Preis × (Nachfrage + Lagerziel) / verfügbar, das Lagerziel ist ein Monat Nachfrage. Der Preis geht den halben Weg, höchstens ±10 % je Monat, und bleibt zwischen einem Zehntel und dem Zehnfachen des Basispreises.
+  - Der Preisindex ist der Warenkorb zu aktuellen Preisen über dem Warenkorb zu Basispreisen, je Markt und Staat; Inflation ist seine Änderung zum Vormonat.
+
+UI-Smoke-Test: `KingsOfDawn.Market.EditorUi`. Paketprüfung `-KodMarketCheck` (Prüfdaten, keine Geschichte):
+1. Bei Bedarf gründet sie einen Prüfstaat.
+2. Sie eröffnet Märkte auf seinen Bevölkerungsregionen, mit `-KodPopulationCheck`. Ohne solche Regionen eröffnet sie zwei Prüfmärkte.
+3. Sie legt Lager und Produktion an und versendet Getreide.
+4. Die Nachfrage kommt aus der Bevölkerung, sonst sind es feste Prüfmengen.
+5. Sie rechnet drei Monate ab, mit einem Getreide-Angebotsschock im zweiten Monat.
+6. Danach öffnet sie das Panel.
+
+Einschränkungen:
+- Produktion ist eine Eingabe, bis Betriebe und Produktion (F-21, v0.14) kommen.
+- Es gibt keinen automatischen Handel zwischen Märkten.
+- Löhne und Existenzminimum der Bevölkerung folgen den Preisen noch nicht.
+- Märkte werden noch nicht im Spielstand gespeichert.
