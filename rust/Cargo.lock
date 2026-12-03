@@ -59,6 +59,7 @@ dependencies = [
  "kod-ffi",
  "kod-geography",
  "kod-legislation",
+ "kod-market",
  "kod-person",
  "kod-polity",
  "kod-population",
