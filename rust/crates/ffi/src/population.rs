@@ -484,7 +484,9 @@ pub unsafe extern "C" fn kod_population_sync_budget(
 }
 
 fn flow_json(o: &mut String, f: &DemographicFlow) {
-    let start = f.start.max(1);
+    // Crude rates relate to the persons present in the year: those at its
+    // start plus those seeded during it (a scenario's first year starts at 0).
+    let start = (f.start + f.seeded).max(1);
     let _ = write!(
         o,
         "{{\"start\":{},\"seeded\":{},\"births\":{},\"deaths\":{},\"birth_rate\":{},\"death_rate\":{},\"in_internal\":{},\"out_internal\":{},\"in_external\":{},\"out_external\":{},\"net_migration\":{},\"urbanised\":{},\"end\":{}}}",

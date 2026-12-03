@@ -13,6 +13,8 @@ class FKodConstitutionRegistry;
 class FKodAdministrationRegistry;
 class FKodLegislationRegistry;
 class FKodBudgetRegistry;
+class FKodPopulationRegistry;
+struct FKodPopRegionSeed;
 
 /** Which territory layer the map colours. */
 enum class EKodAtlasLayer : uint8
@@ -159,6 +161,11 @@ public:
 	/** Attaches the F-15 budget registry (budget panel; follows the year). */
 	void SetBudgetRegistry(TSharedPtr<FKodBudgetRegistry> Registry);
 	FKodBudgetRegistry* GetBudgetRegistry() const { return BudgetRegistry.Get(); }
+	/** Attaches the F-19 population registry (population panel; keeps its own year). */
+	void SetPopulationRegistry(TSharedPtr<FKodPopulationRegistry> Registry);
+	FKodPopulationRegistry* GetPopulationRegistry() const { return PopulationRegistry.Get(); }
+	/** Provinces of a polity with name and F-04 inhabitants, for registering them as population regions. */
+	TArray<FKodPopRegionSeed> PopulationSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
 	uint32 ProvinceOf(uint32 Unit) const;
 	/** All F-04 provinces (territory ids of F-05). */
@@ -267,6 +274,8 @@ private:
 	FDelegateHandle LegislationChangedHandle;
 	TSharedPtr<FKodBudgetRegistry> BudgetRegistry;
 	FDelegateHandle BudgetChangedHandle;
+	TSharedPtr<FKodPopulationRegistry> PopulationRegistry;
+	FDelegateHandle PopulationChangedHandle;
 	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;

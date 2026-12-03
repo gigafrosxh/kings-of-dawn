@@ -117,6 +117,11 @@ public:
 	bool IsBudgetOpen() const { return bBudget; }
 	/** Visible detail lines of the budget panel, for tests: Einnahmen, Ausgaben, Saldo, Staatsschuld, Schuldendienst. */
 	TArray<FText> GetBudgetTexts() const;
+	/** F-19 population panel (replaces the side panel in states mode while open). */
+	void SetPopulationOpen(bool bOpen);
+	bool IsPopulationOpen() const { return bPopulation; }
+	/** Visible detail lines of the population panel, for tests: Einwohner, Geburtenrate, Sterberate, Nettozuwanderung, Urbanisierung. */
+	TArray<FText> GetPopulationTexts() const;
 	/** Square close button of the editors ("X"); sized to its label (#119). */
 	TSharedRef<SWidget> MakeCloseButton(TFunction<void()> OnClick) const;
 	SLATE_BEGIN_ARGS(SKodAtlasPanel) {}
@@ -209,6 +214,13 @@ private:
 	/** F-15 budget panel: open state, budget editor shown, draft lines, selected bond, bond terms. */
 	TSharedRef<SWidget> BuildBudgetPanel() const;
 	bool bBudget = false;
+	/** F-19 population panel: open state, details shown, region list shown, migration target and amount. */
+	TSharedRef<SWidget> BuildPopulationPanel() const;
+	bool bPopulation = false;
+	bool bPopDetails = false;
+	bool bPopRegions = false;
+	uint32 PopTarget = 0;
+	int64 PopAmount = 10000;
 	bool bBudEdit = false;
 	/** Draft budget lines and plan; loaded from the view when BudLoaded differs from the polity and year. */
 	int64 BudSpend[7] = {};

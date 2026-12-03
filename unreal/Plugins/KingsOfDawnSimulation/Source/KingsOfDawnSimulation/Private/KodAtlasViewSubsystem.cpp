@@ -13,6 +13,7 @@
 #include "KodAdministrationRegistry.h"
 #include "KodLegislationRegistry.h"
 #include "KodBudgetRegistry.h"
+#include "KodPopulationRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -316,6 +317,40 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						}
 					}
 				}
+				TSharedPtr<FKodPopulationRegistry> Population = MakeShared<FKodPopulationRegistry>();
+				if (Population->Create())
+				{
+					ViewModel->SetPopulationRegistry(Population);
+					// Packaged-game check of F-19: -KodPopulationCheck founds an exile polity (if none), registers its
+					// provinces or two check regions with model cohorts (marked estimated), moves people internally and
+					// from abroad, closes one year and, with a treasury, sets the income tax base (F-15).
+					if (FParse::Param(FCommandLine::Get(), TEXT("KodPopulationCheck")))
+					{
+						if (!Polities->Find(Polities->GetActive()))
+						{
+							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+						}
+						const uint32 State = Polities->GetActive();
+						TArray<FKodPopRegionSeed> Seeds = ViewModel->PopulationSeeds(State);
+						Seeds.RemoveAll([](const FKodPopRegionSeed& S) { return S.Population == 0; });
+						if (Seeds.Num() < 2)
+						{
+							// Check data, not historical figures.
+							Seeds = {FKodPopRegionSeed{900001, TEXT("Prüfregion Hauptstadt"), 1800000}, FKodPopRegionSeed{900002, TEXT("Prüfregion Land"), 4960000}};
+						}
+						Population->RegisterFromMap(State, Seeds, Year);
+						Population->Migrate(Seeds[1].Id, Seeds[0].Id, 20000);
+						Population->Migrate(KodPop::Abroad, Seeds[0].Id, 8000);
+						Population->AdvanceYear();
+						if (FKodBudgetRegistry* Bud = ViewModel->GetBudgetRegistry())
+						{
+							if (Bud->View(State).bOpen)
+							{
+								Population->SyncBudget(State, *Bud);
+							}
+						}
+					}
+				}
 			}
 		}
 	}
@@ -377,6 +412,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (FParse::Param(FCommandLine::Get(), TEXT("KodBudgetCheck")))
 	{
 		Panel->SetBudgetOpen(true);
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("KodPopulationCheck")))
+	{
+		Panel->SetPopulationOpen(true);
 	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);

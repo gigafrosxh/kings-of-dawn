@@ -135,6 +135,10 @@ public:
 
 	bool Create();
 	bool IsValid() const { return Handle != nullptr; }
+	/** Raw handle for cross-module commands (F-19 tax base). */
+	KodBudget* GetHandle() const { return Handle; }
+	/** Refreshes listeners after another registry changed the budget through GetHandle. */
+	void NotifyChanged() { ChangedDelegate.Broadcast(); }
 
 	/** Fiscal year of the panel (the atlas year). */
 	void SetYear(int32 Year);

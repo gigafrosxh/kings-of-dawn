@@ -7,6 +7,9 @@
 #include "KodAdministrationRegistry.h"
 #include "KodLegislationRegistry.h"
 #include "KodBudgetRegistry.h"
+#include "KodGeoEditor.h"
+#include "KodPolityRegistry.h"
+#include "KodPopulationRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
 #include "kod_ffi.h"
@@ -310,6 +313,44 @@ FKodAtlasViewModel::~FKodAtlasViewModel()
 	{
 		BudgetRegistry->OnChanged().Remove(BudgetChangedHandle);
 	}
+	if (PopulationRegistry)
+	{
+		PopulationRegistry->OnChanged().Remove(PopulationChangedHandle);
+	}
+}
+
+void FKodAtlasViewModel::SetPopulationRegistry(TSharedPtr<FKodPopulationRegistry> Registry)
+{
+	if (PopulationRegistry)
+	{
+		PopulationRegistry->OnChanged().Remove(PopulationChangedHandle);
+	}
+	PopulationRegistry = MoveTemp(Registry);
+	if (PopulationRegistry)
+	{
+		PopulationChangedHandle = PopulationRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+TArray<FKodPopRegionSeed> FKodAtlasViewModel::PopulationSeeds(uint32 Polity) const
+{
+	TArray<FKodPopRegionSeed> Out;
+	const FKodPolityInfo* Info = PolityRegistry ? PolityRegistry->Find(Polity) : nullptr;
+	if (!Info)
+	{
+		return Out;
+	}
+	for (const uint32 Id : Info->Territory)
+	{
+		FKodPopRegionSeed S;
+		S.Id = Id;
+		const FKodGeoUnit* Unit = GeoEditor ? GeoEditor->FindUnit(Id) : nullptr;
+		S.Name = Unit && !Unit->Name.IsEmpty() ? Unit->Name : FString::Printf(TEXT("Provinz %u"), Id);
+		S.Population = Unit ? Unit->Population : 0;
+		Out.Add(MoveTemp(S));
+	}
+	return Out;
 }
 
 void FKodAtlasViewModel::SetBudgetRegistry(TSharedPtr<FKodBudgetRegistry> Registry)

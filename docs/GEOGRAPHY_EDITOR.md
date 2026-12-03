@@ -179,3 +179,20 @@ Im Staatenmodus öffnet **Staatshaushalt** im Staatspanel den Haushalt des aktiv
 UI-Smoke-Test: `KingsOfDawn.Budget.EditorUi`. Paketprüfung: `-KodBudgetCheck` gründet bei Bedarf einen Prüfstaat, eröffnet die Kasse mit 140 Mio. KDS, setzt eine progressive Einkommensteuer und Zölle mit Basis, beschließt ein finanziertes Budget, gibt eine Anleihe über zehn Jahre aus, zieht die Steuern ein, bucht die Ausgaben und finanziert mit `-KodAdministrationCheck` die Verwaltung. Danach öffnet sie das Panel.
 
 Einschränkungen: Steuerbasen sind Eingaben, bis es ein Wirtschafts- und Bevölkerungsmodell gibt. Es gibt keine Wechselkurse, keine Marktzinsen und kein Rating. Haushalte werden noch nicht im Spielstand gespeichert.
+
+## Bevölkerung (F-19, v0.12)
+
+Im Staatenmodus öffnet **Bevölkerung** im Staatspanel die Bevölkerung des aktiven Staats. Sie ersetzt die Seitenleiste wie die anderen Editoren. Alle Regeln liegen im Rust-Kern (`kod-population`, C-ABI `kod_population_*`); das Panel sendet nur Commands und liest den Snapshot.
+
+- **Provinzen erfassen:** Ohne Bevölkerungsdaten zeigt das Panel nur diese Schaltfläche. Sie legt jede Provinz des Staats (F-04) als Region an und übernimmt deren Einwohner aus der Karte. Die Einwohner werden nach einer Modellannahme auf sieben Altersgruppen, Stadt/Land, Berufe und Bildung verteilt; Geburten-, Sterbe- und Urbanisierungsraten sowie Löhne und Existenzminimum ebenso. Alle so erzeugten Kohorten sind als **geschätzt** markiert und tragen den Quellenvermerk „Modellannahme Kings of Dawn“. Es sind keine historischen Messwerte. Startjahr ist das Kartenjahr.
+- **Reiter:**
+  - **Demografie:** Altersverteilung als Pyramide (Männer links, Frauen rechts, älteste Gruppe oben) und Details: Einwohner, Geburtenrate und Sterberate in ‰, Nettozuwanderung und Urbanisierung. Raten und Zuwanderung gelten für das abgeschlossene Vorjahr; vor dem ersten Jahresabschluss steht „–“.
+  - **Migration:** Zu- und Abwanderung mit dem Ausland, Binnenzuzug und -wegzug, Nettozuwanderung, Zuzug in Städte und die letzten Wanderungen. Für den ganzen Staat heben sich Binnenzuzug und -wegzug auf. Mit gewählter Region ordnet **Umsiedeln** eine Wanderung in eine andere Region oder ins Ausland an (Ziel mit **Wechseln**, Personen mit −/+); **Zuwanderung** holt Menschen aus dem Ausland. Der Kern prüft Sender und Empfänger.
+  - **Berufe:** Erwerbspersonen, Arbeitslosenquote, Berufe (Kinder, Landwirtschaft, Industrie und Handwerk, Dienstleistungen, arbeitslos, Ruhestand) und Bildung. **Einkommen … als Steuerbasis (F-15)** setzt das Haushaltseinkommen als Basis der Einkommensteuer der Staatskasse.
+- **Aktionen:** **Alter**, **Berufe** und **Migration** wechseln den Reiter. **Regionen** zeigt die Regionen; ein Klick beschränkt die Ansicht auf eine Region, **Ganzer Staat** hebt das auf. **Jahr … abschließen** rechnet Sterbefälle, Geburten, Alterung, Verstädterung und Erwerbsstatus.
+- **Bevölkerungsdetails:** Stadtbevölkerung, Haushalte, Haushaltseinkommen, Vermögen, Lebensstandard in Prozent des Existenzminimums, Geburten und Sterbefälle des Vorjahrs, Kennzeichen geschätzt/erhoben und die Quellenvermerke.
+- **Regeln:** Die Bevölkerungsbilanz stimmt in jedem Jahr (Ende = Anfang + Erfassung + Geburten − Sterbefälle + Zuwanderung − Abwanderung). Keine Kohorte wird negativ; Rundung ist deterministisch. Binnenwanderung hebt sich national auf.
+
+UI-Smoke-Test: `KingsOfDawn.Population.EditorUi`. Paketprüfung: `-KodPopulationCheck` gründet bei Bedarf einen Prüfstaat, erfasst seine Provinzen mit Einwohnern oder sonst zwei Prüfregionen (1,8 und 4,96 Mio. Prüfdaten), siedelt 20.000 Personen um, holt 8.000 aus dem Ausland, schließt ein Jahr ab und setzt mit offener Staatskasse (`-KodBudgetCheck`) die Steuerbasis. Danach öffnet sie das Panel.
+
+Einschränkungen: Startwerte kommen aus der Karte und einer Modellannahme, nicht aus historischen Quellen (Vorschlag HYDE 3.3, noch nicht freigegeben). Kultur und Religion der erfassten Kohorten sind noch unbestimmt (0). Raten und Löhne lassen sich im Panel noch nicht ändern; der Kern unterstützt es. Bevölkerung wird noch nicht im Spielstand gespeichert.
