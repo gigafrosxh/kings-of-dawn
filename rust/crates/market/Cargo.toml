@@ -1,0 +1,10 @@
+[package]
+name = "kod-market"
+version = "0.1.0"
+description = "F-16 commodities, markets and prices: regional inventories with a stock balance per period, supply and demand orders, substitution, damped price finding, scarcity, consumer price index and inflation from a basket, market access between markets and barter where no money economy exists."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
