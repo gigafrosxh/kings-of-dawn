@@ -6,6 +6,7 @@
 #include "KodLegislationRegistry.h"
 #include "KodBudgetRegistry.h"
 #include "KodPopulationRegistry.h"
+#include "KodMarketRegistry.h"
 #include "Widgets/Input/SSlider.h"
 #include "KodGeoEditor.h"
 #include "KodPersonRegistry.h"
@@ -684,6 +685,12 @@ void SKodAtlasPanel::Rebuild()
 		Side->AddSlot().AutoHeight()[BuildPersonPanel()];
 		return;
 	}
+	// F-16: the market panel likewise replaces the side panel (mockup F-16).
+	if (bMarket && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetMarketRegistry() && VM.GetPolityRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildMarketPanel()];
+		return;
+	}
 	// F-19: the population panel likewise replaces the side panel (mockup F-19).
 	if (bPopulation && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetPopulationRegistry() && VM.GetPolityRegistry())
 	{
@@ -1250,6 +1257,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		{
 			Actions->AddSlot(1, 4)[MakeButton(LOCTEXT("POpenPopulation", "Bevölkerung"), [Self]() { Self->SetPopulationOpen(true); })];
 		}
+		if (VM.GetMarketRegistry() && Active)
+		{
+			Actions->AddSlot(0, 5)[MakeButton(LOCTEXT("POpenMarket", "Waren & Märkte"), [Self]() { Self->SetMarketOpen(true); })];
+		}
 		break;
 	case EKodPolityTab::Identity:
 		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
@@ -1592,6 +1603,7 @@ void SKodAtlasPanel::SetPersonEditorOpen(bool bOpen)
 	bLegislation = bLegislation && !bOpen;
 	bBudget = bBudget && !bOpen;
 	bPopulation = bPopulation && !bOpen;
+	bMarket = bMarket && !bOpen;
 	PersonMessage.Reset();
 	Rebuild();
 }
@@ -1900,6 +1912,7 @@ void SKodAtlasPanel::SetConstitutionOpen(bool bOpen)
 	bLegislation = bLegislation && !bOpen;
 	bBudget = bBudget && !bOpen;
 	bPopulation = bPopulation && !bOpen;
+	bMarket = bMarket && !bOpen;
 	Rebuild();
 }
 
@@ -2231,6 +2244,7 @@ void SKodAtlasPanel::SetAdministrationOpen(bool bOpen)
 	bLegislation = bLegislation && !bOpen;
 	bBudget = bBudget && !bOpen;
 	bPopulation = bPopulation && !bOpen;
+	bMarket = bMarket && !bOpen;
 	Rebuild();
 }
 
@@ -2556,6 +2570,7 @@ void SKodAtlasPanel::SetLegislationOpen(bool bOpen)
 	bLegislation = bOpen;
 	bBudget = bBudget && !bOpen;
 	bPopulation = bPopulation && !bOpen;
+	bMarket = bMarket && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -2990,6 +3005,7 @@ void SKodAtlasPanel::SetBudgetOpen(bool bOpen)
 {
 	bBudget = bOpen;
 	bPopulation = bPopulation && !bOpen;
+	bMarket = bMarket && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3368,6 +3384,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildBudgetPanel() const
 void SKodAtlasPanel::SetPopulationOpen(bool bOpen)
 {
 	bPopulation = bOpen;
+	bMarket = bMarket && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3703,6 +3720,299 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPopulationPanel() const
 	}
 	Box->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
 	[MakeButton(LOCTEXT("PopDetailsBtn", "Bevölkerungsdetails"), [Self, Redraw]() { Self->bPopDetails = !Self->bPopDetails; Redraw(); }, bPopDetails)];
+	return Box;
+}
+
+// ---------------------------------------------------------------- F-16 market panel
+
+void SKodAtlasPanel::SetMarketOpen(bool bOpen)
+{
+	bMarket = bOpen;
+	bPersonEditor = bPersonEditor && !bOpen;
+	bConstitution = bConstitution && !bOpen;
+	bAdministration = bAdministration && !bOpen;
+	bLegislation = bLegislation && !bOpen;
+	bBudget = bBudget && !bOpen;
+	bPopulation = bPopulation && !bOpen;
+	Rebuild();
+}
+
+TArray<FText> SKodAtlasPanel::GetMarketTexts() const
+{
+	TArray<FText> Out;
+	const FKodMarketRegistry* Reg = ViewModel.IsValid() ? ViewModel->GetMarketRegistry() : nullptr;
+	const FKodPolityRegistry* Polities = ViewModel.IsValid() ? ViewModel->GetPolityRegistry() : nullptr;
+	if (!Reg || !Polities)
+	{
+		return Out;
+	}
+	const uint32 PolityId = Polities->GetActive();
+	const FKodMarketView All = Reg->View(PolityId);
+	if (All.Markets.IsEmpty())
+	{
+		return Out;
+	}
+	const uint32 MarketId = Reg->GetMarket() && All.FindMarket(Reg->GetMarket()) ? Reg->GetMarket() : 0;
+	const FKodMarketView V = MarketId ? Reg->View(PolityId, MarketId) : All;
+	using R = FKodMarketRegistry;
+	for (int32 i = 0; i < 3 && i < V.Commodities.Num(); ++i)
+	{
+		const FKodCommodityInfo& C = V.Commodities[i];
+		const FKodCommoditySituation* S = V.Situation(C.Id);
+		Out.Add(R::PriceText(S ? S->Price : C.BasePrice, C.Unit));
+	}
+	const uint32 Sel = Reg->GetCommodity() && V.FindCommodity(Reg->GetCommodity()) ? Reg->GetCommodity() : (V.Commodities.IsEmpty() ? 0 : V.Commodities[0].Id);
+	const FKodCommodityInfo* C = V.FindCommodity(Sel);
+	const FKodCommoditySituation* S = V.Situation(Sel);
+	const FString Unit = C ? C->Unit : FString();
+	Out.Add(R::UnitsText(S ? S->Demand : 0, Unit));
+	Out.Add(R::UnitsText(S ? S->Stock : 0, Unit));
+	return Out;
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildMarketPanel() const
+{
+	using R = FKodMarketRegistry;
+	FKodAtlasViewModel& VM = *ViewModel;
+	FKodMarketRegistry& Reg = *VM.GetMarketRegistry();
+	const FKodPolityRegistry& Polities = *VM.GetPolityRegistry();
+	const FKodPolityInfo* Polity = Polities.Find(Polities.GetActive());
+	const uint32 PolityId = Polity ? Polity->Id : 0;
+	const FKodMarketView All = Reg.View(PolityId);
+	const uint32 MarketId = Reg.GetMarket() && All.FindMarket(Reg.GetMarket()) ? Reg.GetMarket() : 0;
+	const FKodMarketView V = MarketId ? Reg.View(PolityId, MarketId) : All;
+	const uint32 Sel = Reg.GetCommodity() && V.FindCommodity(Reg.GetCommodity()) ? Reg.GetCommodity() : (V.Commodities.IsEmpty() ? 0 : V.Commodities[0].Id);
+	SKodAtlasPanel* Self = const_cast<SKodAtlasPanel*>(this);
+	TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	auto WithReg = [Weak](TFunction<void(FKodMarketRegistry&)> Body)
+	{
+		return [Weak, Body]() { if (auto P = Weak.Pin()) if (FKodMarketRegistry* X = P->GetMarketRegistry()) Body(*X); };
+	};
+	auto Redraw = [Self]() { Self->Rebuild(); };
+	auto SubHeader = [](const FText& T)
+	{
+		return SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 5.f))
+			[SNew(STextBlock).Text(T).Font(KodStyle::Font(11, true)).ColorAndOpacity(KodStyle::Brass)];
+	};
+	auto Note = [](const FText& T, bool bWarn = false)
+	{
+		return SNew(STextBlock).Text(T).Font(KodStyle::Font(9)).ColorAndOpacity(bWarn ? KodStyle::Warning : KodStyle::TextDim).AutoWrapText(true);
+	};
+	// Barter scope: prices relative to the numeraire commodity.
+	const FKodMarketInfo* ScopeMarket = MarketId ? All.FindMarket(MarketId) : (All.Markets.IsEmpty() ? nullptr : &All.Markets[0]);
+	const bool bMoney = !ScopeMarket || ScopeMarket->bMoney;
+	const FKodCommodityInfo* Num = V.FindCommodity(V.Numeraire);
+	const FKodCommoditySituation* NumS = V.Situation(V.Numeraire);
+	const int64 NumPrice = NumS ? NumS->Price : (Num ? Num->BasePrice : 0);
+	const FString NumName = Num ? Num->Name : FString();
+	auto Price = [bMoney, NumPrice, NumName](int64 P, const FString& Unit) { return R::PriceText(P, Unit, bMoney, NumPrice, NumName); };
+	auto MarketName = [&All](uint32 Id) { const FKodMarketInfo* M = All.FindMarket(Id); return M ? FText::FromString(M->Name) : FText::AsNumber(Id, &FNumberFormattingOptions::DefaultNoGrouping()); };
+
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+	[
+		SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[SNew(STextBlock).Text(LOCTEXT("MktTitle", "Waren & Märkte")).Font(KodStyle::Font(13, true)).ColorAndOpacity(KodStyle::Brass)]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[MakeCloseButton([Self]() { Self->SetMarketOpen(false); })]
+		]
+	];
+	TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(2.f);
+	const FText TabNames[] = {LOCTEXT("MktTabGoods", "Waren"), LOCTEXT("MktTabPrices", "Preise"), LOCTEXT("MktTabStocks", "Bestände")};
+	for (uint8 T = 0; T < 3; ++T)
+	{
+		Tabs->AddSlot(T, 0)[MakeButton(TabNames[T], WithReg([T](FKodMarketRegistry& X) { X.SetTab(static_cast<EKodMarketTab>(T)); }), Reg.GetTab() == static_cast<EKodMarketTab>(T))];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)[Tabs];
+
+	if (!Polity || All.Markets.IsEmpty())
+	{
+		// Empty state: open markets on the population regions or provinces with the game's commodity catalogue.
+		const TArray<FKodMarketSeed> Seeds = Polity ? VM.MarketSeeds(PolityId) : TArray<FKodMarketSeed>();
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("MktNone", "Keine Märkte"))];
+		Box->AddSlot().AutoHeight().Padding(2.f, 6.f)[Note(!Polity ? LOCTEXT("MktNoPolity", "Zuerst einen Staat wählen.")
+			: Seeds.IsEmpty() ? FText::Format(LOCTEXT("MktNoRegions", "{0} hat keine Provinzen und keine Bevölkerungsregionen. Märkte gibt es erst mit Staatsgebiet."), FText::FromString(Polity->Name))
+			: FText::Format(LOCTEXT("MktOpenNote", "Eröffnet {1} Regionalmärkte für {0}, verbunden zu einer Kette, mit dem Warenkatalog des Spiels (Spielpreise in KDS, keine historischen Preise). Lager starten leer; Angebot kommt aus Produktion und Import."),
+				FText::FromString(Polity->Name), FText::AsNumber(Seeds.Num())))];
+		if (Polity && !Seeds.IsEmpty())
+		{
+			const int32 MapYear = VM.GetYear();
+			Box->AddSlot().AutoHeight().Padding(0.f, 4.f)
+			[MakeButton(FText::Format(LOCTEXT("MktOpen", "Märkte eröffnen ({0})"), FText::AsNumber(Seeds.Num())),
+				WithReg([PolityId, Seeds, MapYear](FKodMarketRegistry& X) { X.OpenMarkets(PolityId, Seeds, MapYear); }), true)];
+		}
+		if (!Reg.GetMessage().IsEmpty())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];
+		}
+		return Box;
+	}
+
+	Box->AddSlot().AutoHeight().Padding(2.f, 0.f, 2.f, 4.f)
+	[Note(FText::Format(LOCTEXT("MktScope", "{0} · {1} · {2}"), MarketId ? MarketName(MarketId) : FText::Format(LOCTEXT("MktAll", "Alle Märkte von {0}"), FText::FromString(Polity->Name)),
+		R::PeriodText(V.Year, V.Month), bMoney ? LOCTEXT("MktMoney", "Geldwirtschaft") : FText::Format(LOCTEXT("MktBarter", "Tauschhandel (in {0})"), FText::FromString(NumName))))];
+
+	const FKodCommodityInfo* SelC = V.FindCommodity(Sel);
+	const FKodCommoditySituation* SelS = V.Situation(Sel);
+	const FString SelUnit = SelC ? SelC->Unit : FString();
+	if (Reg.GetTab() == EKodMarketTab::Goods)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("MktOverview", "Übersicht / Auswahl"))];
+		TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+		for (const FKodCommodityInfo& C : V.Commodities)
+		{
+			const uint32 Id = C.Id;
+			List->AddSlot().AutoHeight().Padding(0.f, 1.f)
+			[MakeButton(FText::Format(LOCTEXT("MktPick", "{0} · {1}  ›"), FText::FromString(C.Name), R::CategoryName(C.Category)), WithReg([Id](FKodMarketRegistry& X) { X.SetCommodity(Id); }), Id == Sel)];
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[List];
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("MktDetails", "Details"))];
+		for (int32 i = 0; i < 3 && i < V.Commodities.Num(); ++i)
+		{
+			const FKodCommodityInfo& C = V.Commodities[i];
+			const FKodCommoditySituation* S = V.Situation(C.Id);
+			Box->AddSlot().AutoHeight()[Row(FText::FromString(C.Name), Price(S ? S->Price : C.BasePrice, C.Unit))];
+		}
+		Box->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("MktDemand", "Nachfrage {0}"), SelC ? FText::FromString(SelC->Name) : FText::GetEmpty()), R::UnitsText(SelS ? SelS->Demand : 0, SelUnit))];
+		Box->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("MktStock", "Lagerbestand {0}"), SelC ? FText::FromString(SelC->Name) : FText::GetEmpty()), R::UnitsText(SelS ? SelS->Stock : 0, SelUnit),
+			SelS && SelS->Last.Unmet > 0)];
+		if (SelS && SelS->Last.Unmet > 0)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(FText::Format(LOCTEXT("MktShortage", "Knappheit im Vormonat: {0} ungedeckt."), R::UnitsText(SelS->Last.Unmet, SelUnit)), true)];
+		}
+	}
+	else if (Reg.GetTab() == EKodMarketTab::Prices)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(FText::Format(LOCTEXT("MktPriceHead", "Preise {0}"), R::PeriodText(V.Year, V.Month)))];
+		for (const FKodCommodityInfo& C : V.Commodities)
+		{
+			const FKodCommoditySituation* S = V.Situation(C.Id);
+			const int64 P = S ? S->Price : C.BasePrice;
+			const int64 Prev = S && S->PreviousPrice > 0 ? S->PreviousPrice : P;
+			const int64 Bp = Prev ? (P - Prev) * 10000 / Prev : 0;
+			Box->AddSlot().AutoHeight()[Row(FText::FromString(C.Name), FText::Format(LOCTEXT("MktPriceRow", "{0} · {1} · Basis {2}"), Price(P, C.Unit), R::ChangeText(Bp), Price(C.BasePrice, C.Unit)), Bp > 500)];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("MktIndexHead", "Warenkorb"))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktIndex", "Preisindex (Basis 100)"), R::IndexText(V.Index))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktInflation", "Inflation zum Vormonat"), R::ChangeText(V.InflationBp), V.InflationBp > 200)];
+		FString Trend;
+		for (const FKodIndexPoint& P : V.History)
+		{
+			Trend += FString::Printf(TEXT("%s%s"), Trend.IsEmpty() ? TEXT("") : TEXT(" · "), *R::IndexText(P.Index).ToString());
+		}
+		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(Trend.IsEmpty() ? LOCTEXT("MktNoHistory", "Noch kein Monat abgerechnet.") : FText::Format(LOCTEXT("MktTrend", "Verlauf: {0}"), FText::FromString(Trend)))];
+		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("MktPriceRule", "Preise folgen Angebot und Nachfrage gedämpft: höchstens ±10 % je Monat, zwischen einem Zehntel und dem Zehnfachen des Basispreises."))];
+	}
+	else
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("MktStocksHead", "Lager · Angebot · Nachfrage"))];
+		for (const FKodCommodityInfo& C : V.Commodities)
+		{
+			const FKodCommoditySituation* S = V.Situation(C.Id);
+			Box->AddSlot().AutoHeight()[Row(FText::FromString(C.Name), FText::Format(LOCTEXT("MktStockRow", "{0} · +{1} · −{2}"), R::UnitsText(S ? S->Stock : 0, C.Unit),
+				FText::AsNumber(S ? S->Supply : 0), FText::AsNumber(S ? S->Demand : 0)))];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(FText::Format(LOCTEXT("MktOrderHead", "Order {0}"), SelC ? FText::FromString(SelC->Name) : FText::GetEmpty()))];
+		if (!MarketId)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(LOCTEXT("MktPickMarket", "Unter „Markt analysieren“ einen Regionalmarkt wählen."))];
+		}
+		else if (SelC)
+		{
+			const int64 Amount = MktAmount;
+			auto Step = [](int64 X) { return FMath::Max<int64>(100, X / 2); };
+			Box->AddSlot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f)[Row(LOCTEXT("MktAmount", "Menge"), R::UnitsText(static_cast<uint64>(Amount), SelUnit))]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(2.f, 1.f)[MakeButton(FText::FromString(TEXT("−")), [Self, Redraw, Amount, Step]() { Self->MktAmount = FMath::Max<int64>(100, Amount - Step(Amount)); Redraw(); })]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(2.f, 1.f)[MakeButton(FText::FromString(TEXT("+")), [Self, Redraw, Amount, Step]() { Self->MktAmount = Amount + Step(Amount); Redraw(); })]
+			];
+			TSharedRef<SUniformGridPanel> Orders = SNew(SUniformGridPanel).SlotPadding(2.f);
+			const uint64 U = static_cast<uint64>(Amount);
+			Orders->AddSlot(0, 0)[MakeButton(LOCTEXT("MktProduce", "Produktion"), WithReg([MarketId, Sel, U](FKodMarketRegistry& X) { X.Supply(MarketId, Sel, U, KodMkt::Production); }))];
+			Orders->AddSlot(1, 0)[MakeButton(LOCTEXT("MktImport", "Import"), WithReg([MarketId, Sel, U](FKodMarketRegistry& X) { X.Supply(MarketId, Sel, U, KodMkt::Import); }))];
+			Orders->AddSlot(0, 1)[MakeButton(LOCTEXT("MktStateDemand", "Staatsbedarf"), WithReg([MarketId, Sel, U](FKodMarketRegistry& X) { X.Demand(MarketId, Sel, U, KodMkt::State); }))];
+			Orders->AddSlot(1, 1)[MakeButton(LOCTEXT("MktExport", "Export"), WithReg([MarketId, Sel, U](FKodMarketRegistry& X) { X.Demand(MarketId, Sel, U, KodMkt::Export); }))];
+			const FKodMarketInfo* Here = All.FindMarket(MarketId);
+			if (Here && !Here->Access.IsEmpty())
+			{
+				const uint32 To = Here->Access[0];
+				Orders->AddSlot(0, 2)[MakeButton(FText::Format(LOCTEXT("MktShip", "Versand nach {0}"), MarketName(To)), WithReg([MarketId, To, Sel, U](FKodMarketRegistry& X) { X.Ship(MarketId, To, Sel, U); }))];
+			}
+			if (FKodPopulationRegistry* Pop = VM.GetPopulationRegistry())
+			{
+				Orders->AddSlot(1, 2)[MakeButton(LOCTEXT("MktHouseholds", "Haushaltsbedarf (F-19)"), WithReg([PolityId, Pop](FKodMarketRegistry& X) { X.SyncPopulation(PolityId, *Pop); }))];
+			}
+			Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Orders];
+		}
+	}
+
+	Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("MktActions", "Aktionen"))];
+	TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(2.f);
+	for (int32 i = 0; i < V.Commodities.Num() && i < 6; ++i)
+	{
+		const uint32 Id = V.Commodities[i].Id;
+		Actions->AddSlot(i % 2, i / 2)[MakeButton(FText::FromString(V.Commodities[i].Name), WithReg([Id](FKodMarketRegistry& X) { X.SetCommodity(Id); X.SetTab(EKodMarketTab::Goods); }), Id == Sel)];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Actions];
+	Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
+	[MakeButton(FText::Format(LOCTEXT("MktClear", "{0} abrechnen"), R::PeriodText(V.Year, V.Month)), WithReg([](FKodMarketRegistry& X) { X.ClearPeriod(); }))];
+	if (!Reg.GetMessage().IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];
+	}
+
+	if (bMktAnalysis)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("MktAnalysis", "Marktanalyse"))];
+		if (SelC && SelS)
+		{
+			const FKodStockBalance& B = SelS->Last;
+			const bool bClosed = B.Closing >= 0;
+			const FText None = FText::FromString(TEXT("–"));
+			auto Units = [&SelUnit](uint64 N) { return R::UnitsText(N, SelUnit); };
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktSupplyDemand", "Angebot / Nachfrage (laufend)"), FText::Format(LOCTEXT("MktSD", "{0} / {1}"), Units(SelS->Supply), Units(SelS->Demand)))];
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktOpening", "Anfangsbestand Vormonat"), bClosed ? Units(B.Opening + B.Seeded) : None)];
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktProduced", "Produktion / Import"), bClosed ? FText::Format(LOCTEXT("MktPI", "{0} / {1}"), Units(B.Produced), Units(B.Imported)) : None)];
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktShipped", "Zulieferung / Versand"), bClosed ? FText::Format(LOCTEXT("MktIO", "{0} / {1}"), Units(B.ShippedIn), Units(B.ShippedOut)) : None)];
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktConsumed", "Verbrauch"), bClosed ? Units(B.ConsumedTotal) : None)];
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktUnmet", "Ungedeckt"), bClosed ? Units(B.Unmet) : None, B.Unmet > 0)];
+			if (B.Substituted != 0)
+			{
+				Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktSubst", "Substitution"), FText::Format(LOCTEXT("MktSubstVal", "{0}{1}"), FText::FromString(B.Substituted > 0 ? TEXT("+") : TEXT("")), FText::AsNumber(B.Substituted)))];
+			}
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktClosing", "Schlussbestand"), bClosed ? Units(static_cast<uint64>(B.Closing)) : None)];
+			for (uint8 K = 0; K < KodMkt::Consumers; ++K)
+			{
+				if (B.Consumed[K] > 0)
+				{
+					Box->AddSlot().AutoHeight().Padding(2.f, 1.f)[Note(FText::Format(LOCTEXT("MktByConsumer", "{0}: {1}"), R::ConsumerName(K), Units(B.Consumed[K])))];
+				}
+			}
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("MktRegional", "Regionale Märkte"))];
+		TSharedRef<SVerticalBox> Markets = SNew(SVerticalBox);
+		Markets->AddSlot().AutoHeight().Padding(0.f, 1.f)
+		[MakeButton(FText::Format(LOCTEXT("MktAllRow", "Alle Märkte · Index {0}"), R::IndexText(All.Index)), WithReg([](FKodMarketRegistry& X) { X.SetMarket(0); }), MarketId == 0)];
+		for (const FKodMarketInfo& M : All.Markets)
+		{
+			const uint32 Id = M.Id;
+			Markets->AddSlot().AutoHeight().Padding(0.f, 1.f)
+			[MakeButton(FText::Format(LOCTEXT("MktRow", "{0} · Index {1} · {2}{3}"), FText::FromString(M.Name), R::IndexText(M.Index), R::ChangeText(M.InflationBp),
+				M.bMoney ? FText::GetEmpty() : LOCTEXT("MktRowBarter", " · Tausch")), WithReg([Id](FKodMarketRegistry& X) { X.SetMarket(Id); }), MarketId == Id)];
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[Markets];
+		if (V.Errors > 0)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 1.f)[Note(FText::Format(LOCTEXT("MktErrors", "{0} Invariantenfehler"), FText::AsNumber(V.Errors)), true)];
+		}
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
+	[MakeButton(LOCTEXT("MktAnalyse", "Markt analysieren"), [Self, Redraw]() { Self->bMktAnalysis = !Self->bMktAnalysis; Redraw(); }, bMktAnalysis)];
 	return Box;
 }
 

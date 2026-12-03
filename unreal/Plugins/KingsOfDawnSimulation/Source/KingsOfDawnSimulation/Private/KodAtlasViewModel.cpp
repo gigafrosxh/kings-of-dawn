@@ -10,6 +10,7 @@
 #include "KodGeoEditor.h"
 #include "KodPolityRegistry.h"
 #include "KodPopulationRegistry.h"
+#include "KodMarketRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
 #include "kod_ffi.h"
@@ -317,6 +318,44 @@ FKodAtlasViewModel::~FKodAtlasViewModel()
 	{
 		PopulationRegistry->OnChanged().Remove(PopulationChangedHandle);
 	}
+	if (MarketRegistry)
+	{
+		MarketRegistry->OnChanged().Remove(MarketChangedHandle);
+	}
+}
+
+void FKodAtlasViewModel::SetMarketRegistry(TSharedPtr<FKodMarketRegistry> Registry)
+{
+	if (MarketRegistry)
+	{
+		MarketRegistry->OnChanged().Remove(MarketChangedHandle);
+	}
+	MarketRegistry = MoveTemp(Registry);
+	if (MarketRegistry)
+	{
+		MarketChangedHandle = MarketRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+TArray<FKodMarketSeed> FKodAtlasViewModel::MarketSeeds(uint32 Polity) const
+{
+	TArray<FKodMarketSeed> Out;
+	if (PopulationRegistry)
+	{
+		for (const FKodPopRegionInfo& R : PopulationRegistry->View(Polity).Regions)
+		{
+			Out.Add(FKodMarketSeed{R.Id, R.Name});
+		}
+	}
+	if (Out.IsEmpty())
+	{
+		for (const FKodPopRegionSeed& S : PopulationSeeds(Polity))
+		{
+			Out.Add(FKodMarketSeed{S.Id, S.Name});
+		}
+	}
+	return Out;
 }
 
 void FKodAtlasViewModel::SetPopulationRegistry(TSharedPtr<FKodPopulationRegistry> Registry)

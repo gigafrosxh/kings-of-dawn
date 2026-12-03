@@ -122,6 +122,11 @@ public:
 	bool IsPopulationOpen() const { return bPopulation; }
 	/** Visible detail lines of the population panel, for tests: Einwohner, Geburtenrate, Sterberate, Nettozuwanderung, Urbanisierung. */
 	TArray<FText> GetPopulationTexts() const;
+	/** F-16 market panel (replaces the side panel in states mode while open). */
+	void SetMarketOpen(bool bOpen);
+	bool IsMarketOpen() const { return bMarket; }
+	/** Visible detail lines of the market panel, for tests: Getreide, Stahl, Kohle (prices), Nachfrage, Lagerbestand of the selected commodity. */
+	TArray<FText> GetMarketTexts() const;
 	/** Square close button of the editors ("X"); sized to its label (#119). */
 	TSharedRef<SWidget> MakeCloseButton(TFunction<void()> OnClick) const;
 	SLATE_BEGIN_ARGS(SKodAtlasPanel) {}
@@ -217,6 +222,11 @@ private:
 	/** F-19 population panel: open state, details shown, region list shown, migration target and amount. */
 	TSharedRef<SWidget> BuildPopulationPanel() const;
 	bool bPopulation = false;
+	/** F-16 market panel: open state, analysis shown, amount of player orders. */
+	TSharedRef<SWidget> BuildMarketPanel() const;
+	bool bMarket = false;
+	bool bMktAnalysis = false;
+	int64 MktAmount = 1000;
 	bool bPopDetails = false;
 	bool bPopRegions = false;
 	uint32 PopTarget = 0;

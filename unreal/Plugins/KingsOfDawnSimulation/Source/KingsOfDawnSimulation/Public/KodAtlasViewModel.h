@@ -15,6 +15,8 @@ class FKodLegislationRegistry;
 class FKodBudgetRegistry;
 class FKodPopulationRegistry;
 struct FKodPopRegionSeed;
+class FKodMarketRegistry;
+struct FKodMarketSeed;
 
 /** Which territory layer the map colours. */
 enum class EKodAtlasLayer : uint8
@@ -166,6 +168,11 @@ public:
 	FKodPopulationRegistry* GetPopulationRegistry() const { return PopulationRegistry.Get(); }
 	/** Provinces of a polity with name and F-04 inhabitants, for registering them as population regions. */
 	TArray<FKodPopRegionSeed> PopulationSeeds(uint32 Polity) const;
+	/** Attaches the F-16 market registry (market panel; keeps its own month). */
+	void SetMarketRegistry(TSharedPtr<FKodMarketRegistry> Registry);
+	FKodMarketRegistry* GetMarketRegistry() const { return MarketRegistry.Get(); }
+	/** Markets to open for a polity: its population regions, else its provinces. */
+	TArray<FKodMarketSeed> MarketSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
 	uint32 ProvinceOf(uint32 Unit) const;
 	/** All F-04 provinces (territory ids of F-05). */
@@ -276,6 +283,8 @@ private:
 	FDelegateHandle BudgetChangedHandle;
 	TSharedPtr<FKodPopulationRegistry> PopulationRegistry;
 	FDelegateHandle PopulationChangedHandle;
+	TSharedPtr<FKodMarketRegistry> MarketRegistry;
+	FDelegateHandle MarketChangedHandle;
 	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;

@@ -14,6 +14,7 @@
 #include "KodLegislationRegistry.h"
 #include "KodBudgetRegistry.h"
 #include "KodPopulationRegistry.h"
+#include "KodMarketRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -351,6 +352,55 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						}
 					}
 				}
+				TSharedPtr<FKodMarketRegistry> Markets = MakeShared<FKodMarketRegistry>();
+				if (Markets->Create())
+				{
+					ViewModel->SetMarketRegistry(Markets);
+					// Packaged-game check of F-16: -KodMarketCheck founds an exile polity (if none), opens markets on
+					// its population regions or provinces (else two check markets), seeds stocks and production,
+					// takes household demand from the population (F-19, with -KodPopulationCheck), ships grain,
+					// and settles three months with a grain supply shock in the second (check data, not history).
+					if (FParse::Param(FCommandLine::Get(), TEXT("KodMarketCheck")))
+					{
+						if (!Polities->Find(Polities->GetActive()))
+						{
+							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+						}
+						const uint32 State = Polities->GetActive();
+						TArray<FKodMarketSeed> Seeds = ViewModel->MarketSeeds(State);
+						if (Seeds.Num() < 2)
+						{
+							Seeds = {FKodMarketSeed{900001, TEXT("Prüfmarkt Hauptstadt")}, FKodMarketSeed{900002, TEXT("Prüfmarkt Land")}};
+						}
+						Markets->OpenMarkets(State, Seeds, Year);
+						const uint32 A = Seeds[0].Id, B = Seeds[1].Id;
+						const uint64 Stock[][3] = {{A, 1, 30000}, {A, 3, 12000}, {A, 2, 3000}, {A, 4, 2000}, {A, 6, 20000}, {B, 1, 60000}, {B, 5, 15000}};
+						for (const auto& S : Stock)
+						{
+							Markets->Seed(static_cast<uint32>(S[0]), static_cast<uint32>(S[1]), S[2]);
+						}
+						Markets->Ship(B, A, 1, 20000);
+						for (int32 Month = 0; Month < 3; ++Month)
+						{
+							const uint64 Grain = Month == 1 ? 5000 : 40000;
+							Markets->Supply(B, 1, Grain, KodMkt::Production);
+							Markets->Supply(A, 3, 9000, KodMkt::Production);
+							Markets->Supply(A, 2, 1500, KodMkt::Production);
+							Markets->Supply(A, 4, 400, KodMkt::Import);
+							// Household demand from the population (F-19); without population data fixed check demand.
+							if (!Population.IsValid() || Markets->SyncPopulation(State, *Population) == 0)
+							{
+								Markets->Demand(A, 1, 60000, KodMkt::Households);
+								Markets->Demand(B, 1, 15000, KodMkt::Households);
+								Markets->Demand(A, 3, 8000, KodMkt::Households);
+							}
+							Markets->Demand(A, 2, 1800, KodMkt::Industry);
+							Markets->Demand(A, 3, 4000, KodMkt::Industry);
+							Markets->Demand(A, 4, 300, KodMkt::Households);
+							Markets->ClearPeriod();
+						}
+					}
+				}
 			}
 		}
 	}
@@ -416,6 +466,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (FParse::Param(FCommandLine::Get(), TEXT("KodPopulationCheck")))
 	{
 		Panel->SetPopulationOpen(true);
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("KodMarketCheck")))
+	{
+		Panel->SetMarketOpen(true);
 	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);
