@@ -5,6 +5,7 @@
 #include "KodAdministrationRegistry.h"
 #include "KodLegislationRegistry.h"
 #include "KodBudgetRegistry.h"
+#include "KodPopulationRegistry.h"
 #include "Widgets/Input/SSlider.h"
 #include "KodGeoEditor.h"
 #include "KodPersonRegistry.h"
@@ -683,6 +684,12 @@ void SKodAtlasPanel::Rebuild()
 		Side->AddSlot().AutoHeight()[BuildPersonPanel()];
 		return;
 	}
+	// F-19: the population panel likewise replaces the side panel (mockup F-19).
+	if (bPopulation && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetPopulationRegistry() && VM.GetPolityRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildPopulationPanel()];
+		return;
+	}
 	// F-15: the budget panel likewise replaces the side panel (mockup F-15).
 	if (bBudget && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetBudgetRegistry() && VM.GetPolityRegistry())
 	{
@@ -1239,6 +1246,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		{
 			Actions->AddSlot(0, 4)[MakeButton(LOCTEXT("POpenBudget", "Staatshaushalt"), [Self]() { Self->SetBudgetOpen(true); })];
 		}
+		if (VM.GetPopulationRegistry() && Active)
+		{
+			Actions->AddSlot(1, 4)[MakeButton(LOCTEXT("POpenPopulation", "Bevölkerung"), [Self]() { Self->SetPopulationOpen(true); })];
+		}
 		break;
 	case EKodPolityTab::Identity:
 		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
@@ -1580,6 +1591,7 @@ void SKodAtlasPanel::SetPersonEditorOpen(bool bOpen)
 	bAdministration = bAdministration && !bOpen;
 	bLegislation = bLegislation && !bOpen;
 	bBudget = bBudget && !bOpen;
+	bPopulation = bPopulation && !bOpen;
 	PersonMessage.Reset();
 	Rebuild();
 }
@@ -1887,6 +1899,7 @@ void SKodAtlasPanel::SetConstitutionOpen(bool bOpen)
 	bAdministration = bAdministration && !bOpen;
 	bLegislation = bLegislation && !bOpen;
 	bBudget = bBudget && !bOpen;
+	bPopulation = bPopulation && !bOpen;
 	Rebuild();
 }
 
@@ -2217,6 +2230,7 @@ void SKodAtlasPanel::SetAdministrationOpen(bool bOpen)
 	bConstitution = bConstitution && !bOpen;
 	bLegislation = bLegislation && !bOpen;
 	bBudget = bBudget && !bOpen;
+	bPopulation = bPopulation && !bOpen;
 	Rebuild();
 }
 
@@ -2541,6 +2555,7 @@ void SKodAtlasPanel::SetLegislationOpen(bool bOpen)
 {
 	bLegislation = bOpen;
 	bBudget = bBudget && !bOpen;
+	bPopulation = bPopulation && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -2974,6 +2989,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildLegislationPanel() const
 void SKodAtlasPanel::SetBudgetOpen(bool bOpen)
 {
 	bBudget = bOpen;
+	bPopulation = bPopulation && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3344,6 +3360,349 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildBudgetPanel() const
 				}
 			}), !V.bReleased)
 	];
+	return Box;
+}
+
+// ---------------------------------------------------------------- F-19 population panel
+
+void SKodAtlasPanel::SetPopulationOpen(bool bOpen)
+{
+	bPopulation = bOpen;
+	bPersonEditor = bPersonEditor && !bOpen;
+	bConstitution = bConstitution && !bOpen;
+	bAdministration = bAdministration && !bOpen;
+	bLegislation = bLegislation && !bOpen;
+	bBudget = bBudget && !bOpen;
+	Rebuild();
+}
+
+TArray<FText> SKodAtlasPanel::GetPopulationTexts() const
+{
+	TArray<FText> Out;
+	const FKodPopulationRegistry* Reg = ViewModel.IsValid() ? ViewModel->GetPopulationRegistry() : nullptr;
+	const FKodPolityRegistry* Polities = ViewModel.IsValid() ? ViewModel->GetPolityRegistry() : nullptr;
+	if (!Reg || !Polities)
+	{
+		return Out;
+	}
+	const uint32 PolityId = Polities->GetActive();
+	const FKodPopulationView All = Reg->View(PolityId);
+	if (All.Regions.IsEmpty())
+	{
+		return Out;
+	}
+	const FKodPopulationView V = Reg->GetRegion() && All.FindRegion(Reg->GetRegion()) ? Reg->View(PolityId, Reg->GetRegion()) : All;
+	using R = FKodPopulationRegistry;
+	const bool bClosed = V.LastYear.End >= 0;
+	const FText None = FText::FromString(TEXT("–"));
+	Out.Add(R::PersonsText(static_cast<int64>(V.Population)));
+	Out.Add(bClosed ? R::PerMilleText(V.LastYear.BirthRate) : None);
+	Out.Add(bClosed ? R::PerMilleText(V.LastYear.DeathRate) : None);
+	Out.Add(bClosed ? R::PersonsText(V.LastYear.NetMigration, true) : None);
+	Out.Add(R::ShareText(V.UrbanBp));
+	return Out;
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildPopulationPanel() const
+{
+	using R = FKodPopulationRegistry;
+	FKodAtlasViewModel& VM = *ViewModel;
+	FKodPopulationRegistry& Reg = *VM.GetPopulationRegistry();
+	const FKodPolityRegistry& Polities = *VM.GetPolityRegistry();
+	const FKodPolityInfo* Polity = Polities.Find(Polities.GetActive());
+	const uint32 PolityId = Polity ? Polity->Id : 0;
+	const FKodPopulationView All = Reg.View(PolityId);
+	const uint32 RegionId = Reg.GetRegion() && All.FindRegion(Reg.GetRegion()) ? Reg.GetRegion() : 0;
+	const FKodPopulationView V = RegionId ? Reg.View(PolityId, RegionId) : All;
+	SKodAtlasPanel* Self = const_cast<SKodAtlasPanel*>(this);
+	TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	auto WithReg = [Weak](TFunction<void(FKodPopulationRegistry&)> Body)
+	{
+		return [Weak, Body]() { if (auto P = Weak.Pin()) if (FKodPopulationRegistry* X = P->GetPopulationRegistry()) Body(*X); };
+	};
+	auto Redraw = [Self]() { Self->Rebuild(); };
+	auto SubHeader = [](const FText& T)
+	{
+		return SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 5.f))
+			[SNew(STextBlock).Text(T).Font(KodStyle::Font(11, true)).ColorAndOpacity(KodStyle::Brass)];
+	};
+	auto Note = [](const FText& T, bool bWarn = false)
+	{
+		return SNew(STextBlock).Text(T).Font(KodStyle::Font(9)).ColorAndOpacity(bWarn ? KodStyle::Warning : KodStyle::TextDim).AutoWrapText(true);
+	};
+	auto Persons = [](uint64 N) { return R::PersonsText(static_cast<int64>(N)); };
+	auto YearText = [](int32 Y) { return FText::AsNumber(Y, &FNumberFormattingOptions::DefaultNoGrouping()); };
+	auto RegionName = [&All](uint32 Id)
+	{
+		if (Id == KodPop::Abroad)
+		{
+			return LOCTEXT("PopAbroad", "Ausland");
+		}
+		const FKodPopRegionInfo* Info = All.FindRegion(Id);
+		return Info ? FText::FromString(Info->Name) : FText::AsNumber(Id, &FNumberFormattingOptions::DefaultNoGrouping());
+	};
+	auto Share = [](uint64 Part, uint64 Whole) { return Whole ? static_cast<int32>(Part * 10000 / Whole) : 0; };
+
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+	[
+		SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[SNew(STextBlock).Text(LOCTEXT("PopTitle", "Bevölkerung")).Font(KodStyle::Font(13, true)).ColorAndOpacity(KodStyle::Brass)]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[MakeCloseButton([Self]() { Self->SetPopulationOpen(false); })]
+		]
+	];
+	TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(2.f);
+	const FText TabNames[] = {LOCTEXT("PopTabDemo", "Demografie"), LOCTEXT("PopTabMigration", "Migration"), LOCTEXT("PopTabJobs", "Berufe")};
+	for (uint8 T = 0; T < 3; ++T)
+	{
+		Tabs->AddSlot(T, 0)[MakeButton(TabNames[T], WithReg([T](FKodPopulationRegistry& X) { X.SetTab(static_cast<EKodPopulationTab>(T)); }), Reg.GetTab() == static_cast<EKodPopulationTab>(T))];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)[Tabs];
+
+	if (!Polity || All.Regions.IsEmpty())
+	{
+		// Empty state: register the provinces of the polity with model cohorts (estimated).
+		const TArray<FKodPopRegionSeed> Seeds = Polity ? VM.PopulationSeeds(PolityId) : TArray<FKodPopRegionSeed>();
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("PopNoData", "Keine Bevölkerungsdaten"))];
+		Box->AddSlot().AutoHeight().Padding(2.f, 6.f)[Note(!Polity ? LOCTEXT("PopNoPolity", "Zuerst einen Staat wählen.")
+			: Seeds.IsEmpty() ? FText::Format(LOCTEXT("PopNoProvinces", "{0} hat keine Provinzen. Bevölkerung gibt es erst mit Staatsgebiet."), FText::FromString(Polity->Name))
+			: FText::Format(LOCTEXT("PopRegister", "{0} hat {1} Provinzen. Erfassen übernimmt die Einwohner aus der Karte (F-04) und verteilt sie nach der Modellannahme auf Alter, Stadt/Land und Berufe. Alle Werte sind als geschätzt markiert."),
+				FText::FromString(Polity->Name), FText::AsNumber(Seeds.Num())))];
+		if (Polity && !Seeds.IsEmpty())
+		{
+			const int32 MapYear = VM.GetYear();
+			Box->AddSlot().AutoHeight().Padding(0.f, 4.f)
+			[MakeButton(FText::Format(LOCTEXT("PopRegisterBtn", "Provinzen erfassen ({0})"), FText::AsNumber(Seeds.Num())),
+				WithReg([PolityId, Seeds, MapYear](FKodPopulationRegistry& X) { X.RegisterFromMap(PolityId, Seeds, MapYear); }), true)];
+		}
+		if (!Reg.GetMessage().IsEmpty())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];
+		}
+		return Box;
+	}
+
+	// Scope: whole polity or one region; the region list switches it.
+	Box->AddSlot().AutoHeight().Padding(2.f, 0.f, 2.f, 4.f)
+	[Note(FText::Format(LOCTEXT("PopScope", "{0} · Stand {1}{2}"), RegionId ? RegionName(RegionId) : FText::FromString(Polity->Name), YearText(V.Year),
+		V.bEstimated ? LOCTEXT("PopEstimated", " · geschätzt") : LOCTEXT("PopSurveyed", " · erhoben")))];
+	if (bPopRegions)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("PopRegions", "Regionen"))];
+		TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+		List->AddSlot().AutoHeight().Padding(0.f, 1.f)
+		[MakeButton(FText::Format(LOCTEXT("PopWhole", "Ganzer Staat · {0}"), Persons(All.Population)), WithReg([](FKodPopulationRegistry& X) { X.SetRegion(0); }), RegionId == 0)];
+		for (const FKodPopRegionInfo& Info : All.Regions)
+		{
+			const uint32 Id = Info.Id;
+			List->AddSlot().AutoHeight().Padding(0.f, 1.f)
+			[MakeButton(FText::Format(LOCTEXT("PopRegionRow", "{0} · {1} · {2} ‰ Geburten"), FText::FromString(Info.Name), Persons(Info.Population), FText::AsNumber(Info.BirthRate)),
+				WithReg([Id](FKodPopulationRegistry& X) { X.SetRegion(Id); }), RegionId == Id)];
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[List];
+	}
+
+	const bool bClosed = V.LastYear.End >= 0;
+	const FText None = FText::FromString(TEXT("–"));
+	if (Reg.GetTab() == EKodPopulationTab::Demography)
+	{
+		// Age pyramid of the mockup: oldest band on top, men left (blue), women right (red).
+		uint64 Max = 1;
+		for (int32 i = 0; i < KodPop::AgeBands; ++i)
+		{
+			Max = FMath::Max(Max, FMath::Max(V.Males[i], V.Females[i]));
+		}
+		auto Half = [](float Fill, const FLinearColor& Color, bool bRight)
+		{
+			const float F = FMath::Clamp(Fill, 0.f, 1.f);
+			TSharedRef<SHorizontalBox> H = SNew(SHorizontalBox);
+			TSharedRef<SWidget> Bar = SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(Color);
+			if (bRight)
+			{
+				H->AddSlot().FillWidth(FMath::Max(F, 0.0001f))[Bar];
+				H->AddSlot().FillWidth(FMath::Max(1.f - F, 0.0001f))[SNullWidget::NullWidget];
+			}
+			else
+			{
+				H->AddSlot().FillWidth(FMath::Max(1.f - F, 0.0001f))[SNullWidget::NullWidget];
+				H->AddSlot().FillWidth(FMath::Max(F, 0.0001f))[Bar];
+			}
+			return H;
+		};
+		TSharedRef<SVerticalBox> Pyramid = SNew(SVerticalBox);
+		for (int32 i = KodPop::AgeBands - 1; i >= 0; --i)
+		{
+			Pyramid->AddSlot().AutoHeight().Padding(0.f, 1.f)
+			[
+				SNew(SBox).HeightOverride(14.f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1.f)[Half(static_cast<float>(static_cast<double>(V.Males[i]) / Max), FLinearColor(0.45f, 0.56f, 0.64f, 1.f), false)]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4.f, 0.f)
+					[SNew(SBox).WidthOverride(38.f).HAlign(HAlign_Center)[SNew(STextBlock).Text(R::AgeBandName(i)).Font(KodStyle::Font(8)).ColorAndOpacity(KodStyle::TextDim)]]
+					+ SHorizontalBox::Slot().FillWidth(1.f)[Half(static_cast<float>(static_cast<double>(V.Females[i]) / Max), FLinearColor(0.72f, 0.48f, 0.47f, 1.f), true)]
+				]
+			];
+		}
+		uint64 Men = 0, Women = 0;
+		for (int32 i = 0; i < KodPop::AgeBands; ++i)
+		{
+			Men += V.Males[i];
+			Women += V.Females[i];
+		}
+		Pyramid->AddSlot().AutoHeight().Padding(2.f, 4.f, 2.f, 0.f)
+		[Note(FText::Format(LOCTEXT("PopSexes", "Männer {0} · Frauen {1}"), Persons(Men), Persons(Women)))];
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("PopAges", "Altersverteilung"))];
+		Box->AddSlot().AutoHeight().Padding(0.f, 4.f)
+		[SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Section).Padding(8.f)[Pyramid]];
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("PopDetails", "Details"))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopInhabitants", "Einwohner"), Persons(V.Population))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopBirthRate", "Geburtenrate"), bClosed ? R::PerMilleText(V.LastYear.BirthRate) : None)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopDeathRate", "Sterberate"), bClosed ? R::PerMilleText(V.LastYear.DeathRate) : None)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopNetMigration", "Nettozuwanderung"), bClosed ? R::PersonsText(V.LastYear.NetMigration, true) : None, bClosed && V.LastYear.NetMigration < 0)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopUrban", "Urbanisierung"), R::ShareText(V.UrbanBp))];
+		if (!bClosed)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("PopNoYear", "Raten gelten für das abgeschlossene Vorjahr; noch kein Jahr abgeschlossen."))];
+		}
+	}
+	else if (Reg.GetTab() == EKodPopulationTab::Migration)
+	{
+		const FKodDemographicFlow& F = V.LastYear;
+		Box->AddSlot().AutoHeight()[SubHeader(FText::Format(LOCTEXT("PopFlowHead", "Wanderung {0}"), YearText(V.Year - 1)))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopInExt", "Zuwanderung aus dem Ausland"), bClosed ? Persons(F.InExternal) : None)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopOutExt", "Abwanderung ins Ausland"), bClosed ? Persons(F.OutExternal) : None)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopInInt", "Binnenzuzug"), bClosed ? Persons(F.InInternal) : None)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopOutInt", "Binnenwegzug"), bClosed ? Persons(F.OutInternal) : None)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopNet", "Nettozuwanderung"), bClosed ? R::PersonsText(F.NetMigration, true) : None, bClosed && F.NetMigration < 0)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopUrbanised", "In Städte gezogen"), bClosed ? Persons(F.Urbanised) : None)];
+		if (!RegionId)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("PopNationalNote", "Für den ganzen Staat hebt sich die Binnenwanderung auf; Nettozuwanderung ist nur der Saldo mit dem Ausland."))];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("PopRecent", "Letzte Wanderungen"))];
+		TSharedRef<SVerticalBox> Recent = SNew(SVerticalBox);
+		for (const FKodMigrationInfo& M : V.Migrations)
+		{
+			Recent->AddSlot().AutoHeight()[Note(FText::Format(LOCTEXT("PopMigRow", "{0} · {1} → {2} · {3}"), YearText(M.Year), RegionName(M.From), RegionName(M.To), Persons(M.Amount)))];
+		}
+		if (V.Migrations.IsEmpty())
+		{
+			Recent->AddSlot().AutoHeight()[Note(LOCTEXT("PopNoMig", "Noch keine Wanderungen."))];
+		}
+		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Recent];
+		// Command: move people from the selected region to a target region or abroad, or let people immigrate.
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("PopMove", "Wanderung anordnen"))];
+		if (!RegionId)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(LOCTEXT("PopPickRegion", "Unter Regionen eine Herkunftsregion wählen."))];
+		}
+		else
+		{
+			TArray<uint32> Targets;
+			for (const FKodPopRegionInfo& Info : All.Regions)
+			{
+				if (Info.Id != RegionId)
+				{
+					Targets.Add(Info.Id);
+				}
+			}
+			Targets.Add(KodPop::Abroad);
+			const uint32 Target = Targets.Contains(PopTarget) ? PopTarget : Targets[0];
+			const int32 Next = (Targets.IndexOfByKey(Target) + 1) % Targets.Num();
+			const uint32 NextTarget = Targets[Next];
+			const int64 Amount = PopAmount;
+			auto Step = [](int64 X) { return FMath::Max<int64>(1000, X / 2); };
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopFrom", "Von"), RegionName(RegionId))];
+			Box->AddSlot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f)[Row(LOCTEXT("PopTo", "Nach"), RegionName(Target))]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(2.f, 1.f)[MakeButton(LOCTEXT("PopNextTarget", "Wechseln"), [Self, Redraw, NextTarget]() { Self->PopTarget = NextTarget; Redraw(); })]
+			];
+			Box->AddSlot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f)[Row(LOCTEXT("PopAmount", "Personen"), Persons(static_cast<uint64>(Amount)))]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(2.f, 1.f)[MakeButton(FText::FromString(TEXT("−")), [Self, Redraw, Amount, Step]() { Self->PopAmount = FMath::Max<int64>(1000, Amount - Step(Amount)); Redraw(); })]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(2.f, 1.f)[MakeButton(FText::FromString(TEXT("+")), [Self, Redraw, Amount, Step]() { Self->PopAmount = Amount + Step(Amount); Redraw(); })]
+			];
+			TSharedRef<SUniformGridPanel> Move = SNew(SUniformGridPanel).SlotPadding(2.f);
+			Move->AddSlot(0, 0)[MakeButton(LOCTEXT("PopDoMove", "Umsiedeln"), WithReg([RegionId, Target, Amount](FKodPopulationRegistry& X) { X.Migrate(RegionId, Target, static_cast<uint64>(Amount)); }), true)];
+			Move->AddSlot(1, 0)[MakeButton(LOCTEXT("PopDoImmigrate", "Zuwanderung"), WithReg([RegionId, Amount](FKodPopulationRegistry& X) { X.Migrate(KodPop::Abroad, RegionId, static_cast<uint64>(Amount)); }))];
+			Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Move];
+		}
+	}
+	else
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("PopLabour", "Arbeitskräfte"))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopLabourForce", "Erwerbspersonen"), FText::Format(LOCTEXT("PopShareOf", "{0} · {1}"), Persons(V.LabourForce), R::ShareText(Share(V.LabourForce, V.Population))))];
+		const uint64 Unemployed = V.Occupations[4];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopUnemployment", "Arbeitslosenquote"), R::ShareText(Share(Unemployed, V.LabourForce)), V.LabourForce && Unemployed * 10 > V.LabourForce)];
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("PopJobs", "Berufe"))];
+		for (int32 O = 0; O < KodPop::Occupations; ++O)
+		{
+			Box->AddSlot().AutoHeight()[Row(R::OccupationName(O), FText::Format(LOCTEXT("PopShareOf2", "{0} · {1}"), Persons(V.Occupations[O]), R::ShareText(Share(V.Occupations[O], V.Population))))];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("PopEducation", "Bildung"))];
+		for (int32 E = 0; E < KodPop::Educations; ++E)
+		{
+			Box->AddSlot().AutoHeight()[Row(R::EducationName(E), FText::Format(LOCTEXT("PopShareOf3", "{0} · {1}"), Persons(V.Education[E]), R::ShareText(Share(V.Education[E], V.Population))))];
+		}
+		if (FKodBudgetRegistry* Bud = VM.GetBudgetRegistry())
+		{
+			const bool bTreasury = Bud->View(PolityId).bOpen;
+			Box->AddSlot().AutoHeight().Padding(0.f, 4.f)
+			[MakeButton(FText::Format(LOCTEXT("PopTaxBase", "Einkommen {0} als Steuerbasis (F-15)"), YearText(V.Year)),
+				WithReg([PolityId, Bud](FKodPopulationRegistry& X) { X.SyncBudget(PolityId, *Bud); }), bTreasury)];
+			if (!bTreasury)
+			{
+				Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("PopNoTreasury", "Ohne Staatskasse (F-15) gibt es keine Steuerbasis."))];
+			}
+		}
+	}
+
+	Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("PopActions", "Aktionen"))];
+	TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(2.f);
+	Actions->AddSlot(0, 0)[MakeButton(LOCTEXT("PopActAges", "Alter"), WithReg([](FKodPopulationRegistry& X) { X.SetTab(EKodPopulationTab::Demography); }), Reg.GetTab() == EKodPopulationTab::Demography)];
+	Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("PopActJobs", "Berufe"), WithReg([](FKodPopulationRegistry& X) { X.SetTab(EKodPopulationTab::Occupations); }), Reg.GetTab() == EKodPopulationTab::Occupations)];
+	Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("PopActMigration", "Migration"), WithReg([](FKodPopulationRegistry& X) { X.SetTab(EKodPopulationTab::Migration); }), Reg.GetTab() == EKodPopulationTab::Migration)];
+	Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("PopActRegions", "Regionen"), [Self, Redraw]() { Self->bPopRegions = !Self->bPopRegions; Redraw(); }, bPopRegions)];
+	Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Actions];
+	Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
+	[MakeButton(FText::Format(LOCTEXT("PopAdvance", "Jahr {0} abschließen"), YearText(V.Year)), WithReg([](FKodPopulationRegistry& X) { X.AdvanceYear(); }))];
+	if (!Reg.GetMessage().IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];
+	}
+
+	if (bPopDetails)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("PopMore", "Bevölkerungsdetails"))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopUrbanPersons", "Stadtbevölkerung"), Persons(V.Urban))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopHouseholds", "Haushalte"), Persons(V.Households))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopIncome", "Haushaltseinkommen / Jahr"), FKodBudgetRegistry::MoneyText(V.Income, FKodBudgetRegistry::DefaultCurrency))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopWealth", "Vermögen"), FKodBudgetRegistry::MoneyText(V.Wealth, FKodBudgetRegistry::DefaultCurrency))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopLiving", "Lebensstandard"), V.LivingStandard > 0
+			? FText::Format(LOCTEXT("PopLivingVal", "{0} % des Existenzminimums"), FText::AsNumber(V.LivingStandard)) : None, V.LivingStandard > 0 && V.LivingStandard < 100)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopBirths", "Geburten / Sterbefälle Vorjahr"), bClosed
+			? FText::Format(LOCTEXT("PopBD", "{0} / {1}"), Persons(V.LastYear.Births), Persons(V.LastYear.Deaths)) : None)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("PopProvenance", "Kennzeichen"), V.bEstimated ? LOCTEXT("PopMarkEst", "geschätzt") : LOCTEXT("PopMarkSur", "erhoben"))];
+		for (const FString& Src : V.Sources)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 1.f)[Note(FText::Format(LOCTEXT("PopSource", "Quelle: {0}"), FText::FromString(Src)))];
+		}
+		if (V.Errors > 0)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 1.f)[Note(FText::Format(LOCTEXT("PopErrors", "{0} Invariantenfehler"), FText::AsNumber(V.Errors)), true)];
+		}
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
+	[MakeButton(LOCTEXT("PopDetailsBtn", "Bevölkerungsdetails"), [Self, Redraw]() { Self->bPopDetails = !Self->bPopDetails; Redraw(); }, bPopDetails)];
 	return Box;
 }
 

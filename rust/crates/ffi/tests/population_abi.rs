@@ -149,6 +149,18 @@ fn population_moves_and_ages_through_the_abi() {
     assert!(v.contains("\"estimated\":true"), "{v}");
     assert!(v.contains("\"in_internal\":500,\"out_internal\":500,\"in_external\":300,\"out_external\":0,\"net_migration\":300"), "{v}");
     assert!(v.contains("\"errors\":0"), "{v}");
+    // Crude rates of the seeding year relate to the seeded persons, not to a start of 0.
+    let rate = |key: &str| -> u64 {
+        let at = v.find(key).expect(key) + key.len();
+        v[at..]
+            .split(|c: char| !c.is_ascii_digit())
+            .next()
+            .and_then(|d| d.parse().ok())
+            .expect(key)
+    };
+    let birth_rate = rate("\"birth_rate\":");
+    assert!((10..=30).contains(&birth_rate), "{v}");
+    assert!(rate("\"death_rate\":") < 100, "{v}");
     assert!(
         v.contains("\"sources\":[\"Testdaten\",\"Testdaten\",\"Testdaten\"]"),
         "{v}"
