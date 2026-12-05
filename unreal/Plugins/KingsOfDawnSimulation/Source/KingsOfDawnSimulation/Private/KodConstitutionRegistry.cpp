@@ -262,9 +262,29 @@ bool FKodConstitutionRegistry::Finish(EKodStatus Status, uint32 Code)
 {
 	if (Status != EKodStatus::Ok || Code != 0)
 	{
-		Message = Code == 1
-			? LOCTEXT("Unauthorized", "Nicht erlaubt: Die Verfassung gibt diesem Organ die Befugnis nicht.")
-			: FText::Format(LOCTEXT("Rejected", "Abgelehnt: {0}"), FText::FromString(FKodSimulationHandle::LastError()));
+		const FString Raw = FKodSimulationHandle::LastError();
+		UE_LOG(LogKodSimulation, Log, TEXT("Verfassungsaktion abgelehnt (Status %d, Code %u): %s"), static_cast<int32>(Status), Code, *Raw);
+		switch (Code)
+		{
+		case 1:
+			Message = LOCTEXT("Unauthorized", "Nicht erlaubt: Die Verfassung gibt diesem Organ die Befugnis nicht.");
+			break;
+		case 2:
+			Message = LOCTEXT("UnknownTarget", "Der Staat oder die Reform wurde nicht gefunden.");
+			break;
+		case 3:
+			// The ABI has no detail code for this validation failure.
+			Message = Raw == TEXT("invalid argument: votes do not match the procedure")
+				? LOCTEXT("VoteProcedure", "Die angegebenen Abstimmungen passen nicht zum Reformverfahren.")
+				: LOCTEXT("InvalidArgument", "Die Eingaben zur Verfassungsaktion sind ungültig.");
+			break;
+		case 4:
+			Message = LOCTEXT("Conflict", "Die Verfassungsaktion steht im Konflikt mit dem aktuellen Stand.");
+			break;
+		default:
+			Message = LOCTEXT("Rejected", "Die Verfassungsaktion konnte nicht ausgeführt werden.");
+			break;
+		}
 		ChangedDelegate.Broadcast();
 		return false;
 	}
@@ -276,7 +296,8 @@ bool FKodConstitutionRegistry::Finish(EKodStatus Status, uint32 Code)
 bool FKodConstitutionRegistry::Establish(uint32 Polity, uint8 Template)
 {
 	uint32 Code = 0;
-	return Finish(ConstStatus(kod_constitution_establish(Handle, Polity, Template, Year, &Code)), Code);
+	const EKodStatus Status = ConstStatus(kod_constitution_establish(Handle, Polity, Template, Year, &Code));
+	return Finish(Status, Code);
 }
 
 bool FKodConstitutionRegistry::Propose(uint32 Polity, uint8 By, const FKodConstChange& Change, uint32* OutId)
@@ -284,7 +305,8 @@ bool FKodConstitutionRegistry::Propose(uint32 Polity, uint8 By, const FKodConstC
 	const FConstUtf8 Text(Change.Text), Body(Change.Body);
 	const KodConstitutionChange C = ConstToC(Change, Text, Body);
 	uint32 Code = 0, Id = 0;
-	const bool bOk = Finish(ConstStatus(kod_constitution_propose(Handle, Polity, By, &C, Year, &Code, &Id)), Code);
+	const EKodStatus Status = ConstStatus(kod_constitution_propose(Handle, Polity, By, &C, Year, &Code, &Id));
+	const bool bOk = Finish(Status, Code);
 	if (OutId)
 	{
 		*OutId = Id;
@@ -300,25 +322,29 @@ bool FKodConstitutionRegistry::Propose(uint32 Polity, uint8 By, const FKodConstC
 bool FKodConstitutionRegistry::Decide(uint32 Amendment, int32 LegislatureYes, int32 ReferendumYes)
 {
 	uint32 Code = 0;
-	return Finish(ConstStatus(kod_constitution_decide(Handle, Amendment, LegislatureYes, ReferendumYes, Year, &Code)), Code);
+	const EKodStatus Status = ConstStatus(kod_constitution_decide(Handle, Amendment, LegislatureYes, ReferendumYes, Year, &Code));
+	return Finish(Status, Code);
 }
 
 bool FKodConstitutionRegistry::Withdraw(uint32 Amendment)
 {
 	uint32 Code = 0;
-	return Finish(ConstStatus(kod_constitution_withdraw(Handle, Amendment, Year, &Code)), Code);
+	const EKodStatus Status = ConstStatus(kod_constitution_withdraw(Handle, Amendment, Year, &Code));
+	return Finish(Status, Code);
 }
 
 bool FKodConstitutionRegistry::DeclareEmergency(uint32 Polity, uint8 By, uint8 Years)
 {
 	uint32 Code = 0;
-	return Finish(ConstStatus(kod_constitution_declare_emergency(Handle, Polity, By, Year, Years, &Code)), Code);
+	const EKodStatus Status = ConstStatus(kod_constitution_declare_emergency(Handle, Polity, By, Year, Years, &Code));
+	return Finish(Status, Code);
 }
 
 bool FKodConstitutionRegistry::EndEmergency(uint32 Polity)
 {
 	uint32 Code = 0;
-	return Finish(ConstStatus(kod_constitution_end_emergency(Handle, Polity, Year, &Code)), Code);
+	const EKodStatus Status = ConstStatus(kod_constitution_end_emergency(Handle, Polity, Year, &Code));
+	return Finish(Status, Code);
 }
 
 bool FKodConstitutionRegistry::Override(uint32 Polity, const FKodConstChange& Change, const FString& Reason)
@@ -326,20 +352,23 @@ bool FKodConstitutionRegistry::Override(uint32 Polity, const FKodConstChange& Ch
 	const FConstUtf8 Text(Change.Text), Body(Change.Body), Why(Reason);
 	const KodConstitutionChange C = ConstToC(Change, Text, Body);
 	uint32 Code = 0;
-	return Finish(ConstStatus(kod_constitution_override(Handle, Polity, &C, Why.Ptr(), Why.Len(), Year, &Code)), Code);
+	const EKodStatus Status = ConstStatus(kod_constitution_override(Handle, Polity, &C, Why.Ptr(), Why.Len(), Year, &Code));
+	return Finish(Status, Code);
 }
 
 bool FKodConstitutionRegistry::SetSandbox(bool bOn, const FString& Reason)
 {
 	const FConstUtf8 Why(Reason);
 	uint32 Code = 0;
-	return Finish(ConstStatus(kod_constitution_set_mode(Handle, bOn ? 1 : 0, Why.Ptr(), Why.Len(), Year, &Code)), Code);
+	const EKodStatus Status = ConstStatus(kod_constitution_set_mode(Handle, bOn ? 1 : 0, Why.Ptr(), Why.Len(), Year, &Code));
+	return Finish(Status, Code);
 }
 
 bool FKodConstitutionRegistry::Abolish(uint32 Polity)
 {
 	uint32 Code = 0;
-	return Finish(ConstStatus(kod_constitution_abolish(Handle, Polity, &Code)), Code);
+	const EKodStatus Status = ConstStatus(kod_constitution_abolish(Handle, Polity, &Code));
+	return Finish(Status, Code);
 }
 
 bool FKodConstitutionRegistry::MayOrgan(uint32 Polity, uint8 By, uint8 Power) const

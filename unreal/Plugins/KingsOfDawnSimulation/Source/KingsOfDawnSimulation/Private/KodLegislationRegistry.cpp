@@ -15,6 +15,24 @@ namespace
 {
 	EKodStatus LegStatus(KodStatus Status) { return static_cast<EKodStatus>(static_cast<int32>(Status)); }
 
+	FText LegConflictText(const FString& Raw)
+	{
+		// Rust exposes the conflict code, but only the diagnostic carries the parameter and year.
+		const TCHAR* const Params[] = {TEXT("IncomeTax"), TEXT("MinimumWage"), TEXT("CompulsorySchooling"), TEXT("Conscription")};
+		static_assert(UE_ARRAY_COUNT(Params) == KodLawParam::Count);
+		for (uint8 Param = 0; Param < KodLawParam::Count; ++Param)
+		{
+			const FString Prefix = FString::Printf(TEXT("conflict: %s only from "), Params[Param]);
+			int32 Year = 0;
+			if (Raw.StartsWith(Prefix, ESearchCase::CaseSensitive) && LexTryParseString(Year, *Raw.Mid(Prefix.Len())))
+			{
+				return FText::Format(LOCTEXT("RealismYear", "{0} ist im Realismusmodus erst ab {1} zulässig."),
+					FKodLegislationRegistry::ParamName(Param), FText::AsNumber(Year, &FNumberFormattingOptions::DefaultNoGrouping()));
+			}
+		}
+		return LOCTEXT("Conflict", "Die Gesetzgebungsaktion steht im Konflikt mit dem aktuellen Stand.");
+	}
+
 	struct FLegUtf8
 	{
 		explicit FLegUtf8(const FString& S) : Conv(*S) {}
@@ -219,10 +237,37 @@ bool FKodLegislationRegistry::Finish(EKodStatus Status, uint32 Code)
 {
 	if (Status != EKodStatus::Ok || Code != 0)
 	{
-		const FText Why = FText::FromString(FKodSimulationHandle::LastError());
-		Message = Code == 1 ? FText::Format(LOCTEXT("Unauthorized", "Nicht erlaubt: {0}"), Why)
-			: Code == 4 ? FText::Format(LOCTEXT("Conflict", "Konflikt: {0}"), Why)
-			: FText::Format(LOCTEXT("Rejected", "Abgelehnt: {0}"), Why);
+		const FString Raw = FKodSimulationHandle::LastError();
+		UE_LOG(LogKodSimulation, Log, TEXT("Gesetzgebungsaktion abgelehnt (Status %d, Code %u): %s"), static_cast<int32>(Status), Code, *Raw);
+		switch (Code)
+		{
+		case 1:
+			Message = LOCTEXT("Unauthorized", "Die Gesetzgebungsaktion ist nicht erlaubt.");
+			break;
+		case 2:
+			Message = LOCTEXT("UnknownTarget", "Das angegebene Gesetz oder Ziel wurde nicht gefunden.");
+			break;
+		case 3:
+			if (Raw == TEXT("invalid argument: parameter value out of range"))
+			{
+				Message = LOCTEXT("InvalidValue", "Ein Regelungswert liegt außerhalb des zulässigen Bereichs.");
+			}
+			else if (Raw == TEXT("invalid argument: date does not exist"))
+			{
+				Message = LOCTEXT("InvalidDate", "Das angegebene Datum ist ungültig.");
+			}
+			else
+			{
+				Message = LOCTEXT("InvalidArgument", "Die Eingaben zur Gesetzgebungsaktion sind ungültig.");
+			}
+			break;
+		case 4:
+			Message = LegConflictText(Raw);
+			break;
+		default:
+			Message = LOCTEXT("Rejected", "Die Gesetzgebungsaktion konnte nicht ausgeführt werden.");
+			break;
+		}
 		ChangedDelegate.Broadcast();
 		return false;
 	}
@@ -236,8 +281,9 @@ bool FKodLegislationRegistry::Draft(uint32 Polity, const FString& Title, const T
 	const FLegUtf8 T(Title);
 	const TArray<KodLawClause> C = LegToC(Clauses);
 	uint32 Code = 0, Law = 0;
-	const bool bOk = Finish(LegStatus(kod_legislation_draft(Handle, Polity, T.Ptr(), T.Len(), C.GetData(), C.Num(), Repeals.GetData(), Repeals.Num(),
-		EffYear, static_cast<uint8>(Month), static_cast<uint8>(Day), &Code, &Law)), Code);
+	const EKodStatus Status = LegStatus(kod_legislation_draft(Handle, Polity, T.Ptr(), T.Len(), C.GetData(), C.Num(), Repeals.GetData(), Repeals.Num(),
+		EffYear, static_cast<uint8>(Month), static_cast<uint8>(Day), &Code, &Law));
+	const bool bOk = Finish(Status, Code);
 	if (OutLaw)
 	{
 		*OutLaw = bOk ? Law : 0;
@@ -250,22 +296,25 @@ bool FKodLegislationRegistry::Edit(uint32 Law, const FString& Title, const TArra
 	const FLegUtf8 T(Title);
 	const TArray<KodLawClause> C = LegToC(Clauses);
 	uint32 Code = 0;
-	return Finish(LegStatus(kod_legislation_edit(Handle, Law, T.Ptr(), T.Len(), C.GetData(), C.Num(), Repeals.GetData(), Repeals.Num(),
-		EffYear, static_cast<uint8>(Month), static_cast<uint8>(Day), &Code)), Code);
+	const EKodStatus Status = LegStatus(kod_legislation_edit(Handle, Law, T.Ptr(), T.Len(), C.GetData(), C.Num(), Repeals.GetData(), Repeals.Num(),
+		EffYear, static_cast<uint8>(Month), static_cast<uint8>(Day), &Code));
+	return Finish(Status, Code);
 }
 
 bool FKodLegislationRegistry::Introduce(const FKodConstitutionRegistry* Constitution, uint32 Law, uint8 By)
 {
 	uint32 Code = 0;
 	KodConstitution* Con = Constitution ? Constitution->GetHandle() : nullptr;
-	return Finish(LegStatus(kod_legislation_introduce(Handle, Con, Law, By, Year, 1, 1, &Code)), Code);
+	const EKodStatus Status = LegStatus(kod_legislation_introduce(Handle, Con, Law, By, Year, 1, 1, &Code));
+	return Finish(Status, Code);
 }
 
 bool FKodLegislationRegistry::Vote(uint32 Law, int32 Yes, int32 No, int32 Abstain)
 {
 	uint32 Code = 0;
 	auto Seats = [](int32 V) { return static_cast<uint16>(FMath::Clamp(V, 0, 65535)); };
-	const bool bOk = Finish(LegStatus(kod_legislation_vote(Handle, Law, Seats(Yes), Seats(No), Seats(Abstain), Year, 1, 1, &Code)), Code);
+	const EKodStatus Status = LegStatus(kod_legislation_vote(Handle, Law, Seats(Yes), Seats(No), Seats(Abstain), Year, 1, 1, &Code));
+	const bool bOk = Finish(Status, Code);
 	if (bOk)
 	{
 		const FKodLawInfo* L = Find(Law);
@@ -280,21 +329,24 @@ bool FKodLegislationRegistry::Vote(uint32 Law, int32 Yes, int32 No, int32 Abstai
 bool FKodLegislationRegistry::Withdraw(uint32 Law)
 {
 	uint32 Code = 0;
-	return Finish(LegStatus(kod_legislation_withdraw(Handle, Law, Year, 1, 1, &Code)), Code);
+	const EKodStatus Status = LegStatus(kod_legislation_withdraw(Handle, Law, Year, 1, 1, &Code));
+	return Finish(Status, Code);
 }
 
 bool FKodLegislationRegistry::Override(uint32 Law, const FString& Reason)
 {
 	const FLegUtf8 Why(Reason);
 	uint32 Code = 0;
-	return Finish(LegStatus(kod_legislation_override(Handle, Law, Why.Ptr(), Why.Len(), Year, 1, 1, &Code)), Code);
+	const EKodStatus Status = LegStatus(kod_legislation_override(Handle, Law, Why.Ptr(), Why.Len(), Year, 1, 1, &Code));
+	return Finish(Status, Code);
 }
 
 bool FKodLegislationRegistry::SetSandbox(bool bOn, const FString& Reason)
 {
 	const FLegUtf8 Why(Reason);
 	uint32 Code = 0;
-	return Finish(LegStatus(kod_legislation_set_mode(Handle, bOn ? 1 : 0, Why.Ptr(), Why.Len(), Year, 1, 1, &Code)), Code);
+	const EKodStatus Status = LegStatus(kod_legislation_set_mode(Handle, bOn ? 1 : 0, Why.Ptr(), Why.Len(), Year, 1, 1, &Code));
+	return Finish(Status, Code);
 }
 
 bool FKodLegislationRegistry::SyncAdministration(FKodAdministrationRegistry& Administration, uint32 Polity)

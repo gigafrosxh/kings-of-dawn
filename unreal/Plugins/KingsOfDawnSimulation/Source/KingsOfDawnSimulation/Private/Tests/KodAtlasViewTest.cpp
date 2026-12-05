@@ -4,6 +4,35 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "KodSlateTestUtils.h"
+#include "Widgets/Layout/SBorder.h"
+
+namespace
+{
+	TOptional<FColor> AtlasLegendColor(const TSharedRef<SWidget>& Panel, const FString& Label)
+	{
+		const TSharedPtr<SWidget> Row = KodSlateTest::FindWidget(Panel, [&Label](const TSharedRef<SWidget>& Widget)
+		{
+			FChildren* Children = Widget->GetChildren();
+			return Widget->GetType() == TEXT("SHorizontalBox") && Children->Num() == 2
+				&& Children->GetChildAt(1)->GetType() == TEXT("STextBlock")
+				&& KodSlateTest::HasText(Children->GetChildAt(1), Label);
+		});
+		if (Row.IsValid())
+		{
+			const TSharedPtr<SWidget> Swatch = KodSlateTest::FindWidget(Row->GetChildren()->GetChildAt(0), [](const TSharedRef<SWidget>& Widget)
+			{
+				return Widget->GetType() == TEXT("SBorder");
+			});
+			if (Swatch.IsValid())
+			{
+				return StaticCastSharedPtr<SBorder>(Swatch)->GetBorderBackgroundColor().GetSpecifiedColor().ToFColor(true);
+			}
+		}
+		return {};
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodAtlasViewTest, "KingsOfDawn.Atlas.MapView",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
@@ -108,6 +137,7 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 		const TArray<FText> TD = TerrainPanel->GetDetailTexts();
 		TestTrue(TEXT("terrain dataset"), TD[1].ToString().StartsWith(TEXT("GEBCO")));
 		TestTrue(TEXT("terrain view"), TD[2].ToString().Contains(TEXT("GEBCO")));
+		TestEqual(TEXT("terrain contents"), TD[4].ToString(), FString(TEXT("Geländehöhen und Meerestiefen")));
 	}
 	{
 		// Climate mode (Köppen-Geiger 1991–2020): needs a raster, renders class colours, no LOD.
@@ -136,6 +166,12 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 		const TArray<FText> CD = ClimatePanel->GetDetailTexts();
 		TestTrue(TEXT("climate dataset"), CD[1].ToString().StartsWith(TEXT("Köppen-Geiger")));
 		TestTrue(TEXT("climate view"), CD[2].ToString().StartsWith(TEXT("Klima heute")));
+		TestEqual(TEXT("climate contents"), CD[4].ToString(), FString(TEXT("Köppen-Geiger-Klimaklassen")));
+		const TOptional<FColor> Sea = AtlasLegendColor(ClimatePanel, TEXT("Meer"));
+		if (TestTrue(TEXT("open sea legend swatch"), Sea.IsSet()))
+		{
+			TestEqual(TEXT("sea swatch matches texture"), Sea.GetValue(), ClimatePixels[1024 * CW + CW - 100]);
+		}
 	}
 
 	{
@@ -187,6 +223,30 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 		TSharedRef<SKodAtlasPanel> CulturePanel = SNew(SKodAtlasPanel).ViewModel(EconVM);
 		TestTrue(TEXT("culture dataset"), CulturePanel->GetDetailTexts()[1].ToString().StartsWith(TEXT("Glottolog")));
 		TestNotEqual(TEXT("distinct family colours"), EconVM->FamilyColor(TEXT("Familie Eins")), EconVM->FamilyColor(TEXT("Familie Zwei")));
+		// Ten country interiors have ten different leading families, including ranks beyond eight.
+		FString ManyCountries = TEXT("{\"countries\":[");
+		TArray<uint8> ManyIndices;
+		for (int32 CountryId = 1; CountryId <= 10; ++CountryId)
+		{
+			ManyCountries += FString::Printf(TEXT("%s{\"index\":%d,\"iso_a3\":\"%03d\",\"name\":\"Land %d\",\"languages\":{\"total\":1,\"families\":[[\"Familie %02d\",1]]}}"),
+				CountryId == 1 ? TEXT("") : TEXT(","), CountryId, CountryId, CountryId, CountryId);
+			ManyIndices.Add(static_cast<uint8>(CountryId));
+		}
+		ManyCountries += TEXT("]}");
+		if (TestTrue(TEXT("ten-country layer"), EconVM->SetCountryLayer(ManyIndices, 10, 1, ManyCountries)))
+		{
+			EconVM->RenderMap(EconPixels, EW, EH);
+			for (int32 CountryId = 1; CountryId <= 10; ++CountryId)
+			{
+				const FString Label = FString::Printf(TEXT("Familie %02d (1 Staat)"), CountryId);
+				const TOptional<FColor> Family = AtlasLegendColor(CulturePanel, Label);
+				if (TestTrue(*FString::Printf(TEXT("swatch for %s"), *Label), Family.IsSet()))
+				{
+					const int32 X = (CountryId * 2 - 1) * EW / 20;
+					TestEqual(TEXT("family swatch matches country interior"), Family.GetValue(), EconPixels[(EH / 2) * EW + X]);
+				}
+			}
+		}
 	}
 
 	// Land/sea basemap (#87): known points, every year (also in the 2026 gap).
@@ -216,6 +276,17 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("reference year"), D[0].ToString(), FString(TEXT("476 n. Chr.")));
 	TestTrue(TEXT("dataset"), D[1].ToString().Contains(TEXT("Cliopatria")));
 	TestTrue(TEXT("keyboard focus"), Panel->SupportsKeyboardFocus());
+
+	VM->SetMapMode(EKodAtlasMapMode::LandAndSea);
+	VM->RenderMap(Pixels, W, H);
+	const FVector2D SaharaUV = UV(10.0, 23.0);
+	const int32 SaharaPixel = FMath::FloorToInt32(SaharaUV.Y * H) * W + FMath::FloorToInt32(SaharaUV.X * W);
+	const TOptional<FColor> NeutralLand = AtlasLegendColor(Panel, TEXT("Land ohne erfassten Staat"));
+	if (TestTrue(TEXT("neutral land legend swatch"), NeutralLand.IsSet()))
+	{
+		TestEqual(TEXT("neutral land swatch matches texture"), NeutralLand.GetValue(), Pixels[SaharaPixel]);
+	}
+	VM->SetMapMode(EKodAtlasMapMode::Political);
 
 	// #76: credits carry a CC BY attribution with creators, DOI, license and the modifications.
 	if (TestTrue(TEXT("sources"), VM->GetSources().Num() > 0))

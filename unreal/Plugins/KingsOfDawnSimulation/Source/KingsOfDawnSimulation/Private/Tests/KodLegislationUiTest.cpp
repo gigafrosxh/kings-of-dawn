@@ -10,6 +10,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "KodSlateTestUtils.h"
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodLegislationStartupCheckTest, "KingsOfDawn.Atlas.StartupChecks.Legislation",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
@@ -102,6 +104,11 @@ bool FKodLegislationUiTest::RunTest(const FString& Parameters)
 	// Invalid parameters are rejected by the Rust core.
 	TestFalse(TEXT("tax above 100 %"), Leg->Draft(State, TEXT("Ungültig"), {KodTestClause(KodLawParam::IncomeTax, 150, 5)}, {}, 1936, 7, 1));
 	TestFalse(TEXT("invalid date"), Leg->Draft(State, TEXT("Ungültig"), {KodTestClause(KodLawParam::IncomeTax, 25, 5)}, {}, 1936, 13, 1));
+	TestEqual(TEXT("invalid date is localized"), Leg->GetMessage().ToString(), FString(TEXT("Das angegebene Datum ist ungültig.")));
+	Leg->SetYear(1716);
+	TestFalse(TEXT("schooling before realism threshold"), Leg->Draft(State, TEXT("Schulgesetz"), {KodTestClause(KodLawParam::Schooling, 8, 5)}, {}, 1716, 7, 1));
+	TestEqual(TEXT("schooling error is localized"), Leg->GetMessage().ToString(), FString(TEXT("Schulpflicht ist im Realismusmodus erst ab 1717 zulässig.")));
+	Leg->SetYear(1936);
 	TestEqual(TEXT("no law"), Leg->GetLaws().Num(), 0);
 
 	// A law passed for 1 July 1936 changes nothing before that date.
@@ -156,6 +163,16 @@ bool FKodLegislationUiTest::RunTest(const FString& Parameters)
 	{
 		Leg->SetTab(static_cast<EKodLegislationTab>(Tab));
 		TestTrue(TEXT("tab builds"), Panel->IsLegislationOpen());
+	}
+	// With no selected law both creation actions are visible.
+	const TSharedPtr<FKodLegislationRegistry> EmptyLaws = MakeShared<FKodLegislationRegistry>();
+	if (TestTrue(TEXT("empty registry"), EmptyLaws->Create()))
+	{
+		VM->SetLegislationRegistry(EmptyLaws);
+		Panel->SetLegislationOpen(true);
+		TestTrue(TEXT("save inputs as draft button"), KodSlateTest::HasText(Panel, TEXT("Eingaben als Entwurf speichern")));
+		TestTrue(TEXT("create with default title button"), KodSlateTest::HasText(Panel, TEXT("Entwurf mit Standardtitel anlegen")));
+		TestFalse(TEXT("old ambiguous label"), KodSlateTest::HasText(Panel, TEXT("Neuer Entwurf")));
 	}
 	Panel->SetLegislationOpen(false);
 	TestEqual(TEXT("no invariant errors"), Leg->GetErrors(), 0);

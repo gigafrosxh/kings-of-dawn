@@ -8,6 +8,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "KodSlateTestUtils.h"
+#include "Widgets/Input/SButton.h"
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodMarketUiTest, "KingsOfDawn.Market.EditorUi",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
@@ -51,6 +54,7 @@ bool FKodMarketUiTest::RunTest(const FString& Parameters)
 	{
 		// 1 000 available, 1 200 wanted: everything consumed, part substituted by potatoes (none in stock) → 200 unmet.
 		TestEqual(TEXT("stock zero"), G->Stock, static_cast<uint64>(0));
+		TestEqual(TEXT("new month demand starts at zero"), G->Demand, static_cast<uint64>(0));
 		TestEqual(TEXT("unmet"), G->Last.Unmet, static_cast<uint64>(200));
 		TestEqual(TEXT("balance"), G->Last.Closing, static_cast<int64>(G->Last.Opening + G->Last.Seeded + G->Last.Produced + G->Last.Imported + G->Last.ShippedIn - G->Last.ShippedOut - G->Last.ConsumedTotal));
 		// Bounded reaction: +10 % at most.
@@ -78,6 +82,21 @@ bool FKodMarketUiTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("panel open"), Panel->IsMarketOpen());
 	TestFalse(TEXT("population closed"), Panel->IsPopulationOpen());
 	Mkt->SetMarket(10);
+	Mkt->SetCommodity(1);
+	Mkt->SetTab(EKodMarketTab::Goods);
+	TestTrue(TEXT("overview labels current demand"), KodSlateTest::HasText(Panel, TEXT("Nachfrage Getreide (laufender Monat)")));
+	TestFalse(TEXT("overview omits unqualified demand label"), KodSlateTest::HasText(Panel, TEXT("Nachfrage Getreide")));
+	const FString Shortage = FString::Printf(TEXT("Knappheit im Vormonat: %s ungedeckt."), *FKodMarketRegistry::UnitsText(200, TEXT("t")).ToString());
+	TestTrue(TEXT("overview labels prior month shortage"), KodSlateTest::HasText(Panel, Shortage));
+	const TSharedPtr<SWidget> Analysis = KodSlateTest::FindWidget(Panel, [](const TSharedRef<SWidget>& Widget)
+	{
+		return Widget->GetType() == TEXT("SButton") && KodSlateTest::HasText(Widget, TEXT("Markt analysieren"));
+	});
+	if (TestTrue(TEXT("market analysis button"), Analysis.IsValid()))
+	{
+		StaticCastSharedPtr<SButton>(Analysis)->SimulateClick();
+		TestTrue(TEXT("analysis labels current demand"), KodSlateTest::HasText(Panel, TEXT("Angebot / Nachfrage (laufender Monat)")));
+	}
 	TArray<FText> Texts = Panel->GetMarketTexts();
 	if (TestEqual(TEXT("lines"), Texts.Num(), 5) && G)
 	{
