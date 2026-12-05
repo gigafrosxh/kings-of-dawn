@@ -1,7 +1,10 @@
 #include "KodAtlas.h"
 #include "KodAtlasViewModel.h"
+#include "KodHistoricalPolityNames.h"
 #include "KodScenarioViewModel.h"
+#include "KodSlateTestUtils.h"
 #include "Misc/AutomationTest.h"
+#include "SKodScenarioPanel.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -10,6 +13,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodScenarioAtlasTest, "KingsOfDawn.Scenario.At
 
 bool FKodScenarioAtlasTest::RunTest(const FString& Parameters)
 {
+	using KodHistoricalPolityNames::DisplayName;
+	TestEqual(TEXT("Han dynasty display name"), DisplayName(TEXT("Han Dynasty")).ToString(), FString(TEXT("Han-Dynastie")));
+	TestEqual(TEXT("Visigothic kingdom display name"), DisplayName(TEXT("Visigothic Kingdom")).ToString(), FString(TEXT("Westgotenreich")));
+	TestEqual(TEXT("unmapped name fallback"), DisplayName(TEXT("Kidarites")).ToString(), FString(TEXT("Kidarites")));
+
 	// #79: the scenario selection uses the shipped atlas, not the M0 fixture.
 	FKodAtlas Atlas;
 	if (!TestEqual(TEXT("load shipped atlas"), Atlas.LoadFile(FKodAtlas::DefaultPath()), EKodStatus::Ok))
@@ -32,6 +40,8 @@ bool FKodScenarioAtlasTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("no fixture polities"), Polities.ContainsByPredicate([](const FKodPolityItem& P) { return P.Name.StartsWith(TEXT("Test")); }));
 	TestFalse(TEXT("no de jure composites"), Polities.ContainsByPredicate([](const FKodPolityItem& P) { return P.Name.StartsWith(TEXT("(")); }));
 	TestTrue(TEXT("quality reconstructed"), Polities.Num() > 0 && Polities[0].Quality == TEXT("reconstructed"));
+	const TSharedRef<SKodScenarioPanel> Panel = SNew(SKodScenarioPanel).ViewModel(VM);
+	TestTrue(TEXT("German name in scenario selection"), KodSlateTest::HasText(Panel, TEXT("Byzantinisches Reich")));
 
 	// Map click on Constantinople (41.0N, 29.0E) selects its ruler.
 	Map->SetYear(1066);
@@ -49,6 +59,7 @@ bool FKodScenarioAtlasTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("ruler is Byzantium"), ClickedName.Contains(TEXT("Byzantine")));
 		TestTrue(TEXT("select ruler"), VM->SelectPolity(ClickedId));
 		TestEqual(TEXT("selected"), VM->GetView().SelectedPolity, ClickedId);
+		TestEqual(TEXT("scenario details keep dataset name"), Panel->GetDetailTexts()[2].ToString(), ClickedName);
 	}
 
 	// Saves reference the atlas dataset and load against it.

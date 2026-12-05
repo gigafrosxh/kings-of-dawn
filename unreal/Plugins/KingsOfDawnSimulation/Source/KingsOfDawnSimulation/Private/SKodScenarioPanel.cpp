@@ -1,5 +1,6 @@
 #include "SKodScenarioPanel.h"
 
+#include "KodHistoricalPolityNames.h"
 #include "KodScenarioViewModel.h"
 #include "KodStyle.h"
 #include "Styling/CoreStyle.h"
@@ -170,7 +171,7 @@ TSharedRef<SWidget> SKodScenarioPanel::BuildPolities()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1.f)
 			[
-				MakeButton(FText::FromString(P.Name), FOnClicked::CreateSP(this, &SKodScenarioPanel::OnPolity, P.Id), V.SelectedPolity == P.Id, !V.bConfirmed)
+				MakeButton(KodHistoricalPolityNames::DisplayName(P.Name), FOnClicked::CreateSP(this, &SKodScenarioPanel::OnPolity, P.Id), V.SelectedPolity == P.Id, !V.bConfirmed)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 2.f, 0.f)
 			[

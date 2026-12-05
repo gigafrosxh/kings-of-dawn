@@ -10,6 +10,7 @@
 #include "KodMarketRegistry.h"
 #include "Widgets/Input/SSlider.h"
 #include "KodGeoEditor.h"
+#include "KodHistoricalPolityNames.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -460,7 +461,7 @@ void SKodAtlasPanel::Construct(const FArguments& InArgs)
 							}
 							const uint32 Id = VM->PolityAtUV(UV, VM->GetLayer() == EKodAtlasLayer::DeJure);
 							const FKodAtlasPolity* Polity = VM->FindPolity(Id);
-							HoverLine->SetText(Polity ? FText::Format(LOCTEXT("MapHoverPolity", "{0} · {1}"), FText::FromString(Polity->Name), FText::FromString(Polity->Source))
+							HoverLine->SetText(Polity ? FText::Format(LOCTEXT("MapHoverPolity", "{0} · {1}"), KodHistoricalPolityNames::DisplayName(Polity->Name), FText::FromString(Polity->Source))
 								: (VM->IsLandAtUV(UV) ? LOCTEXT("MapHoverLand", "Land ohne Staat in den Daten") : LOCTEXT("MapHoverSea", "Meer")));
 						}
 					})
@@ -1022,7 +1023,8 @@ void SKodAtlasPanel::Rebuild()
 		{
 			const TArray<FKodPolityInfo>& All = VM.GetPolityRegistry()->GetPolities();
 			const int32 Active = All.FilterByPredicate([](const FKodPolityInfo& P) { return P.Status != 2; }).Num();
-			StatusLine->SetText(FText::Format(LOCTEXT("StatusStates", "STAATEN · {0} aktive Staaten · {1} Provinzen"), FText::AsNumber(Active), FText::AsNumber(VM.ProvinceIds().Num())));
+			StatusLine->SetText(FText::Format(LOCTEXT("StatusStates", "STAATEN · {0} {0}|plural(one=aktiver Staat,other=aktive Staaten) · {1} {1}|plural(one=Provinz,other=Provinzen)"),
+				Active, VM.ProvinceIds().Num()));
 		}
 		else if (VM.GetMapMode() == EKodAtlasMapMode::Admin && VM.GetGeoEditor())
 		{
