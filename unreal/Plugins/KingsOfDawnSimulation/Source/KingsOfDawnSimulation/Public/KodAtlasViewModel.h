@@ -123,6 +123,7 @@ public:
 	/** Köppen-Geiger symbol, German description and Beck et al. (2023) colour of class 1..30. */
 	static FString ClimateCode(int32 ClassId);
 	static FString ClimateName(int32 ClassId);
+	static FColor TerrainColor(int16 Height);
 	static FColor ClimateColor(int32 ClassId);
 	/** Takes the country index raster (0 = none, 1..N) and countries.json from scripts/build-country-data.py. */
 	bool SetCountryLayer(const TArray<uint8>& CountryIndex, int32 Width, int32 Height, const FString& CountriesJson);
@@ -185,7 +186,7 @@ public:
 	 *  countries (legend order), a stable muted hash colour for all others. */
 	FColor FamilyColor(const FString& Family) const;
 	/** Families leading in the most countries, descending (legend of the culture mode). */
-	TArray<TPair<FString, int32>> GetLeadingFamilies(int32 MaxCount) const;
+	TArray<TPair<FString, int32>> GetLeadingFamilies(int32 MaxCount = MAX_int32) const;
 
 	const TArray<FKodAtlasCell>& GetCells() const { return Cells; }
 	const FKodAtlasYear& GetYearInfo() const { return YearInfo; }

@@ -1,5 +1,7 @@
 #include "KodAtlasViewModel.h"
 
+#include "KodAtlasColors.h"
+
 #include "Dom/JsonObject.h"
 #include "KodGeoEditor.h"
 #include "KodPolityRegistry.h"
@@ -61,30 +63,6 @@ namespace
 	};
 	constexpr int32 NumClimateClasses = UE_ARRAY_COUNT(KoppenClasses);
 
-	FColor TerrainColor(int16 Height)
-	{
-		struct FStop { int32 Height; FColor Color; };
-		static const FStop Stops[] = {
-			{-11000, FColor(3, 8, 20)}, {-6000, FColor(6, 20, 42)}, {-2000, FColor(9, 43, 65)},
-			{-200, FColor(24, 76, 91)}, {0, FColor(46, 105, 91)}, {250, FColor(77, 126, 82)},
-			{900, FColor(126, 137, 91)}, {1800, FColor(157, 133, 111)},
-			{3200, FColor(190, 178, 150)}, {5000, FColor(231, 226, 211)},
-		};
-		for (int32 i = 1; i < UE_ARRAY_COUNT(Stops); ++i)
-		{
-			if (Height <= Stops[i].Height)
-			{
-				const float Alpha = FMath::GetMappedRangeValueClamped(
-					FVector2D(Stops[i - 1].Height, Stops[i].Height), FVector2D(0.f, 1.f), static_cast<float>(Height));
-				const FColor A = Stops[i - 1].Color, B = Stops[i].Color;
-				return FColor(
-					static_cast<uint8>(FMath::Lerp(A.R, B.R, Alpha)),
-					static_cast<uint8>(FMath::Lerp(A.G, B.G, Alpha)),
-					static_cast<uint8>(FMath::Lerp(A.B, B.B, Alpha)), 255);
-			}
-		}
-		return Stops[UE_ARRAY_COUNT(Stops) - 1].Color;
-	}
 }
 
 FKodAtlasViewModel::FKodAtlasViewModel(int32 CurrentYear)
@@ -574,7 +552,7 @@ FColor FKodAtlasViewModel::AdminUnitColor(uint32 Unit) const
 {
 	if (!GeoEditor)
 	{
-		return FColor(168, 158, 128);
+		return KodAtlasColors::NeutralLand;
 	}
 	// Province hue from its id, sub-units differ in brightness so borders stay readable.
 	uint32 Province = Unit;
@@ -707,6 +685,31 @@ void FKodAtlasViewModel::AddRasterSources()
 	}
 }
 
+FColor FKodAtlasViewModel::TerrainColor(int16 Height)
+{
+	struct FStop { int32 Height; FColor Color; };
+	static const FStop Stops[] = {
+		{-11000, FColor(3, 8, 20)}, {-6000, FColor(6, 20, 42)}, {-2000, FColor(9, 43, 65)},
+		{-200, FColor(24, 76, 91)}, {0, FColor(46, 105, 91)}, {250, FColor(77, 126, 82)},
+		{900, FColor(126, 137, 91)}, {1800, FColor(157, 133, 111)},
+		{3200, FColor(190, 178, 150)}, {5000, FColor(231, 226, 211)},
+	};
+	for (int32 i = 1; i < UE_ARRAY_COUNT(Stops); ++i)
+	{
+		if (Height <= Stops[i].Height)
+		{
+			const float Alpha = FMath::GetMappedRangeValueClamped(
+				FVector2D(Stops[i - 1].Height, Stops[i].Height), FVector2D(0.f, 1.f), static_cast<float>(Height));
+			const FColor A = Stops[i - 1].Color, B = Stops[i].Color;
+			return FColor(
+				static_cast<uint8>(FMath::Lerp(A.R, B.R, Alpha)),
+				static_cast<uint8>(FMath::Lerp(A.G, B.G, Alpha)),
+				static_cast<uint8>(FMath::Lerp(A.B, B.B, Alpha)), 255);
+		}
+	}
+	return Stops[UE_ARRAY_COUNT(Stops) - 1].Color;
+}
+
 FString FKodAtlasViewModel::ClimateCode(int32 ClassId)
 {
 	return ClassId >= 1 && ClassId <= NumClimateClasses ? FString(KoppenClasses[ClassId - 1].Code) : FString();
@@ -719,7 +722,7 @@ FString FKodAtlasViewModel::ClimateName(int32 ClassId)
 
 FColor FKodAtlasViewModel::ClimateColor(int32 ClassId)
 {
-	return ClassId >= 1 && ClassId <= NumClimateClasses ? KoppenClasses[ClassId - 1].Color : FColor(26, 46, 68);
+	return ClassId >= 1 && ClassId <= NumClimateClasses ? KoppenClasses[ClassId - 1].Color : KodAtlasColors::Sea;
 }
 
 bool FKodAtlasViewModel::GetClimateClassAtUV(const FVector2D& UV, int32& OutClass) const
@@ -1035,8 +1038,7 @@ void ColorizeMap(const uint32* Ids, const uint8* Land, int32 W, int32 H, uint32 
 	OutPixels.SetNumUninitialized(W * H);
 	const bool bIds = Ids != nullptr;
 	const bool bLand = Land != nullptr;
-	const FColor Sea(26, 46, 68), SeaNearCoast(34, 60, 84), Coast(58, 50, 38), Neutral(168, 158, 128);
-	const FColor Gold(235, 190, 90);
+	using namespace KodAtlasColors;
 	auto IsLand = [&](int32 I) { return !bLand || Land[I] != 0; };
 	auto IdAt = [&](int32 I) { return bIds && IsLand(I) ? Ids[I] : 0u; };
 	// Colour cache: a handful of hundred polities per year.
@@ -1052,7 +1054,7 @@ void ColorizeMap(const uint32* Ids, const uint8* Land, int32 W, int32 H, uint32 
 			FColor C;
 			if (!IsLand(I))
 			{
-				C = (IsLand(R) || IsLand(L) || IsLand(D) || IsLand(U)) ? SeaNearCoast : Sea;
+				C = (IsLand(R) || IsLand(L) || IsLand(D) || IsLand(U)) ? CoastalWater : Sea;
 			}
 			else
 			{
@@ -1060,7 +1062,7 @@ void ColorizeMap(const uint32* Ids, const uint8* Land, int32 W, int32 H, uint32 
 				const uint32 Id = IdAt(I);
 				if (Id == 0)
 				{
-					C = bCoast ? Coast : Neutral;
+					C = bCoast ? Coast : NeutralLand;
 				}
 				else
 				{
@@ -1079,7 +1081,7 @@ void ColorizeMap(const uint32* Ids, const uint8* Land, int32 W, int32 H, uint32 
 					}
 					if (bEdge)
 					{
-						C = bMarked ? Gold : (bCoast ? Coast : FColor(C.R * 2 / 5, C.G * 2 / 5, C.B * 2 / 5));
+						C = bMarked ? Selection : (bCoast ? Coast : PoliticalBorder);
 					}
 				}
 			}
@@ -1099,7 +1101,7 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 	if (MapMode == EKodAtlasMapMode::Climate && HasClimateRaster())
 	{
 		// Nearest class per pixel; sea next to land slightly lighter like the political map.
-		const FColor Sea(26, 46, 68), SeaNearCoast(34, 60, 84);
+		using namespace KodAtlasColors;
 		auto ClassAt = [&](int32 X, int32 Y)
 		{
 			const int32 CX = FMath::Min(ClimateWidth - 1, static_cast<int32>(static_cast<int64>(X) * ClimateWidth / W));
@@ -1116,11 +1118,11 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 				{
 					const bool bNearLand = (X > 0 && ClassAt(X - 1, Y) != 0) || (X + 1 < W && ClassAt(X + 1, Y) != 0)
 						|| (Y > 0 && ClassAt(X, Y - 1) != 0) || (Y + 1 < H && ClassAt(X, Y + 1) != 0);
-					Out = bNearLand ? SeaNearCoast : Sea;
+					Out = bNearLand ? CoastalWater : Sea;
 				}
 				else
 				{
-					Out = KoppenClasses[C - 1].Color;
+					Out = ClimateColor(C);
 				}
 				Out.A = 255;
 				OutPixels[Y * W + X] = Out;
@@ -1151,13 +1153,13 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 			for (int32 X = 0; X < W; ++X)
 			{
 				const int32 Cell = CellAt(X, Y);
-				FColor Out(26, 46, 68);
+				FColor Out = KodAtlasColors::Sea;
 				if (CellLand.IsValidIndex(Cell) && CellLand[Cell] != 0)
 				{
 					const uint32 P = Polity(Cell);
 					const FKodPolityInfo* Info = P ? PolityRegistry->Find(P) : nullptr;
-					Out = Info ? FColor((Info->Color >> 16) & 0xFF, (Info->Color >> 8) & 0xFF, Info->Color & 0xFF)
-						: (Owners[Cell] != 0 ? FColor(205, 198, 176) : FColor(168, 158, 128));
+					Out = Info ? KodAtlasColors::State(Info->Color)
+						: (Owners[Cell] != 0 ? KodAtlasColors::ProvinceWithoutState : KodAtlasColors::NeutralLand);
 					const int32 Right = X + 1 < W ? CellAt(X + 1, Y) : Cell, Down = Y + 1 < H ? CellAt(X, Y + 1) : Cell;
 					if ((Right != Cell && Polity(Right) != P) || (Down != Cell && Polity(Down) != P))
 					{
@@ -1180,7 +1182,7 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 		const int32 GC = GeoEditor->GetCols(), GR = GeoEditor->GetRows();
 		const TArray<uint32>& Owners = GeoEditor->GetOwners();
 		const TArray<uint8>& CellLand = GeoEditor->GetLand();
-		const FColor Sea(26, 46, 68), Unknown(168, 158, 128), Gold(235, 190, 90);
+		using namespace KodAtlasColors;
 		TMap<uint32, FColor> UnitColors;
 		auto CellAt = [&](int32 X, int32 Y)
 		{
@@ -1200,12 +1202,12 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 				else
 				{
 					const uint32 Owner = Owners.IsValidIndex(Cell) ? Owners[Cell] : 0;
-					Out = Owner == 0 ? Unknown : (UnitColors.Contains(Owner) ? UnitColors[Owner] : UnitColors.Add(Owner, AdminUnitColor(Owner)));
+					Out = Owner == 0 ? NeutralLand : (UnitColors.Contains(Owner) ? UnitColors[Owner] : UnitColors.Add(Owner, AdminUnitColor(Owner)));
 					const int32 Right = X + 1 < W ? CellAt(X + 1, Y) : Cell, Down = Y + 1 < H ? CellAt(X, Y + 1) : Cell;
 					const bool bBorder = (Owners.IsValidIndex(Right) && Owners[Right] != Owner) || (Owners.IsValidIndex(Down) && Owners[Down] != Owner);
 					if (GeoEditor->IsSelected(Cell))
 					{
-						Out = FColor((Out.R + Gold.R * 2) / 3, (Out.G + Gold.G * 2) / 3, (Out.B + Gold.B * 2) / 3);
+						Out = FColor((Out.R + Selection.R * 2) / 3, (Out.G + Selection.G * 2) / 3, (Out.B + Selection.B * 2) / 3);
 					}
 					if (bBorder)
 					{
@@ -1225,7 +1227,7 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 		// a value stays neutral grey, sea as in the other modes.
 		const int32 DataYear = GetEconomyDataYear();
 		TArray<FColor> CountryColor;
-		CountryColor.Init(FColor(120, 120, 120), Countries.Num() + 1);
+		CountryColor.Init(KodAtlasColors::NoData, Countries.Num() + 1);
 		for (int32 i = 0; i < Countries.Num(); ++i)
 		{
 			if (MapMode == EKodAtlasMapMode::Culture)
@@ -1240,7 +1242,6 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 				CountryColor[i + 1] = GdpClassColor(GdpClass(*Value));
 			}
 		}
-		const FColor Sea(26, 46, 68), SeaNearCoast(34, 60, 84), NoData(120, 120, 120);
 		const bool bLand = Land.Num() == W * H;
 		auto IndexAt = [&](int32 X, int32 Y)
 		{
@@ -1266,13 +1267,13 @@ void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, i
 				}
 				else if (IsLand(X, Y))
 				{
-					Out = NoData;
+					Out = KodAtlasColors::NoData;
 				}
 				else
 				{
 					const bool bNearLand = (X > 0 && IsLand(X - 1, Y)) || (X + 1 < W && IsLand(X + 1, Y))
 						|| (Y > 0 && IsLand(X, Y - 1)) || (Y + 1 < H && IsLand(X, Y + 1));
-					Out = bNearLand ? SeaNearCoast : Sea;
+					Out = bNearLand ? KodAtlasColors::CoastalWater : KodAtlasColors::Sea;
 				}
 				Out.A = 255;
 				OutPixels[Y * W + X] = Out;

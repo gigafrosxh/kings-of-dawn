@@ -62,6 +62,8 @@ bool FKodConstitutionUiTest::RunTest(const FString& Parameters)
 	// Federal republic (template 4); a second constitution is refused.
 	TestTrue(TEXT("establish"), Consts->Establish(State, 4));
 	TestFalse(TEXT("only one constitution"), Consts->Establish(State, 0));
+	TestEqual(TEXT("unmapped conflict uses German fallback"), Consts->GetMessage().ToString(),
+		FString(TEXT("Die Verfassungsaktion steht im Konflikt mit dem aktuellen Stand.")));
 	const FKodConstitutionInfo* C = Consts->Find(State);
 	if (!TestNotNull(TEXT("constitution"), C))
 	{
@@ -80,6 +82,8 @@ bool FKodConstitutionUiTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("67 % not reached"), Consts->MayOrgan(State, KodOrgan::HeadOfState, 2));
 	TestTrue(TEXT("propose again"), Consts->Propose(State, KodOrgan::Legislature, FKodConstChange::Grant(KodOrgan::HeadOfState, 2), &A));
 	TestFalse(TEXT("votes must match procedure"), Consts->Decide(A, 80, -1));
+	TestEqual(TEXT("procedure error is localized"), Consts->GetMessage().ToString(),
+		FString(TEXT("Die angegebenen Abstimmungen passen nicht zum Reformverfahren.")));
 	TestTrue(TEXT("decide (adopted)"), Consts->Decide(A, 80, 55));
 	TestTrue(TEXT("adopted power"), Consts->MayOrgan(State, KodOrgan::HeadOfState, 2));
 

@@ -1,5 +1,6 @@
 #include "SKodAtlasPanel.h"
 
+#include "KodAtlasColors.h"
 #include "KodAtlasViewModel.h"
 #include "KodConstitutionRegistry.h"
 #include "KodAdministrationRegistry.h"
@@ -620,6 +621,10 @@ TArray<FText> SKodAtlasPanel::GetDetailTexts() const
 			? FText::Format(LOCTEXT("StateCounts", "{0} Staaten im Spielstand"), FText::AsNumber(VM.GetPolityRegistry()->GetPolities().FilterByPredicate([](const FKodPolityInfo& P) { return P.Status != 2; }).Num()))
 		: VM.GetMapMode() == EKodAtlasMapMode::Admin && VM.GetGeoEditor()
 			? FText::Format(LOCTEXT("UnitCounts", "{0} Verwaltungseinheiten"), FText::AsNumber(VM.GetGeoEditor()->GetUnits().Num()))
+		: VM.GetMapMode() == EKodAtlasMapMode::Terrain
+			? LOCTEXT("TerrainContents", "Geländehöhen und Meerestiefen")
+		: VM.GetMapMode() == EKodAtlasMapMode::Climate
+			? LOCTEXT("ClimateContents", "Köppen-Geiger-Klimaklassen")
 		: VM.GetMapMode() == EKodAtlasMapMode::Economy || VM.GetMapMode() == EKodAtlasMapMode::Culture
 			? FText::Format(LOCTEXT("CountryCounts", "{0} heutige Staaten mit Wert"), CountriesWithValue(VM))
 			: FText::Format(LOCTEXT("Counts", "{0} Staaten · {1} Zellen · {2} Überlappungen"), Y.Polities, Y.OwnedCells, Y.ConflictCells),
@@ -863,14 +868,14 @@ void SKodAtlasPanel::Rebuild()
 		+ SVerticalBox::Slot().AutoHeight()[Row(LOCTEXT("Content", "Inhalt"), D[4])])];
 
 	// The legend follows the active map mode and its displayed values.
-	auto LegendRow = [](const FText& Label, const FSlateColor& Color)
+	auto LegendRow = [](const FText& Label, FColor Color)
 	{
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(2.f, 3.f)
 			[
 				SNew(SBox).WidthOverride(18.f).HeightOverride(10.f)
 				[
-					SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(Color).Padding(0.f)
+					SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(FSlateColor(FLinearColor::FromSRGBColor(Color))).Padding(0.f)
 				]
 			]
 			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(5.f, 2.f)
@@ -878,93 +883,98 @@ void SKodAtlasPanel::Rebuild()
 				SNew(STextBlock).Text(Label).Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::Text)
 			];
 	};
-	// Only colours the active mode draws (#95): terrain has its own sea levels, and neither
-	// terrain nor climate draws the neutral land colour.
+	using namespace KodAtlasColors;
+	const EKodAtlasMapMode Mode = VM.GetMapMode();
 	TSharedRef<SVerticalBox> Legend = SNew(SVerticalBox);
-	if (VM.GetMapMode() != EKodAtlasMapMode::Terrain)
+	if (Mode != EKodAtlasMapMode::Terrain)
 	{
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendSea", "Meer / Küste"), FSlateColor(FLinearColor(0.13f, 0.22f, 0.32f, 1.f)))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendOpenSea", "Meer"), Sea)];
+		if (Mode != EKodAtlasMapMode::States && Mode != EKodAtlasMapMode::Admin)
+		{
+			Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendCoastalWater", "Küstengewässer"), CoastalWater)];
+		}
 	}
-	if (VM.GetMapMode() == EKodAtlasMapMode::Political || VM.GetMapMode() == EKodAtlasMapMode::LandAndSea)
+	if (Mode == EKodAtlasMapMode::Political || Mode == EKodAtlasMapMode::LandAndSea)
 	{
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendNeutral", "Land ohne erfassten Staat"), FSlateColor(FLinearColor(0.66f, 0.62f, 0.50f, 1.f)))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendLandCoast", "Küstenlinie"), Coast)];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendNeutral", "Land ohne erfassten Staat"), NeutralLand)];
 	}
-	if (VM.GetMapMode() == EKodAtlasMapMode::Political)
+	if (Mode == EKodAtlasMapMode::Political)
 	{
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendBorder", "Staatsgrenze"), FSlateColor(FLinearColor(0.20f, 0.19f, 0.17f, 1.f)))];
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendSelected", "Auswahl / Hervorhebung"), KodStyle::Brass)];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendBorder", "Staatsgrenze"), PoliticalBorder)];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("LegendSelected", "Auswahl / Hervorhebung"), Selection)];
 	}
-	else if (VM.GetMapMode() == EKodAtlasMapMode::LandAndSea)
+	else if (Mode == EKodAtlasMapMode::LandAndSea)
 	{
 		Legend->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
 			.Text(LOCTEXT("NoElevationData", "Keine Geländehöhen in dieser Version."))
 			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
 	}
-	else if (VM.GetMapMode() == EKodAtlasMapMode::Climate)
+	else if (Mode == EKodAtlasMapMode::Climate)
 	{
 		// Main Köppen groups with a representative class colour; hover names the exact class.
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateA", "A · tropisch"), FSlateColor(FLinearColor(FKodAtlasViewModel::ClimateColor(3))))];
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateB", "B · trocken"), FSlateColor(FLinearColor(FKodAtlasViewModel::ClimateColor(4))))];
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateC", "C · gemäßigt"), FSlateColor(FLinearColor(FKodAtlasViewModel::ClimateColor(15))))];
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateD", "D · kalt"), FSlateColor(FLinearColor(FKodAtlasViewModel::ClimateColor(26))))];
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateE", "E · polar"), FSlateColor(FLinearColor(FKodAtlasViewModel::ClimateColor(29))))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateA", "A · tropisch"), FKodAtlasViewModel::ClimateColor(3))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateB", "B · trocken"), FKodAtlasViewModel::ClimateColor(4))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateC", "C · gemäßigt"), FKodAtlasViewModel::ClimateColor(15))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateD", "D · kalt"), FKodAtlasViewModel::ClimateColor(26))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("ClimateE", "E · polar"), FKodAtlasViewModel::ClimateColor(29))];
 		Legend->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
 			.Text(LOCTEXT("ClimateNote", "Heutiges Klima (1991–2020), keine historische Rekonstruktion. Hover zeigt die Köppen-Geiger-Klasse."))
 			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
 	}
-	else if (VM.GetMapMode() == EKodAtlasMapMode::Economy)
+	else if (Mode == EKodAtlasMapMode::Economy)
 	{
 		const FText Labels[] = {LOCTEXT("Gdp0", "unter 1.000 $"), LOCTEXT("Gdp1", "1.000 bis 3.000 $"), LOCTEXT("Gdp2", "3.000 bis 10.000 $"),
 			LOCTEXT("Gdp3", "10.000 bis 30.000 $"), LOCTEXT("Gdp4", "ab 30.000 $")};
 		for (int32 Class = 0; Class < 5; ++Class)
 		{
-			Legend->AddSlot().AutoHeight()[LegendRow(Labels[Class], FSlateColor(FLinearColor(FKodAtlasViewModel::GdpClassColor(Class))))];
+			Legend->AddSlot().AutoHeight()[LegendRow(Labels[Class], FKodAtlasViewModel::GdpClassColor(Class))];
 		}
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("GdpNoData", "kein Wert für dieses Jahr"), FSlateColor(FLinearColor(FColor(120, 120, 120))))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("GdpNoData", "kein Wert für dieses Jahr"), NoData)];
 		Legend->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
 			.Text(LOCTEXT("EconomyNote", "BIP pro Kopf in internationalen Dollar von 2011 (Maddison Project Database 2023). Heutige Staatsgrenzen, keine historischen Staaten. Gezeigt wird das letzte veröffentlichte Jahr bis zum gewählten Jahr."))
 			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
 	}
-	else if (VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetPolityRegistry())
+	else if (Mode == EKodAtlasMapMode::States && VM.GetPolityRegistry())
 	{
 		for (const FKodPolityInfo& P : VM.GetPolityRegistry()->GetPolities())
 		{
 			if (P.Status == 2) continue;
 			Legend->AddSlot().AutoHeight()[LegendRow(FText::Format(LOCTEXT("StateLegend", "{0} ({1})"), FText::FromString(P.Name), FKodPolityRegistry::StatusName(P.Status)),
-				FSlateColor(FLinearColor(FColor((P.Color >> 16) & 0xFF, (P.Color >> 8) & 0xFF, P.Color & 0xFF))))];
+				KodAtlasColors::State(P.Color))];
 		}
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("StateNoPolity", "Provinz ohne Staat"), FSlateColor(FLinearColor(FColor(205, 198, 176))))];
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("StateNoProvince", "Land ohne Provinz"), FSlateColor(FLinearColor(FColor(168, 158, 128))))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("StateNoPolity", "Provinz ohne Staat"), ProvinceWithoutState)];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("StateNoProvince", "Land ohne Provinz"), NeutralLand)];
 		Legend->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
 			.Text(LOCTEXT("StatesNote", "Staaten des Spielstands auf den Provinzen des Provinzeditors. Klick wählt Provinz und Staat. Besitz und Anerkennung sind getrennt."))
 			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
 	}
-	else if (VM.GetMapMode() == EKodAtlasMapMode::Admin)
+	else if (Mode == EKodAtlasMapMode::Admin)
 	{
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("AdminUnknown", "Landzelle, Status unbekannt"), FSlateColor(FLinearColor(FColor(168, 158, 128))))];
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("AdminSelected", "Auswahl"), KodStyle::Brass)];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("AdminUnknown", "Landzelle, Status unbekannt"), NeutralLand)];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("AdminSelectedTint", "Farbton der Auswahl"), Selection)];
 		Legend->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
 			.Text(LOCTEXT("AdminNote", "Farbton je Provinz, Helligkeit je Bezirk/Gemeinde, dunkle Linie = Einheitsgrenze. Klick wählt Zellen (1° × 1°). Bevölkerung und Bestände sind noch 0: keine Datenquelle."))
 			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
 	}
-	else if (VM.GetMapMode() == EKodAtlasMapMode::Culture)
+	else if (Mode == EKodAtlasMapMode::Culture)
 	{
-		for (const TPair<FString, int32>& F : VM.GetLeadingFamilies(8))
+		for (const TPair<FString, int32>& F : VM.GetLeadingFamilies())
 		{
-			Legend->AddSlot().AutoHeight()[LegendRow(FText::Format(LOCTEXT("FamilyLead", "{0} ({1} Staaten)"), FText::FromString(F.Key), FText::AsNumber(F.Value)),
-				FSlateColor(FLinearColor(VM.FamilyColor(F.Key))))];
+			Legend->AddSlot().AutoHeight()[LegendRow(FText::Format(LOCTEXT("FamilyLeadCount", "{0} ({1} {1}|plural(one=Staat,other=Staaten))"), FText::FromString(F.Key), FText::AsNumber(F.Value)),
+				VM.FamilyColor(F.Key))];
 		}
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("FamilyNoData", "keine Sprachen zugeordnet"), FSlateColor(FLinearColor(FColor(120, 120, 120))))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("FamilyNoData", "keine Sprachen zugeordnet"), NoData)];
 		Legend->AddSlot().AutoHeight().Padding(2.f, 3.f)[SNew(STextBlock)
-			.Text(LOCTEXT("CultureNote", "Farbe = Sprachfamilie mit den meisten Sprachen im heutigen Staat laut Glottolog. Gezählt werden Sprachen, nicht Sprecher; keine historische Verbreitung. Hover nennt die drei größten Familien."))
+			.Text(LOCTEXT("CultureNote", "Farbe = Sprachfamilie mit den meisten Sprachen im heutigen Staat laut Glottolog. Gezählt werden Sprachen, nicht Sprecher; keine historische Verbreitung. Dunklere Linien markieren Staatsgrenzen. Hover nennt die drei größten Familien."))
 			.Font(KodStyle::Font(9)).ColorAndOpacity(KodStyle::TextDim).AutoWrapText(true)];
 	}
 	else
 	{
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainDeep", "Tiefsee (< −2.000 m)"), FSlateColor(FLinearColor(FColor(9, 43, 65))))];
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainCoast", "Küste / Tiefland (−200 bis 250 m)"), FSlateColor(FLinearColor(FColor(46, 105, 91))))];
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainHighland", "Hochland (900 bis 1.800 m)"), FSlateColor(FLinearColor(FColor(157, 133, 111))))];
-		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainMountains", "Gebirge (> 3.200 m)"), FSlateColor(FLinearColor(FColor(231, 226, 211))))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainDeep", "Tiefsee (< −2.000 m)"), FKodAtlasViewModel::TerrainColor(-2000))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainCoast", "Küste / Tiefland (−200 bis 250 m)"), FKodAtlasViewModel::TerrainColor(0))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainHighland", "Hochland (900 bis 1.800 m)"), FKodAtlasViewModel::TerrainColor(1800))];
+		Legend->AddSlot().AutoHeight()[LegendRow(LOCTEXT("TerrainMountains", "Gebirge (> 3.200 m)"), FKodAtlasViewModel::TerrainColor(5000))];
 	}
 	Side->AddSlot().AutoHeight()[Section(LOCTEXT("Legend", "Legende"), Legend)];
 
@@ -2827,7 +2837,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildLegislationPanel() const
 			}
 			return bOk;
 		};
-		Actions->AddSlot(0, 0)[MakeButton(bDraft ? LOCTEXT("LEdit", "Entwurf bearbeiten") : LOCTEXT("LNew", "Neuer Entwurf"), WithReg([Save](FKodLegislationRegistry& X) { Save(X); }))];
+		Actions->AddSlot(0, 0)[MakeButton(bDraft ? LOCTEXT("LEdit", "Entwurf bearbeiten") : LOCTEXT("LSaveNewDraft", "Eingaben als Entwurf speichern"), WithReg([Save](FKodLegislationRegistry& X) { Save(X); }))];
 		// A draft is saved and introduced by the legislature before the vote.
 		const FKodConstitutionRegistry* Con = VM.GetConstitutionRegistry();
 		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("LVote", "Abstimmung"), WithReg([Self, Save, Con, LawId, bDraft, bIntroduced](FKodLegislationRegistry& X)
@@ -2844,7 +2854,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildLegislationPanel() const
 		}), bLegPreview)];
 		if (bDraft || !Law)
 		{
-			Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("LNewDraft", "Neuer Entwurf"), WithReg([Self, PolityId](FKodLegislationRegistry& X)
+			Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("LNewDraftDefaultTitle", "Entwurf mit Standardtitel anlegen"), WithReg([Self, PolityId](FKodLegislationRegistry& X)
 			{
 				uint32 Id = 0;
 				if (X.Draft(PolityId, TEXT("Neues Gesetz"), Self->LegClauses(), TArray<uint32>(), X.GetYear() + Self->LegYearOffset, Self->LegMonth, 1, &Id))
@@ -3876,7 +3886,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildMarketPanel() const
 			const FKodCommoditySituation* S = V.Situation(C.Id);
 			Box->AddSlot().AutoHeight()[Row(FText::FromString(C.Name), Price(S ? S->Price : C.BasePrice, C.Unit))];
 		}
-		Box->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("MktDemand", "Nachfrage {0}"), SelC ? FText::FromString(SelC->Name) : FText::GetEmpty()), R::UnitsText(SelS ? SelS->Demand : 0, SelUnit))];
+		Box->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("MktCurrentDemand", "Nachfrage {0} (laufender Monat)"), SelC ? FText::FromString(SelC->Name) : FText::GetEmpty()), R::UnitsText(SelS ? SelS->Demand : 0, SelUnit))];
 		Box->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("MktStock", "Lagerbestand {0}"), SelC ? FText::FromString(SelC->Name) : FText::GetEmpty()), R::UnitsText(SelS ? SelS->Stock : 0, SelUnit),
 			SelS && SelS->Last.Unmet > 0)];
 		if (SelS && SelS->Last.Unmet > 0)
@@ -3975,7 +3985,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildMarketPanel() const
 			const bool bClosed = B.Closing >= 0;
 			const FText None = FText::FromString(TEXT("–"));
 			auto Units = [&SelUnit](uint64 N) { return R::UnitsText(N, SelUnit); };
-			Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktSupplyDemand", "Angebot / Nachfrage (laufend)"), FText::Format(LOCTEXT("MktSD", "{0} / {1}"), Units(SelS->Supply), Units(SelS->Demand)))];
+			Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktCurrentSupplyDemand", "Angebot / Nachfrage (laufender Monat)"), FText::Format(LOCTEXT("MktSD", "{0} / {1}"), Units(SelS->Supply), Units(SelS->Demand)))];
 			Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktOpening", "Anfangsbestand Vormonat"), bClosed ? Units(B.Opening + B.Seeded) : None)];
 			Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktProduced", "Produktion / Import"), bClosed ? FText::Format(LOCTEXT("MktPI", "{0} / {1}"), Units(B.Produced), Units(B.Imported)) : None)];
 			Box->AddSlot().AutoHeight()[Row(LOCTEXT("MktShipped", "Zulieferung / Versand"), bClosed ? FText::Format(LOCTEXT("MktIO", "{0} / {1}"), Units(B.ShippedIn), Units(B.ShippedOut)) : None)];
