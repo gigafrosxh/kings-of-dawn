@@ -7,6 +7,7 @@
 #include "GameFramework/PlayerController.h"
 #include "KingsOfDawnSimulationLog.h"
 #include "KodAtlas.h"
+#include "KodAtlasStartupChecks.h"
 #include "KodAtlasViewModel.h"
 #include "KodGeoEditor.h"
 #include "KodConstitutionRegistry.h"
@@ -26,6 +27,67 @@
 #include "Misc/Paths.h"
 #include "SKodAtlasPanel.h"
 #include "TimerManager.h"
+
+bool KodAtlasStartupChecks::SeedConstitution(FKodConstitutionRegistry& Constitutions, uint32 State)
+{
+	uint32 Amendment = 0;
+	if (!Constitutions.Establish(State, 4)
+		|| !Constitutions.Propose(State, KodOrgan::Legislature,
+			FKodConstChange::AddArticle(TEXT("Neutralität"), TEXT("Der Staat tritt keinem militärischen Bündnis bei.")), &Amendment))
+	{
+		return false;
+	}
+
+	const FKodConstitutionInfo* Constitution = Constitutions.Find(State);
+	const FKodAmendmentInfo* Proposal = Constitution ? Constitution->Amendments.FindByPredicate(
+		[Amendment](const FKodAmendmentInfo& Info) { return Info.Id == Amendment; }) : nullptr;
+	if (!Proposal)
+	{
+		return false;
+	}
+	const FKodProcedure& Procedure = Proposal->Procedure;
+	const int32 Legislature = (Procedure.Kind == 1 || Procedure.Kind == 3) ? 72 : -1;
+	const int32 Referendum = (Procedure.Kind == 2 || Procedure.Kind == 3) ? 58 : -1;
+	return Constitutions.Decide(Amendment, Legislature, Referendum);
+}
+
+bool KodAtlasStartupChecks::SeedLegislation(FKodLegislationRegistry& Legislation, const FKodConstitutionRegistry* Constitution, uint32 State)
+{
+	const int32 Year = Legislation.GetYear();
+	auto Clause = [](uint8 Parameter, int64 Value, uint8 Addressee, uint8 Enforcement)
+	{
+		FKodLawClauseInfo Info;
+		Info.Parameter = Parameter;
+		Info.Value = Value;
+		Info.Addressee = Addressee;
+		Info.Enforcement = Enforcement;
+		return Info;
+	};
+	const TArray<FKodLawClauseInfo> Clauses = {
+		Clause(KodLawParam::IncomeTax, 25, 5, 80),
+		Clause(KodLawParam::MinimumWage, 8, 2, 60),
+		Clause(KodLawParam::Schooling, 8, 3, 70),
+		Clause(KodLawParam::Conscription, 6, 4, 90),
+	};
+	const FString Title = TEXT("Arbeits- und Steuergesetz");
+	uint32 Law = 0;
+	if (!Legislation.Draft(State, Title, Clauses, {}, Year, 7, 1, &Law))
+	{
+		if (!Legislation.SetSandbox(true, TEXT("Startprüfung -KodLegislationCheck: Klauseln vor ihrer Epoche"))
+			|| !Legislation.Draft(State, Title, Clauses, {}, Year, 7, 1, &Law))
+		{
+			return false;
+		}
+	}
+
+	if (!Legislation.Introduce(Constitution, Law, KodOrgan::Legislature)
+		|| !Legislation.Vote(Law, 120, 80, 5))
+	{
+		return false;
+	}
+
+	return Legislation.Draft(State, TEXT("Schulgesetz-Novelle"), {Clause(KodLawParam::Schooling, 9, 3, 70)}, {Law}, Year + 1, 9, 1);
+}
 
 void UKodAtlasViewSubsystem::PlayerControllerChanged(APlayerController* NewPlayerController)
 {
@@ -171,13 +233,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						{
 							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
 						}
-						const uint32 State = Polities->GetActive();
-						uint32 Amendment = 0;
-						if (Constitutions->Establish(State, 4)
-							&& Constitutions->Propose(State, KodOrgan::Legislature, FKodConstChange::AddArticle(TEXT("Neutralität"), TEXT("Der Staat tritt keinem militärischen Bündnis bei.")), &Amendment))
-						{
-							Constitutions->Decide(Amendment, 72, 58);
-						}
+						KodAtlasStartupChecks::SeedConstitution(*Constitutions, Polities->GetActive());
 					}
 				}
 				TSharedPtr<FKodAdministrationRegistry> Administration = MakeShared<FKodAdministrationRegistry>();
@@ -236,8 +292,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 				{
 					ViewModel->SetLegislationRegistry(Legislation);
 					// Packaged-game check of F-10: -KodLegislationCheck founds an exile polity (if none) with a
-					// federal constitution and a civil service, passes a law from 1 July of the year (income
-					// tax, minimum wage, schooling, conscription) and leaves a second draft for the panel.
+					// federal constitution and a civil service, seeds a law effective 1 July and a second draft.
 					if (FParse::Param(FCommandLine::Get(), TEXT("KodLegislationCheck")))
 					{
 						if (!Polities->Find(Polities->GetActive()))
@@ -245,7 +300,6 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
 						}
 						const uint32 State = Polities->GetActive();
-						const int32 CheckYear = ViewModel->GetYear();
 						FKodConstitutionRegistry* Con = ViewModel->GetConstitutionRegistry();
 						if (Con && !Con->Find(State))
 						{
@@ -261,23 +315,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 								Adm->SetBudget(Ministry, 18400 * 1000);
 							}
 						}
-						auto Clause = [](uint8 Param, int64 Value, uint8 Addressee, uint8 Enforcement)
-						{
-							FKodLawClauseInfo C;
-							C.Parameter = Param;
-							C.Value = Value;
-							C.Addressee = Addressee;
-							C.Enforcement = Enforcement;
-							return C;
-						};
-						uint32 Law = 0;
-						if (Legislation->Draft(State, TEXT("Arbeits- und Steuergesetz"), {Clause(KodLawParam::IncomeTax, 25, 5, 80), Clause(KodLawParam::MinimumWage, 8, 2, 60),
-							Clause(KodLawParam::Schooling, 8, 3, 70), Clause(KodLawParam::Conscription, 6, 4, 90)}, {}, CheckYear, 7, 1, &Law)
-							&& Legislation->Introduce(Con, Law, KodOrgan::Legislature))
-						{
-							Legislation->Vote(Law, 120, 80, 5);
-						}
-						Legislation->Draft(State, TEXT("Schulgesetz-Novelle"), {Clause(KodLawParam::Schooling, 9, 3, 70)}, {Law}, CheckYear + 1, 9, 1);
+						KodAtlasStartupChecks::SeedLegislation(*Legislation, Con, State);
 					}
 				}
 				TSharedPtr<FKodBudgetRegistry> Budget = MakeShared<FKodBudgetRegistry>();
