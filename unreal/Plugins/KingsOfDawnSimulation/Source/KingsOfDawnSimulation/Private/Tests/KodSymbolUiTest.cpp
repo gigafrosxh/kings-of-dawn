@@ -1,6 +1,8 @@
+#include "KodAtlasStartupChecks.h"
 #include "KodAtlasViewModel.h"
 #include "KodGeoEditor.h"
 #include "KodPolityRegistry.h"
+#include "KodSlateTestUtils.h"
 #include "KodSymbolRegistry.h"
 #include "Misc/AutomationTest.h"
 #include "Framework/Application/SlateApplication.h"
@@ -8,6 +10,37 @@
 #include "SKodAtlasPanel.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodSymbolStartupCheckTest, "KingsOfDawn.Atlas.StartupCheck.Symbols",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FKodSymbolStartupCheckTest::RunTest(const FString& Parameters)
+{
+	const TSharedRef<FKodGeoEditor> Geo = MakeShared<FKodGeoEditor>();
+	const TSharedRef<FKodPolityRegistry> Polities = MakeShared<FKodPolityRegistry>();
+	const TSharedRef<FKodSymbolRegistry> Symbols = MakeShared<FKodSymbolRegistry>();
+	FKodAtlas Atlas;
+	if (!TestEqual(TEXT("load shipped atlas"), Atlas.LoadFile(FKodAtlas::DefaultPath()), EKodStatus::Ok)
+		|| !TestTrue(TEXT("create registries"), Geo->CreateSeed(false) && Polities->Create() && Symbols->Create())
+		|| !TestTrue(TEXT("seed symbol check"), KodAtlasStartupChecks::SeedSymbols(*Polities, *Symbols)))
+	{
+		return false;
+	}
+	const uint32 State = Polities->GetActive();
+	TestTrue(TEXT("identity tab selected"), Polities->GetTab() == EKodPolityTab::Identity);
+	TestFalse(TEXT("seeded flag renders"), Symbols->Render(State, 0, 60, 40).IsEmpty());
+	TestFalse(TEXT("seeded coat of arms renders"), Symbols->Render(State, 1, 50, 60).IsEmpty());
+
+	const TSharedRef<FKodAtlasViewModel> VM = MakeShared<FKodAtlasViewModel>(2026);
+	TestTrue(TEXT("atlas init"), VM->Initialize(MoveTemp(Atlas), 476));
+	VM->SetGeoEditor(Geo);
+	VM->SetPolityRegistry(Polities);
+	VM->SetSymbolRegistry(Symbols);
+	VM->SetMapMode(EKodAtlasMapMode::States);
+	const TSharedRef<SKodAtlasPanel> Panel = SNew(SKodAtlasPanel).ViewModel(VM);
+	TestTrue(TEXT("identity tab content visible"), KodSlateTest::HasText(Panel, TEXT("Identität speichern")));
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodSymbolUiTest, "KingsOfDawn.Symbol.EditorUi",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)

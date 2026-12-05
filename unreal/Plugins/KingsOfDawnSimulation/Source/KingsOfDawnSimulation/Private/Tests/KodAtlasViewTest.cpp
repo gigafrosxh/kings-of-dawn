@@ -4,7 +4,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Internationalization/Internationalization.h"
 #include "KodSlateTestUtils.h"
+#include "Misc/App.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Widgets/Layout/SBorder.h"
 
 namespace
@@ -31,6 +34,20 @@ namespace
 		}
 		return {};
 	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodGermanNumberTest, "KingsOfDawn.Ui.GermanNumberFormatting",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FKodGermanNumberTest::RunTest(const FString& Parameters)
+{
+	FString Locale;
+	GConfig->GetString(TEXT("Internationalization"), TEXT("Locale"), Locale, GGameIni);
+	TestEqual(TEXT("configured game locale"), Locale, FString(TEXT("de")));
+	// The editor keeps its own locale. Game clients must pick up the configured locale at startup.
+	const FCulturePtr TargetCulture = FApp::IsGame() ? FCulturePtr() : FInternationalization::Get().GetCulture(Locale);
+	TestEqual(TEXT("German thousands separator"), FText::AsNumber(28154, nullptr, TargetCulture).ToString(), FString(TEXT("28.154")));
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodAtlasViewTest, "KingsOfDawn.Atlas.MapView",
@@ -267,6 +284,23 @@ bool FKodAtlasViewTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Rome is Roman"), RomeRuler->Name.Contains(TEXT("Roman")));
 	}
 	TestEqual(TEXT("polity under cursor"), VM->PolityAtUV(UV(12.5, 41.9)), AtRome);
+	if (RomeRuler)
+	{
+		const TSharedRef<SKodAtlasPanel> HoverPanel = SNew(SKodAtlasPanel).ViewModel(VM);
+		const TSharedPtr<SWidget> Map = KodSlateTest::FindWidget(HoverPanel, [](const TSharedRef<SWidget>& Widget)
+		{
+			return Widget->GetType() == TEXT("SKodAtlasMap");
+		});
+		if (TestTrue(TEXT("atlas map widget"), Map.IsValid()))
+		{
+			const FVector2D Position = UV(12.5, 41.9) * Size;
+			const FPointerEvent Move(0, Position, Position, {}, EKeys::Invalid, 0.f, FModifierKeysState());
+			Map->OnMouseMove(FGeometry::MakeRoot(Size, FSlateLayoutTransform()), Move);
+			TestTrue(TEXT("German name and source in map hover"),
+				KodSlateTest::HasText(HoverPanel, FString(TEXT("Römisches Reich · ")) + RomeRuler->Source));
+			TestEqual(TEXT("selection details keep dataset name"), HoverPanel->GetSelectionTexts()[1].ToString(), RomeRuler->Name);
+		}
+	}
 	VM->SetYear(476);
 
 	// Panel texts.

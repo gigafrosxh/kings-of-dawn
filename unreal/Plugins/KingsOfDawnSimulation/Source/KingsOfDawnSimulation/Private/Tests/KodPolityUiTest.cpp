@@ -1,6 +1,7 @@
 #include "KodAtlasViewModel.h"
 #include "KodGeoEditor.h"
 #include "KodPolityRegistry.h"
+#include "KodSlateTestUtils.h"
 #include "Misc/AutomationTest.h"
 #include "SKodAtlasPanel.h"
 
@@ -18,7 +19,19 @@ bool FKodPolityUiTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+
+	TSharedRef<FKodAtlasViewModel> VM = MakeShared<FKodAtlasViewModel>(2026);
+	FKodAtlas Atlas;
+	Atlas.LoadFile(FKodAtlas::DefaultPath());
+	VM->Initialize(MoveTemp(Atlas), 1936);
+	VM->SetGeoEditor(Geo);
+	VM->SetPolityRegistry(Reg);
+	VM->SetMapMode(EKodAtlasMapMode::States);
+	TSharedRef<SKodAtlasPanel> Panel = SNew(SKodAtlasPanel).ViewModel(VM);
+	TestTrue(TEXT("empty states footer"), KodSlateTest::HasText(Panel, TEXT("STAATEN · 0 aktive Staaten · 0 Provinzen")));
+
 	Geo->CreateUnit(1, TEXT("Westmark"), 0);
+	TestTrue(TEXT("singular province in footer"), KodSlateTest::HasText(Panel, TEXT("STAATEN · 0 aktive Staaten · 1 Provinz")));
 	const uint32 West = Geo->GetActiveUnit();
 	Geo->ToggleCell(0);
 	Geo->ToggleCell(1);
@@ -28,21 +41,17 @@ bool FKodPolityUiTest::RunTest(const FString& Parameters)
 	Geo->ToggleCell(4);
 	Geo->AssignSelection();
 
-	TSharedRef<FKodAtlasViewModel> VM = MakeShared<FKodAtlasViewModel>(2026);
-	FKodAtlas Atlas;
-	Atlas.LoadFile(FKodAtlas::DefaultPath());
-	VM->Initialize(MoveTemp(Atlas), 1936);
-	VM->SetGeoEditor(Geo);
-	VM->SetPolityRegistry(Reg);
 	TestEqual(TEXT("provinces"), VM->ProvinceIds().Num(), 2);
 	TestTrue(TEXT("register"), Reg->RegisterTerritories(VM->ProvinceIds()));
 
 	// Founding needs territory or exile; occupied territory is rejected.
 	TestTrue(TEXT("found"), Reg->Found(TEXT("Nordland"), 1, 0xAA3333, {West}));
+	TestTrue(TEXT("singular state in footer"), KodSlateTest::HasText(Panel, TEXT("STAATEN · 1 aktiver Staat · 2 Provinzen")));
 	const uint32 North = Reg->GetActive();
 	TestFalse(TEXT("occupied"), Reg->Found(TEXT("Doppelt"), 1, 0x33AA33, {West}));
 	TestFalse(TEXT("message"), Reg->GetMessage().IsEmpty());
 	TestTrue(TEXT("exile"), Reg->Found(TEXT("Exilrat"), 0, 0x3333AA, {}));
+	TestTrue(TEXT("plural states and provinces in footer"), KodSlateTest::HasText(Panel, TEXT("STAATEN · 2 aktive Staaten · 2 Provinzen")));
 	const uint32 Exile = Reg->GetActive();
 	TestEqual(TEXT("exile status"), static_cast<int32>(Reg->Find(Exile)->Status), 1);
 
@@ -61,7 +70,6 @@ bool FKodPolityUiTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("no invariant errors"), Reg->GetErrors(), 0);
 
 	// States map: owned cell in polity colour, panel builds in states mode.
-	VM->SetMapMode(EKodAtlasMapMode::States);
 	TestTrue(TEXT("states mode"), VM->GetMapMode() == EKodAtlasMapMode::States);
 	TArray<FColor> Pixels;
 	int32 W = 0, H = 0;
@@ -70,7 +78,6 @@ bool FKodPolityUiTest::RunTest(const FString& Parameters)
 	const FColor Expected((C >> 16) & 0xFF, (C >> 8) & 0xFF, C & 0xFF);
 	const FColor Got = Pixels[(H / 8) * W + W / 16];
 	TestTrue(TEXT("polity colour (plain or highlighted)"), Got.R >= Expected.R && Got.G >= Expected.G && Got.B >= Expected.B && Got != FColor(168, 158, 128, 255));
-	TSharedRef<SKodAtlasPanel> Panel = SNew(SKodAtlasPanel).ViewModel(VM);
 	TestTrue(TEXT("states details"), Panel->GetDetailTexts()[2].ToString().StartsWith(TEXT("Staaten")));
 	TestEqual(TEXT("states content"), Panel->GetDetailTexts()[4].ToString(), FString(TEXT("1 Staaten im Spielstand")));
 	return true;

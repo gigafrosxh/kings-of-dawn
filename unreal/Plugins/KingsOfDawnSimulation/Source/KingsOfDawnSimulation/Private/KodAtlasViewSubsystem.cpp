@@ -28,6 +28,19 @@
 #include "SKodAtlasPanel.h"
 #include "TimerManager.h"
 
+bool KodAtlasStartupChecks::SeedSymbols(FKodPolityRegistry& Polities, FKodSymbolRegistry& Symbols)
+{
+	if (!Polities.Found(TEXT("Prüfstaat"), 1, 0xC8102E, {}))
+	{
+		return false;
+	}
+	const uint32 State = Polities.GetActive();
+	Symbols.SetText(State, 0, TEXT("aspect 3 2\nstripes h #c8102e,#ffffff,#c8102e\nstar #ffd700 500 500 180\n"));
+	Symbols.SetText(State, 1, TEXT("aspect 5 6\nshield swiss\nfield #c8102e\ncross #ffffff 200 500\n"));
+	Polities.SetTab(EKodPolityTab::Identity);
+	return true;
+}
+
 bool KodAtlasStartupChecks::SeedConstitution(FKodConstitutionRegistry& Constitutions, uint32 State)
 {
 	uint32 Amendment = 0;
@@ -162,6 +175,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		UE_LOG(LogKodSimulation, Warning, TEXT("Atlas view: country layer missing in %s"), *CountryDir);
 	}
 	// F-04 province editor on a 1° grid from the basemap land mask (-KodGeoSandbox: sandbox rights).
+	bool bSymbolCheckReady = false;
 	{
 		constexpr int32 GeoCols = 360, GeoRows = 180;
 		TArray<uint8> GeoLand;
@@ -187,10 +201,9 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 					ViewModel->SetSymbolRegistry(Symbols);
 					// Packaged-game check of F-05/F-06: -KodSymbolCheck founds an exile polity with
 					// a sample flag and coat of arms (synthetic, own work) so screenshots show the editor.
-					if (FParse::Param(FCommandLine::Get(), TEXT("KodSymbolCheck")) && Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {}))
+					if (FParse::Param(FCommandLine::Get(), TEXT("KodSymbolCheck")))
 					{
-						Symbols->SetText(Polities->GetActive(), 0, TEXT("aspect 3 2\nstripes h #c8102e,#ffffff,#c8102e\nstar #ffd700 500 500 180\n"));
-						Symbols->SetText(Polities->GetActive(), 1, TEXT("aspect 5 6\nshield swiss\nfield #c8102e\ncross #ffffff 200 500\n"));
+						bSymbolCheckReady = KodAtlasStartupChecks::SeedSymbols(*Polities, *Symbols);
 					}
 				}
 				TSharedPtr<FKodPersonRegistry> Persons = MakeShared<FKodPersonRegistry>();
@@ -469,7 +482,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	{
 		ViewModel->SetMapMode(EKodAtlasMapMode::Admin);
 	}
-	else if (MapModeArg.Equals(TEXT("states"), ESearchCase::IgnoreCase))
+	else if (MapModeArg.Equals(TEXT("states"), ESearchCase::IgnoreCase) || (MapModeArg.IsEmpty() && bSymbolCheckReady))
 	{
 		ViewModel->SetMapMode(EKodAtlasMapMode::States);
 	}
