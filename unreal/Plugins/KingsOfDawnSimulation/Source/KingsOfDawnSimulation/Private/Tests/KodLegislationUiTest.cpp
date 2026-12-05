@@ -1,5 +1,7 @@
 #include "KodAdministrationRegistry.h"
+#include "KodAtlasStartupChecks.h"
 #include "KodAtlasViewModel.h"
+#include "KodConstitutionRegistry.h"
 #include "KodGeoEditor.h"
 #include "KodLegislationRegistry.h"
 #include "KodPolityRegistry.h"
@@ -7,6 +9,62 @@
 #include "SKodAtlasPanel.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodLegislationStartupCheckTest, "KingsOfDawn.Atlas.StartupChecks.Legislation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FKodLegislationStartupCheckTest::RunTest(const FString& Parameters)
+{
+	constexpr uint32 State = 1;
+	for (const int32 Year : {476, 1914})
+	{
+		AddInfo(FString::Printf(TEXT("Startup year %d"), Year));
+		FKodConstitutionRegistry Constitution;
+		FKodLegislationRegistry Legislation;
+		if (!TestTrue(TEXT("create registries"), Constitution.Create() && Legislation.Create()))
+		{
+			continue;
+		}
+		Constitution.SetYear(Year);
+		Legislation.SetYear(Year);
+		if (!TestTrue(TEXT("establish federal constitution"), Constitution.Establish(State, 4))
+			|| !TestTrue(TEXT("seed legislation check"), KodAtlasStartupChecks::SeedLegislation(Legislation, &Constitution, State))
+			|| !TestEqual(TEXT("law and follow-up draft"), Legislation.GetLaws().Num(), 2))
+		{
+			continue;
+		}
+
+		const FKodLawInfo& Law = Legislation.GetLaws()[0];
+		const FKodLawInfo& Draft = Legislation.GetLaws()[1];
+		TestEqual(TEXT("sandbox mode"), Legislation.IsSandbox(), Year == 476);
+		TestEqual(TEXT("logged mode changes"), Legislation.GetLogCount(), Year == 476 ? 1 : 0);
+		TestTrue(TEXT("law enacted"), Law.IsEnacted());
+		TestFalse(TEXT("law not yet in force in the 1 January snapshot"), Law.bInForce);
+		TestEqual(TEXT("effective date"), Law.Effective, FString::Printf(TEXT("%04d-07-01"), Year));
+		TestEqual(TEXT("schooling before 1 July"), Legislation.Policy(State, 6, 30).Schooling, -1);
+		const FKodPolicyInfo JulyPolicy = Legislation.Policy(State, 7, 1);
+		TestEqual(TEXT("income tax from 1 July"), JulyPolicy.IncomeTax, 25);
+		TestEqual(TEXT("minimum wage from 1 July"), JulyPolicy.MinimumWage, int64{8});
+		TestEqual(TEXT("schooling from 1 July"), JulyPolicy.Schooling, 8);
+		TestEqual(TEXT("conscription from 1 July"), JulyPolicy.Conscription, 6);
+		TestTrue(TEXT("second law remains a draft"), Draft.IsDraft());
+		TestEqual(TEXT("follow-up title"), Draft.Title, FString(TEXT("Schulgesetz-Novelle")));
+		TestEqual(TEXT("follow-up effective date"), Draft.Effective, FString::Printf(TEXT("%04d-09-01"), Year + 1));
+		TestTrue(TEXT("draft repeals the first law"), Draft.Repeals.Contains(Law.Id));
+		const FKodLawPreview Preview = Legislation.Preview(Draft.Id, nullptr);
+		TestTrue(TEXT("draft preview valid"), Preview.bValid);
+		TestEqual(TEXT("draft raises schooling"), Preview.After.Schooling, 9);
+		TestEqual(TEXT("no norm conflicts"), Preview.Conflicts.Num(), 0);
+		TestTrue(TEXT("no conflict message"), Legislation.GetMessage().IsEmpty());
+		TestEqual(TEXT("no invariant errors"), Legislation.GetErrors(), 0);
+
+		const uint32 LawId = Law.Id;
+		Legislation.SetYear(Year + 1);
+		const FKodLawInfo* ActiveLaw = Legislation.Find(LawId);
+		TestTrue(TEXT("law in force in the following 1 January snapshot"), ActiveLaw && ActiveLaw->bInForce);
+	}
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodLegislationUiTest, "KingsOfDawn.Legislation.EditorUi",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)

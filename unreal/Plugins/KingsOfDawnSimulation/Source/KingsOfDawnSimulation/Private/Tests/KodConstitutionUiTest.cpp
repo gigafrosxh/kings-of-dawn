@@ -1,3 +1,4 @@
+#include "KodAtlasStartupChecks.h"
 #include "KodAtlasViewModel.h"
 #include "KodConstitutionRegistry.h"
 #include "KodGeoEditor.h"
@@ -8,6 +9,37 @@
 #include "Widgets/Text/STextBlock.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodConstitutionStartupCheckTest, "KingsOfDawn.Atlas.StartupChecks.Constitution",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FKodConstitutionStartupCheckTest::RunTest(const FString& Parameters)
+{
+	for (const int32 Year : {476, 1914})
+	{
+		const FString Label = FString::Printf(TEXT("%d: "), Year);
+		FKodConstitutionRegistry Constitutions;
+		if (!TestTrue(Label + TEXT("create registry"), Constitutions.Create()))
+		{
+			continue;
+		}
+		Constitutions.SetYear(Year);
+		constexpr uint32 State = 1;
+		if (!TestTrue(Label + TEXT("seed constitution check"), KodAtlasStartupChecks::SeedConstitution(Constitutions, State)))
+		{
+			continue;
+		}
+		const FKodConstitutionInfo* Constitution = Constitutions.Find(State);
+		if (TestNotNull(Label + TEXT("constitution"), Constitution))
+		{
+			TestTrue(Label + TEXT("reform adopted"), Constitution->Amendments.ContainsByPredicate(
+				[](const FKodAmendmentInfo& Info) { return Info.Change.Text == TEXT("Neutralität") && Info.Status == TEXT("adopted"); }));
+			TestTrue(Label + TEXT("article in constitution"), Constitution->Articles.ContainsByPredicate(
+				[](const FKodArticle& Article) { return Article.Title == TEXT("Neutralität"); }));
+		}
+	}
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodConstitutionUiTest, "KingsOfDawn.Constitution.EditorUi",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
