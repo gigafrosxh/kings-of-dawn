@@ -73,6 +73,11 @@ bool FKodFirmUiTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("capital paid"), Bud->View(State).Cash, CashBefore - 5000);
 	TestEqual(TEXT("not over the line"), Firms->FoundStateFirm(TEXT("Zweite Zeche"), State, 5000, 3, 1936, *Bud), 0u);
 	TestEqual(TEXT("one firm"), Firms->View(State).Firms.Num(), 1);
+	// #196: a long name fills the memo; the core refuses the wage and the payment is still reversed.
+	const int64 CashFounded = Bud->View(State).Cash;
+	TestEqual(TEXT("refused wage"), Firms->FoundStateFirm(FString::ChrN(100, TEXT('A')), State, 1000, -1, 1936, *Bud), 0u);
+	TestEqual(TEXT("payment reversed"), Bud->View(State).Cash, CashFounded);
+	TestEqual(TEXT("still one firm"), Firms->View(State).Firms.Num(), 1);
 
 	// Production is limited by labour while the town has no industry jobs.
 	const uint32 Shaft = Firms->BuildFacility(Mine, 10, 1, 1);

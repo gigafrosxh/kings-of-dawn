@@ -493,6 +493,49 @@ fn epoch_rules_and_sandbox() {
     assert_eq!(s.palette(1)[3].availability, Availability::Funds);
 }
 
+/// #197: a facility built in the sandbox before its epoch cannot be expanded
+/// once realism is back.
+#[test]
+fn realism_blocks_expanding_an_early_facility() {
+    let mut s = base_at((1700, 1));
+    let sandbox = |m| C::SetMode {
+        mode: m,
+        reason: "Test".into(),
+    };
+    ok(&mut s, sandbox(Mode::Sandbox));
+    let x = build(&mut s, 1, 4, 1);
+    ok(
+        &mut s,
+        C::Borrow {
+            firm: 1,
+            creditor: Party::bank(1),
+            amount: 100_000,
+            rate_bp: 500,
+        },
+    );
+    let invest = C::Invest {
+        facility: x,
+        machines: 1,
+    };
+    ok(&mut s, sandbox(Mode::Realism));
+    conflict(&s, invest.clone());
+    ok(&mut s, sandbox(Mode::Sandbox));
+    ok(&mut s, invest);
+}
+
+/// #198: closing is refused when the sale cannot be booked in full.
+#[test]
+fn closing_needs_room_for_the_sale() {
+    let mut s = base();
+    let x = build(&mut s, 1, 1, 2);
+    let cash = s.firms[&1].cash;
+    s.firms.get_mut(&1).unwrap().cash = MAX_MONEY - 1;
+    conflict(&s, C::CloseFacility(x));
+    s.firms.get_mut(&1).unwrap().cash = cash;
+    ok(&mut s, C::CloseFacility(x));
+    assert!(sum(&s, 1, BookingKind::Liquidation) > 0);
+}
+
 #[test]
 fn loans_interest_and_repayment() {
     let mut s = base();
@@ -1028,5 +1071,26 @@ fn check_rejects_loans_out_of_range() {
         many.check().iter().any(|e| e.contains("more than")),
         "{:?}",
         many.check()
+    );
+
+    // #206: loans are counted once per firm; 50 000 loans check quickly
+    // (counting per loan took 2.5 · 10⁹ steps).
+    const N: u32 = 50_000;
+    for id in 2..=N {
+        many.loans.insert(
+            id,
+            Loan {
+                id,
+                ..first.clone()
+            },
+        );
+    }
+    many.next_loan = N + 1;
+    let start = std::time::Instant::now();
+    let errors = many.check();
+    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(
+        errors.iter().filter(|e| e.contains("more than")).count(),
+        N as usize
     );
 }

@@ -608,12 +608,25 @@ namespace
 		}
 		return 0;
 	}
+
+	/** Reason for reversing `Memo` within the budget's 120-byte limit (#196). */
+	FString KodRefundReason(FString Memo)
+	{
+		constexpr int32 MaxBytes = 120;
+		const FString Suffix = TEXT(" storniert");
+		while (!Memo.IsEmpty() && FTCHARToUTF8(*(Memo + Suffix)).Length() > MaxBytes)
+		{
+			Memo.LeftChopInline(1, EAllowShrinking::No);
+			Memo.TrimEndInline();
+		}
+		return Memo + Suffix;
+	}
 }
 
 bool FKodFirmRegistry::RefundPayment(FKodBudgetRegistry& Budget, uint32 Polity, uint32 After, const FString& Memo, FText Why)
 {
 	const uint32 Entry = KodPaymentAfter(Budget, Polity, After, Memo);
-	const bool bRefunded = Entry && Budget.Reverse(Entry, Memo + TEXT(" storniert"));
+	const bool bRefunded = Entry && Budget.Reverse(Entry, KodRefundReason(Memo));
 	Message = bRefunded ? Why : FText::Format(LOCTEXT("RefundFailed", "{0} – Zahlung nicht storniert: {1}"), Why, Budget.GetMessage());
 	ChangedDelegate.Broadcast();
 	return bRefunded;

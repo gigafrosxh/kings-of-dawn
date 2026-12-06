@@ -750,6 +750,25 @@ pub unsafe extern "C" fn kod_firm_sync_settlement(
                             jobs: 0,
                         },
                     })
+                    // #208: sites open to every polity (schema 1 saves) whose
+                    // settlement now belongs to another polity go to that owner.
+                    .chain(
+                        state
+                            .sites
+                            .iter()
+                            .filter(|(id, x)| x.polity == 0 && !gone.contains(id))
+                            .filter_map(|(id, _)| {
+                                let x = s.settlements.get(id)?;
+                                (x.polity != polity && x.polity != 0).then(|| {
+                                    FirmCommand::SetSiteOf {
+                                        settlement: *id,
+                                        polity: x.polity,
+                                        labour: labour_of(x.population),
+                                        jobs: industry_jobs(s, *id),
+                                    }
+                                })
+                            }),
+                    )
                     .collect::<Vec<_>>()
             }));
             let commands = sites
@@ -1120,10 +1139,16 @@ pub unsafe extern "C" fn kod_firm_load(
         let bytes = unsafe { std::slice::from_raw_parts(data, len) };
         // #195: the saved state is checked before queued commands run (they
         // could remove an invalid entry) and again afterwards.
-        let loaded = SaveFile::load::<FirmDomain>(bytes)
-            .map(|sim| (sim.state().check().is_empty(), crate::settled(sim)));
+        // #207: queued commands never run on a state that failed the check.
+        let loaded = SaveFile::load::<FirmDomain>(bytes).map(|sim| {
+            if sim.state().check().is_empty() {
+                Some(crate::settled(sim))
+            } else {
+                None
+            }
+        });
         match loaded {
-            Ok((true, sim)) if sim.queued() == 0 && sim.state().check().is_empty() => {
+            Ok(Some(sim)) if sim.queued() == 0 && sim.state().check().is_empty() => {
                 // SAFETY: checked non-null.
                 unsafe { write_out(out, new_handle(sim)) }
             }

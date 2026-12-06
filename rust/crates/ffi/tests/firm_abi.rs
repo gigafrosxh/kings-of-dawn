@@ -279,3 +279,76 @@ fn null_and_abi_checks() {
     );
     unsafe { kod_firm_destroy(ptr::null_mut()) };
 }
+
+/// #207: a save that fails the check is refused before its queued commands
+/// run (a queued liquidation of a firm with a negative loan used to run).
+#[test]
+fn invalid_save_runs_no_queued_command() {
+    use kod_core::{ActorId, CommandEnvelope, SaveFile, SimDate, Simulation};
+    use kod_firm::{FirmCommand, FirmDomain, Loan, Party, seed_fixture};
+    let mut state = seed_fixture();
+    let firm = *state.firms.keys().next().expect("firm");
+    state.firms.get_mut(&firm).expect("firm").cash = 1_000;
+    let id = state.next_loan;
+    state.loans.insert(
+        id,
+        Loan {
+            id,
+            firm,
+            creditor: Party::bank(1),
+            principal: -5,
+            rate_bp: 500,
+        },
+    );
+    state.next_loan = id + 1;
+    assert!(!state.check().is_empty());
+    let mut sim: Simulation<FirmDomain> =
+        Simulation::new(0, SimDate::new_year(2026).expect("valid"), state);
+    sim.submit(CommandEnvelope {
+        actor: ActorId::new(1),
+        sequence: 1,
+        execute_at: sim.next_tick(),
+        command: FirmCommand::Liquidate(firm),
+    })
+    .expect("queued");
+    let bytes = SaveFile::write(&sim);
+    let mut h = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_firm_load(KOD_ABI_VERSION, bytes.as_ptr(), bytes.len(), &mut h) },
+        KodStatus::InvalidSave
+    );
+    assert!(h.is_null());
+}
+
+/// #208: a site open to every polity (schema 1 saves) goes to the owner of
+/// its settlement when another polity syncs.
+#[test]
+fn open_site_goes_to_the_new_owner() {
+    let h = create();
+    let mut s = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_settlement_create_fixture(KOD_ABI_VERSION, &mut s) },
+        KodStatus::Ok
+    );
+    // Site without owner, as migrated from schema 1.
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_set_site(h, 2, 100, 10, c) }),
+        0
+    );
+    assert!(view(h, 1, 0).contains("{\"settlement\":2,"), "open site");
+    assert_eq!(
+        code_of(|c| unsafe { kod_settlement_transfer(s, 2, 9, c) }),
+        0
+    );
+    let mut count = 0;
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_sync_settlement(h, s, 1, c, &mut count) }),
+        0
+    );
+    assert!(!view(h, 1, 0).contains("{\"settlement\":2,"), "old owner");
+    assert!(view(h, 9, 0).contains("{\"settlement\":2,"), "new owner");
+    unsafe {
+        kod_firm_destroy(h);
+        kod_settlement_destroy(s);
+    }
+}
