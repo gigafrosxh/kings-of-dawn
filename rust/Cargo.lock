@@ -57,6 +57,7 @@ dependencies = [
  "kod-constitution",
  "kod-core",
  "kod-ffi",
+ "kod-firm",
  "kod-geography",
  "kod-legislation",
  "kod-market",

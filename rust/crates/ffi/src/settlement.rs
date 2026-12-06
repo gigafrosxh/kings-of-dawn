@@ -118,6 +118,27 @@ unsafe fn with_handle(
     status
 }
 
+/// Reads the state of a live settlement handle (for links from other modules).
+///
+/// # Safety
+/// `h` null or live handle.
+pub(crate) unsafe fn read_state<R>(
+    h: *mut KodSettlement,
+    body: impl FnOnce(&SettlementState) -> R,
+) -> Result<R, KodStatus> {
+    if h.is_null() {
+        set_error("null settlement handle");
+        return Err(KodStatus::NullPointer);
+    }
+    // SAFETY: caller guarantees a live handle; read only.
+    let handle = unsafe { &*h };
+    if handle.poisoned {
+        set_error("settlement handle poisoned by an earlier panic");
+        return Err(KodStatus::Poisoned);
+    }
+    Ok(body(handle.sim.state()))
+}
+
 fn new_handle(sim: Simulation<SettlementDomain>) -> *mut KodSettlement {
     let sequence = sim.last_sequence(ActorId::new(1)).unwrap_or(0);
     Box::into_raw(Box::new(KodSettlement {
