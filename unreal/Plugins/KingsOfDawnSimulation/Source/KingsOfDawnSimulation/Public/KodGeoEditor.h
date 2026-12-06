@@ -43,6 +43,8 @@ public:
 	/** Grid from a land mask (row 0 north, non-zero = land); population starts at 0. */
 	bool CreateFromLand(int32 Cols, int32 Rows, const TArray<uint8>& LandMask, bool bSandbox);
 	bool IsValid() const { return Handle != nullptr; }
+	/** Raw handle for read-only use by other domains (F-21 land from terrain). */
+	KodGeo* GetHandle() const { return Handle; }
 
 	int32 GetCols() const { return Cols; }
 	int32 GetRows() const { return Rows; }
@@ -94,7 +96,7 @@ public:
 	FOnChanged& OnChanged() { return ChangedDelegate; }
 
 private:
-	bool Finish(EKodStatus Status, uint32 Code);
+	bool Finish(EKodStatus Status, const uint32& Code);
 	void Refresh();
 	TArray<uint32> SelectionArray() const;
 

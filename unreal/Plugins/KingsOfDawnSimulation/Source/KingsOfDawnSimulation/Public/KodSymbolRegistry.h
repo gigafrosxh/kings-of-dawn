@@ -40,7 +40,7 @@ public:
 	FOnChanged& OnChanged() { return ChangedDelegate; }
 
 private:
-	bool Finish(EKodStatus Status, uint32 Code);
+	bool Finish(EKodStatus Status, const uint32& Code);
 	KodSymbol* Handle = nullptr;
 	FText Message;
 	FOnChanged ChangedDelegate;

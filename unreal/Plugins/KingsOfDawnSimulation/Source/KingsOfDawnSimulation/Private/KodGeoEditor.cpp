@@ -118,7 +118,7 @@ void FKodGeoEditor::Refresh()
 	ChangedDelegate.Broadcast();
 }
 
-bool FKodGeoEditor::Finish(EKodStatus Status, uint32 Code)
+bool FKodGeoEditor::Finish(EKodStatus Status, const uint32& Code)
 {
 	if (Status != EKodStatus::Ok || Code != 0)
 	{

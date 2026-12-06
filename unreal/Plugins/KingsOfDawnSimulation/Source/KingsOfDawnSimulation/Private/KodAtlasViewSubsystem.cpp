@@ -473,7 +473,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						{
 							Seeds = {FKodSettlementSeed{900001, TEXT("Prüfstadt"), 12000}, FKodSettlementSeed{900002, TEXT("Prüfdorf"), 900}};
 						}
-						Settlements->FoundSettlements(State, Seeds, Year);
+						Settlements->FoundSettlements(State, Seeds, Year, ViewModel->GetGeoEditor());
 						if (Population.IsValid())
 						{
 							Settlements->SyncPopulation(State, *Population);

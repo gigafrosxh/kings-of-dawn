@@ -30,6 +30,27 @@ pub struct KodGeo {
 
 /// # Safety
 /// `h` null or live handle.
+/// Read-only access to the geography state for other domains (F-21).
+///
+/// # Safety
+/// `h` null or a live handle not used concurrently.
+pub(crate) unsafe fn read_state<R>(
+    h: *mut KodGeo,
+    body: impl FnOnce(&GeoState) -> R,
+) -> Result<R, KodStatus> {
+    if h.is_null() {
+        set_error("null geography handle");
+        return Err(KodStatus::NullPointer);
+    }
+    // SAFETY: caller guarantees a live handle; read only.
+    let handle = unsafe { &*h };
+    if handle.poisoned {
+        set_error("geography handle poisoned by an earlier panic");
+        return Err(KodStatus::Poisoned);
+    }
+    Ok(body(handle.sim.state()))
+}
+
 unsafe fn with_geo(h: *mut KodGeo, body: impl FnOnce(&mut KodGeo) -> KodStatus) -> KodStatus {
     if h.is_null() {
         set_error("null handle");

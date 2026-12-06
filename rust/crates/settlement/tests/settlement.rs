@@ -646,3 +646,155 @@ fn add_land_rejects_overflow() {
         ));
     }
 }
+
+/// #166: an order listed twice in a queue is an invariant error (a save with it is rejected).
+#[test]
+fn duplicate_queue_entry_is_invalid() {
+    let mut s = base();
+    build(&mut s, 1, Terrain::Plains);
+    build(&mut s, 1, Terrain::Plains);
+    s.queues.insert(1, vec![1, 1]);
+    assert!(
+        s.check().iter().any(|e| e.contains("listed twice")),
+        "{:?}",
+        s.check()
+    );
+}
+
+/// #169: synchronising again keeps construction costs paid; deficits are not lost.
+#[test]
+fn sync_keeps_costs_paid() {
+    let mut s = base();
+    ok(
+        &mut s,
+        C::SyncFunds {
+            polity: 1,
+            source: 10_000,
+        },
+    );
+    ok(
+        &mut s,
+        C::SyncGoods {
+            polity: 1,
+            commodity: WOOD,
+            source: 1_000,
+        },
+    );
+    assert_eq!((s.funds(1), s.goods(1, WOOD)), (10_000, 1_000));
+    build(&mut s, 1, Terrain::Plains);
+    assert_eq!((s.funds(1), s.goods(1, WOOD)), (8_000, 800));
+    // Unchanged sources: costs stay paid.
+    ok(
+        &mut s,
+        C::SyncFunds {
+            polity: 1,
+            source: 10_000,
+        },
+    );
+    ok(
+        &mut s,
+        C::SyncGoods {
+            polity: 1,
+            commodity: WOOD,
+            source: 1_000,
+        },
+    );
+    assert_eq!((s.funds(1), s.goods(1, WOOD)), (8_000, 800));
+    // Sources fall below the costs and recover: the deficit is kept.
+    ok(
+        &mut s,
+        C::SyncFunds {
+            polity: 1,
+            source: 0,
+        },
+    );
+    ok(
+        &mut s,
+        C::SyncGoods {
+            polity: 1,
+            commodity: WOOD,
+            source: 100,
+        },
+    );
+    assert_eq!((s.funds(1), s.goods(1, WOOD)), (0, 0));
+    ok(
+        &mut s,
+        C::SyncFunds {
+            polity: 1,
+            source: 10_000,
+        },
+    );
+    ok(
+        &mut s,
+        C::SyncGoods {
+            polity: 1,
+            commodity: WOOD,
+            source: 1_000,
+        },
+    );
+    assert_eq!((s.funds(1), s.goods(1, WOOD)), (8_000, 800));
+    roundtrip(&s);
+}
+
+/// #174: a refund never lifts the funds above `MAX_MONEY`.
+#[test]
+fn refund_respects_money_limit() {
+    let mut s = base();
+    let o = build(&mut s, 1, Terrain::Plains);
+    ok(
+        &mut s,
+        C::SetFunds {
+            polity: 1,
+            funds: MAX_MONEY,
+        },
+    );
+    ok(&mut s, C::Cancel(o));
+    assert_eq!(s.funds(1), MAX_MONEY);
+}
+
+/// Saves of schema version 1 (v0.14.0) still load.
+#[test]
+fn migrates_schema_version_1() {
+    use kod_core::Domain;
+    let s = seed_fixture();
+    let mut enc = Encoder::new();
+    enc.put(&s.period);
+    enc.put(&s.mode);
+    enc.put(&s.types);
+    enc.put(&s.settlements);
+    enc.put(&s.land);
+    enc.put(&s.buildings);
+    enc.put(&s.orders);
+    enc.put(&s.queues);
+    enc.put(&s.accounts);
+    enc.put(&s.ledger);
+    enc.put(&s.movements);
+    enc.put(&s.next_order);
+    enc.put(&s.mode_log);
+    let back = SettlementDomain::migrate(1, &enc.finish()).expect("migrate");
+    // Used goods are restored from buildings and open orders.
+    assert!(!back.consumed.is_empty());
+    assert!(back.check().is_empty(), "{:?}", back.check());
+    let mut same = back.clone();
+    same.consumed = s.consumed.clone();
+    assert_eq!(same, s);
+    assert!(SettlementDomain::migrate(3, &[]).is_err());
+}
+
+/// #168: land from map cells by share; ocean and ice are lost.
+#[test]
+fn land_follows_cell_terrain() {
+    assert_eq!(
+        land_from_cells(&[(Terrain::Plains, 1), (Terrain::Hills, 2)]),
+        vec![(Terrain::Plains, 167), (Terrain::Hills, 333)]
+    );
+    assert_eq!(
+        land_from_cells(&[(Terrain::Ice, 3), (Terrain::Forest, 1)]),
+        vec![(Terrain::Forest, 125)]
+    );
+    assert!(land_from_cells(&[(Terrain::Ice, 4)]).is_empty());
+    assert_eq!(
+        land_from_cells(&[]).iter().map(|x| x.1).sum::<u64>(),
+        SETTLEMENT_LAND_HA
+    );
+}

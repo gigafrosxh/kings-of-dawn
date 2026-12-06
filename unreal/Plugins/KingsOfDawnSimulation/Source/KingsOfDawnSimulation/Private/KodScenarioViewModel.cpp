@@ -106,7 +106,7 @@ void FKodScenarioViewModel::Refresh()
 	Changed.Broadcast();
 }
 
-bool FKodScenarioViewModel::Finish(int32 Status, uint32 Code)
+bool FKodScenarioViewModel::Finish(int32 Status, const uint32& Code)
 {
 	if (Status != KOD_STATUS_OK || Code != 0)
 	{

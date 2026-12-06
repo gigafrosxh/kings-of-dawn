@@ -12,6 +12,7 @@ struct KodSettlement;
 class FKodPopulationRegistry;
 class FKodBudgetRegistry;
 class FKodMarketRegistry;
+class FKodGeoEditor;
 
 /** Stable tags of the core. */
 namespace KodSet
@@ -199,6 +200,8 @@ public:
 	bool SetStart(int32 Year, int32 Month);
 	bool AddBuildingType(const FKodBuildingTypeInfo& Type);
 	bool Found(uint32 Id, const FString& Name, uint32 Polity, uint32 Region, uint64 Population, const TArray<TPair<uint8, uint64>>& Land);
+	/** Founds in a map unit: land from the terrain of its cells (default land without cells or map). */
+	bool FoundInUnit(uint32 Id, const FString& Name, uint32 Polity, uint32 Unit, uint64 Population, const FKodGeoEditor* Geo);
 	bool AddLand(uint32 Settlement, uint8 Terrain, uint64 Hectares);
 	bool SetPopulation(uint32 Settlement, uint64 Population);
 	bool SetFunds(uint32 Polity, int64 Funds);
@@ -220,16 +223,22 @@ public:
 	bool SyncMarket(uint32 Polity, const FKodMarketRegistry& Markets);
 	/**
 	 * Adds the game's building catalogue (if empty) and founds one settlement per
-	 * seed with the game's default land (plains, hills, forest). Starts the
-	 * registry at the year when it is still empty. Returns the number founded.
+	 * seed (map unit). Its land follows the terrain of the unit's cells in `Geo`;
+	 * without cells or map the game's default land applies (plains, hills,
+	 * forest). Starts the registry at the year when it is still empty. Returns
+	 * the number founded.
 	 */
-	int32 FoundSettlements(uint32 Polity, const TArray<FKodSettlementSeed>& Seeds, int32 Year);
+	int32 FoundSettlements(uint32 Polity, const TArray<FKodSettlementSeed>& Seeds, int32 Year, const FKodGeoEditor* Geo = nullptr);
 
 	DECLARE_MULTICAST_DELEGATE(FOnChanged);
 	FOnChanged& OnChanged() { return ChangedDelegate; }
 
 private:
-	bool Finish(EKodStatus Status, uint32 Code);
+	/**
+	 * Code by reference: it is read only inside, after the FFI call in the
+	 * Status argument ran (argument evaluation order is unspecified, #170).
+	 */
+	bool Finish(EKodStatus Status, const uint32& Code);
 
 	KodSettlement* Handle = nullptr;
 	EKodSettlementTab Tab = EKodSettlementTab::Cities;

@@ -88,7 +88,7 @@ public:
 	static FText ModeText(const FString& Mode);
 
 private:
-	bool Finish(int32 Status, uint32 Code);
+	bool Finish(int32 Status, const uint32& Code);
 	void Refresh();
 
 	KodScenario* Handle = nullptr;

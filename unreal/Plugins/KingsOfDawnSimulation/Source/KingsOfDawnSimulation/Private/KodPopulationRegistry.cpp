@@ -209,7 +209,7 @@ FKodPopulationView FKodPopulationRegistry::View(uint32 Polity, uint32 Region) co
 	return Out;
 }
 
-bool FKodPopulationRegistry::Finish(EKodStatus Status, uint32 Code)
+bool FKodPopulationRegistry::Finish(EKodStatus Status, const uint32& Code)
 {
 	if (Status != EKodStatus::Ok || Code != 0)
 	{
