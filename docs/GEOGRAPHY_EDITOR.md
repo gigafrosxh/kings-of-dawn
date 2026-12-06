@@ -264,8 +264,8 @@ Im Staatenmodus öffnet **Städtebau** im Staatspanel die Siedlungen des aktiven
 
 UI-Smoke-Test: `KingsOfDawn.Settlement.EditorUi`. Paketprüfung `-KodSettlementCheck` mit `-KodAtlasMode=states` (Prüfdaten, keine Geschichte):
 1. Bei Bedarf gründet sie einen Prüfstaat.
-2. Sie gründet Siedlungen auf seinen Bevölkerungsregionen, mit `-KodPopulationCheck`. Ohne solche Regionen gründet sie Prüfstadt und Prüfdorf.
-3. Sie setzt Mittel und Baustoffe und gibt Wohnhäuser, eine Fabrik und einen Marktplatz in Auftrag.
+2. Sie gründet Siedlungen auf seinen Bevölkerungsregionen, mit `-KodPopulationCheck`. Ohne solche Regionen gründet sie Prüfstadt und Prüfdorf. Bei nur einer Region baut sie alles dort.
+3. Sie setzt Mittel und Baustoffe und gibt Wohnhäuser, eine Schule, einen Marktplatz und eine Fabrik in Auftrag. Liegt das Kartenjahr vor 1760, schaltet sie den Städtebau in den Sandkasten, damit die Fabrik baubar ist. Scheitert ein Auftrag der Stadt an fehlendem Land für Fabrik oder Marktplatz, erhält sie einmal 100 ha Prüfland in der Ebene, und der Auftrag wird wiederholt. Nicht angelegte Aufträge schreibt sie als Warnung ins Log.
 4. Sie rechnet sieben Monate ab.
 5. Danach öffnet sie das Panel.
 

@@ -461,6 +461,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 					// its population regions or provinces (else a check town and a check village), takes inhabitants
 					// from F-19 where population data exist, sets check funds and building materials, orders housing,
 					// a school, a market square and a factory, and builds seven months (check data, not history).
+					// Before the factory's year (1760) it switches the city building to sandbox so the factory is built (#178).
 					if (FParse::Param(FCommandLine::Get(), TEXT("KodSettlementCheck")))
 					{
 						if (!Polities->Find(Polities->GetActive()))
@@ -469,7 +470,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						}
 						const uint32 State = Polities->GetActive();
 						TArray<FKodSettlementSeed> Seeds = ViewModel->SettlementSeeds(State);
-						if (Seeds.Num() < 2)
+						if (Seeds.IsEmpty())
 						{
 							Seeds = {FKodSettlementSeed{900001, TEXT("Prüfstadt"), 12000}, FKodSettlementSeed{900002, TEXT("Prüfdorf"), 900}};
 						}
@@ -481,13 +482,33 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						Settlements->SetFunds(State, 200000);
 						Settlements->SetGoods(State, 5, 6000);
 						Settlements->SetGoods(State, 2, 500);
-						const uint32 Town = Seeds[0].Id, Village = Seeds[1].Id;
-						Settlements->BuildOnPalette(State, Town, 1);
-						Settlements->BuildOnPalette(State, Town, 1);
-						Settlements->BuildOnPalette(State, Town, 3);
-						Settlements->BuildOnPalette(State, Village, 1);
-						Settlements->BuildOnPalette(State, Town, 7);
-						Settlements->BuildOnPalette(State, Town, 2);
+						const uint32 Town = Seeds[0].Id, Village = Seeds.Num() > 1 ? Seeds[1].Id : Seeds[0].Id;
+						if (Year < 1760)
+						{
+							Settlements->SetSandbox(true, TEXT("Paketprüfung: Fabrik vor 1760 (Prüfdaten)"));
+						}
+						// Factory and market square need plains, hills, coast or desert: when an order of the town fails for lack
+						// of such land, the town gets 100 ha of check land on the plains once and the order is repeated (check data, #178).
+						const TPair<uint32, uint32> Orders[] = {{Town, 1}, {Town, 1}, {Town, 3}, {Village, 1}, {Town, 7}, {Town, 2}};
+						bool bCheckLand = false;
+						for (const TPair<uint32, uint32>& Order : Orders)
+						{
+							bool bOrdered = Settlements->BuildOnPalette(State, Order.Key, Order.Value);
+							if (!bOrdered && Order.Key == Town && !bCheckLand)
+							{
+								const FKodSettlementView TownView = Settlements->View(State, Town);
+								const FKodPaletteInfo* Info = TownView.Selected.FindPalette(Order.Value);
+								if (Info && (Info->Availability == 1 || Info->Availability == 3))
+								{
+									bCheckLand = Settlements->AddLand(Town, KodSet::Plains, 100);
+									bOrdered = bCheckLand && Settlements->BuildOnPalette(State, Order.Key, Order.Value);
+								}
+							}
+							if (!bOrdered)
+							{
+								UE_LOG(LogKodSimulation, Warning, TEXT("KodSettlementCheck: building %u in settlement %u not ordered: %s"), Order.Value, Order.Key, *Settlements->GetMessage().ToString());
+							}
+						}
 						for (int32 Month = 0; Month < 7; ++Month)
 						{
 							Settlements->AdvanceMonth();

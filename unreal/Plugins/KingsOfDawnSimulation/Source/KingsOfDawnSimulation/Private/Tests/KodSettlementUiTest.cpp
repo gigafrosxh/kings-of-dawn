@@ -10,6 +10,17 @@
 #include "KodSlateTestUtils.h"
 #include "Widgets/Input/SButton.h"
 
+namespace
+{
+	bool ContainsText(const TSharedRef<SWidget>& Root, const FString& Part)
+	{
+		return KodSlateTest::FindWidget(Root, [&Part](const TSharedRef<SWidget>& Widget)
+		{
+			return Widget->GetType() == TEXT("STextBlock") && StaticCastSharedRef<STextBlock>(Widget)->GetText().ToString().Contains(Part);
+		}).IsValid();
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodSettlementUiTest, "KingsOfDawn.Settlement.EditorUi",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 
@@ -116,6 +127,16 @@ bool FKodSettlementUiTest::RunTest(const FString& Parameters)
 		StaticCastSharedPtr<SButton>(Commission)->SimulateClick();
 		TestEqual(TEXT("factory queued"), Set->View(State, 10).Selected.Queue.Num(), 1);
 		TestTrue(TEXT("queue shown"), KodSlateTest::HasText(Panel, TEXT("Bauwarteschlange (1)")));
+		// #179: a second factory waits for the only slot: 12 months left plus 12 months of building.
+		TestTrue(TEXT("completion after queue"), ContainsText(Panel, TEXT("Fertigstellung voraussichtlich in 24 Monate")));
+		// #179: the palette row shows the capacity.
+		Set->SetTab(EKodSettlementTab::Palette);
+		const FString Capacity = FKodSettlementRegistry::CapacityText(KodSet::Industry, 400).ToString();
+		TestTrue(TEXT("palette capacity"), KodSlateTest::FindWidget(Panel, [&Capacity](const TSharedRef<SWidget>& Widget)
+		{
+			const FString Text = Widget->GetType() == TEXT("STextBlock") ? StaticCastSharedRef<STextBlock>(Widget)->GetText().ToString() : FString();
+			return Text.StartsWith(TEXT("Fabrik")) && Text.Contains(Capacity);
+		}).IsValid());
 	}
 	for (uint8 Tab = 0; Tab < 3; ++Tab)
 	{

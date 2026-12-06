@@ -787,6 +787,7 @@ pub unsafe extern "C" fn kod_settlement_sync_population(
     // SAFETY: forwarded caller contract.
     unsafe {
         with_handle(h, |c| {
+            // Queued commands of a loaded save (e.g. a month) run first (#185).
             let mut by_region: BTreeMap<u32, Vec<(SettlementId, u64)>> = BTreeMap::new();
             for s in c
                 .sim
@@ -1198,8 +1199,8 @@ pub unsafe extern "C" fn kod_settlement_load(
         }
         // SAFETY: caller guarantees `len` bytes.
         let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-        match SaveFile::load::<SettlementDomain>(bytes) {
-            Ok(sim) if sim.state().check().is_empty() => {
+        match SaveFile::load::<SettlementDomain>(bytes).map(crate::settled) {
+            Ok(sim) if sim.queued() == 0 && sim.state().check().is_empty() => {
                 // SAFETY: checked non-null.
                 unsafe { write_out(out, new_handle(sim)) }
             }
