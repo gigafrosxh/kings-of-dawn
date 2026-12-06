@@ -167,7 +167,7 @@ void FKodAdministrationRegistry::Refresh()
 	ChangedDelegate.Broadcast();
 }
 
-bool FKodAdministrationRegistry::Finish(EKodStatus Status, uint32 Code)
+bool FKodAdministrationRegistry::Finish(EKodStatus Status, const uint32& Code)
 {
 	if (Status != EKodStatus::Ok || Code != 0)
 	{

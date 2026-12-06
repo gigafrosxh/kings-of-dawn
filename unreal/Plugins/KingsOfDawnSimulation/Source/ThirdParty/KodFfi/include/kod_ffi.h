@@ -3014,6 +3014,27 @@ enum KodStatus kod_settlement_found(struct KodSettlement *h,
                                     uint32_t *out_code);
 
 /**
+ * Founds a settlement in a map unit (province) of the geography `geo`: its
+ * land follows the terrain of the unit's cells (`kod_settlement::land_from_cells`;
+ * ocean and ice are not buildable). `geo` may be null or the unit may have no
+ * cells: then the game's default land applies. The region of the settlement
+ * is `unit`.
+ *
+ * # Safety
+ * `h` live handle; `geo` null or a live handle that no other thread uses
+ * during the call (it is read); `name` valid for `name_len`; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_found_in_unit(struct KodSettlement *h,
+                                            struct KodGeo *geo,
+                                            uint32_t unit,
+                                            uint32_t id,
+                                            const uint8_t *name,
+                                            size_t name_len,
+                                            uint32_t polity,
+                                            uint64_t population,
+                                            uint32_t *out_code);
+
+/**
  * Adds land of a terrain to a settlement.
  *
  * # Safety
@@ -3136,8 +3157,9 @@ enum KodStatus kod_settlement_sync_population(struct KodSettlement *h,
                                               uint32_t *out_count);
 
 /**
- * F-15: sets the funds of a polity to the cash of its treasury in the
- * currency `currency` (three upper-case letters, e.g. `DEM`).
+ * F-15: takes over the cash of the polity's treasury in the currency
+ * `currency` (three upper-case letters, e.g. `DEM`) minus the net
+ * construction payments, so construction costs stay paid.
  *
  * # Safety
  * `h`, `budget` live handles; `currency` valid for `currency_len`; `out_code` null or valid.
@@ -3150,8 +3172,8 @@ enum KodStatus kod_settlement_sync_budget(struct KodSettlement *h,
                                           uint32_t *out_code);
 
 /**
- * F-16: sets the goods of a polity to the stocks of its markets, summed per
- * commodity (commodities without stock are cleared).
+ * F-16: takes over the stocks of the polity's markets, summed per commodity,
+ * minus the units used by construction orders.
  *
  * # Safety
  * `h`, `market` live handles; `out_code` null or valid.

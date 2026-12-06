@@ -247,15 +247,15 @@ Im Staatenmodus öffnet **Städtebau** im Staatspanel die Siedlungen des aktiven
 
 - **Siedlungen gründen:** Ohne Siedlungen zeigt das Panel nur diese Schaltfläche. Sie gründet je Bevölkerungsregion (sonst je Provinz) eine Siedlung mit deren Einwohnern. Dazu kommen:
   - der Gebäudekatalog des Spiels: Wohnhaus, Fabrik, Schule, Krankenhaus, Werkstätten, Verwaltungsgebäude, Marktplatz und Monument mit Spielwerten für Kosten, Baustoffe, Bauzeit, Fläche und Kapazität. Das sind keine historischen Werte;
-  - Standardland je Siedlung: 300 ha Ebene, 100 ha Hügel, 100 ha Wald.
+  - 500 ha Land je Siedlung, aufgeteilt nach dem Anteil der Geländeklassen ihrer Provinzzellen (Feuchtgebiet = Sumpf, Tundra = Eis, ungeklassifiziert = Ebene). Anteile auf Meer und Eis sind nicht bebaubar; eine reine Eisprovinz erhält keine Siedlung. Ohne Kartenzellen gilt das Standardland: 300 ha Ebene, 100 ha Hügel, 100 ha Wald.
 - **Reiter:**
   - **Städte:** Auftragsübersicht und Details der gewählten Siedlung (Einwohner, Wohnraumauslastung, Bauplätze, Bauzeit des gewählten Gebäudes), die Bauwarteschlange mit **Vor** und **Abbruch** sowie die Liste der Siedlungen.
   - **Baupalette:** Gebäude des Katalogs mit Kosten, Bauzeit, Kapazität und Verfügbarkeit (verfügbar oder mit Grund: Gelände, Epoche, Land, Mittel, Baustoffe).
   - **Wohnraum:** Kapazität, Bewohner, Obdachlose und freie Plätze, Landnutzung je Gelände und die Wanderungen der letzten Monate.
-- **Aktionen:** **Monat … abrechnen** baut einen Monat weiter. **Einwohner (F-19)**, **Baumittel (F-15)** und **Baustoffe (F-16)** übernehmen Einwohner, Kasse und Lager aus den anderen Systemen. **Bau in Auftrag geben: …** bestellt das gewählte Gebäude auf dem ersten erlaubten Gelände mit freiem Land.
+- **Aktionen:** **Monat … abrechnen** baut einen Monat weiter. **Einwohner (F-19)**, **Baumittel (F-15)** und **Baustoffe (F-16)** übernehmen Einwohner, Kasse und Lager aus den anderen Systemen. Baumittel sind die Kasse abzüglich aller gezahlten Baukosten (abzüglich Erstattungen), Baustoffe das Lager abzüglich aller verbauten Baustoffe. Bezahlte Baukosten bleiben also abgezogen, wie oft man auch abgleicht. **Bau in Auftrag geben: …** bestellt das gewählte Gebäude auf dem ersten erlaubten Gelände mit freiem Land.
 - **Regeln:**
   - Kosten und Baustoffe werden bei Auftrag sofort bezahlt. Fehlen Mittel, Baustoffe oder Land, wird der Auftrag mit Grund abgelehnt und nichts ändert sich.
-  - Kapazität entsteht erst bei Fertigstellung. Ein Abbruch erstattet den Anteil der restlichen Monate.
+  - Kapazität entsteht erst bei Fertigstellung. Ein Abbruch erstattet den Anteil der restlichen Monate (höchstens bis zum Geldlimit).
   - Auf Ozean und Eis wird nicht gebaut; jedes Gebäude hat erlaubte Gelände. Im Realismus-Modus gilt das Jahr der Erfindung (z. B. Fabrik ab 1760); im Sandkasten nicht.
   - Die Zahl gleichzeitiger Baustellen hängt von der Siedlungsgröße ab: Dorf 1, Stadt (ab 2.000 Einwohnern) 2, Großstadt (ab 20.000) 4.
   - Obdachlose ziehen monatlich zu einem Teil in freien Wohnraum anderer Siedlungen desselben Staats.
@@ -268,7 +268,7 @@ UI-Smoke-Test: `KingsOfDawn.Settlement.EditorUi`. Paketprüfung `-KodSettlementC
 5. Danach öffnet sie das Panel.
 
 Einschränkungen:
-- Land je Siedlung ist ein Standardwert, bis Siedlungen auf Kartenzellen liegen.
-- Baukosten werden noch nicht im Haushalt (F-15) gebucht und Baustoffe nicht vom Markt (F-16) abgezogen; die Sync-Schaltflächen übernehmen nur Stände.
+- Die Landfläche je Siedlung ist ein Spielwert (500 ha); ein Standort auf der Karte lässt sich noch nicht wählen.
+- Baukosten werden noch nicht im Haushalt (F-15) gebucht und Baustoffe nicht vom Markt (F-16) abgezogen; der Abgleich zieht sie von den übernommenen Ständen ab.
 - Gebäude produzieren noch nichts.
-- Siedlungen werden noch nicht im Spielstand gespeichert.
+- Siedlungen werden noch nicht im Spielstand gespeichert: Unreal speichert bisher keinen Staatenmodus (auch Staaten, Bevölkerung und Märkte nicht). Der Rust-Kern speichert und lädt Siedlungen (`kod_settlement_save`/`_load`, Schema 2, Saves von v0.14.0 werden migriert).

@@ -230,7 +230,7 @@ FKodBudgetView FKodBudgetRegistry::View(uint32 Polity) const
 	return Out;
 }
 
-bool FKodBudgetRegistry::Finish(EKodStatus Status, uint32 Code)
+bool FKodBudgetRegistry::Finish(EKodStatus Status, const uint32& Code)
 {
 	if (Status != EKodStatus::Ok || Code != 0)
 	{

@@ -4184,14 +4184,19 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildSettlementPanel() const
 		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetNone", "Keine Siedlungen"))];
 		Box->AddSlot().AutoHeight().Padding(2.f, 6.f)[Note(!Polity ? LOCTEXT("SetNoPolity", "Zuerst einen Staat wählen.")
 			: Seeds.IsEmpty() ? FText::Format(LOCTEXT("SetNoRegions", "{0} hat keine Provinzen und keine Bevölkerungsregionen. Siedlungen gibt es erst mit Staatsgebiet."), FText::FromString(Polity->Name))
-			: FText::Format(LOCTEXT("SetFoundNote", "Gründet {1} Siedlungen für {0} mit dem Gebäudekatalog des Spiels (Spielwerte in KDS, keine historischen Angaben). Jede Siedlung erhält 300 ha Ebene, 100 ha Hügel und 100 ha Wald."),
+			: FText::Format(LOCTEXT("SetFoundNote", "Gründet {1} Siedlungen für {0} mit dem Gebäudekatalog des Spiels (Spielwerte in KDS, keine historischen Angaben). Jede Siedlung erhält 500 ha Land nach dem Gelände ihrer Provinz; Meer und Eis sind nicht bebaubar. Ohne Kartendaten: 300 ha Ebene, 100 ha Hügel und 100 ha Wald."),
 				FText::FromString(Polity->Name), FText::AsNumber(Seeds.Num())))];
 		if (Polity && !Seeds.IsEmpty())
 		{
 			const int32 MapYear = VM.GetYear();
 			Box->AddSlot().AutoHeight().Padding(0.f, 4.f)
 			[MakeButton(FText::Format(LOCTEXT("SetFound", "Siedlungen gründen ({0})"), FText::AsNumber(Seeds.Num())),
-				WithReg([PolityId, Seeds, MapYear](FKodSettlementRegistry& X) { X.FoundSettlements(PolityId, Seeds, MapYear); }), true)];
+				WithReg([PolityId, Seeds, MapYear, Weak](FKodSettlementRegistry& X)
+				{
+					// Geo editor of the view model at click time (it may have been replaced).
+					const TSharedPtr<FKodAtlasViewModel> P = Weak.Pin();
+					X.FoundSettlements(PolityId, Seeds, MapYear, P ? P->GetGeoEditor() : nullptr);
+				}), true)];
 		}
 		if (!Reg.GetMessage().IsEmpty())
 		{

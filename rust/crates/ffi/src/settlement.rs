@@ -32,6 +32,7 @@ use kod_settlement::{
 };
 
 use super::budget::{self, KodBudget};
+use super::geography::{self, KodGeo};
 use super::market::{self, KodMarket};
 use super::polity::json_str;
 use super::population::{self, KodPopulation};
@@ -372,6 +373,81 @@ pub unsafe extern "C" fn kod_settlement_found(
     }
 }
 
+/// Founds a settlement in a map unit (province) of the geography `geo`: its
+/// land follows the terrain of the unit's cells (`kod_settlement::land_from_cells`;
+/// ocean and ice are not buildable). `geo` may be null or the unit may have no
+/// cells: then the game's default land applies. The region of the settlement
+/// is `unit`.
+///
+/// # Safety
+/// `h` live handle; `geo` null or a live handle that no other thread uses
+/// during the call (it is read); `name` valid for `name_len`; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_settlement_found_in_unit(
+    h: *mut KodSettlement,
+    geo: *mut KodGeo,
+    unit: u32,
+    id: u32,
+    name: *const u8,
+    name_len: usize,
+    polity: u32,
+    population: u64,
+    out_code: *mut u32,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_handle(h, |c| {
+            let name = try_status!(read_str(name, name_len));
+            let cells = if geo.is_null() {
+                Vec::new()
+            } else {
+                try_status!(geography::read_state(geo, |g| {
+                    // Cells belong to leaf units: count the whole subtree of `unit`.
+                    let units = g.subtree(kod_geography::UnitId(unit));
+                    let mut counts: BTreeMap<u8, u64> = BTreeMap::new();
+                    for cell in g
+                        .cells
+                        .iter()
+                        .filter(|x| x.land && x.owner.is_some_and(|u| units.contains(&u)))
+                    {
+                        *counts.entry(cell.terrain as u8).or_default() += 1;
+                    }
+                    counts
+                }))
+                .into_iter()
+                .map(|(t, n)| (terrain_of_geo(t), n))
+                .collect()
+            };
+            let code = try_status!(submit(
+                c,
+                SettlementCommand::Found {
+                    id,
+                    name,
+                    polity,
+                    region: unit,
+                    population,
+                    land: kod_settlement::land_from_cells(&cells),
+                }
+            ));
+            finish(out_code, code)
+        })
+    }
+}
+
+/// F-04 terrain class (tag of `kod_geography::Terrain`) to settlement terrain.
+/// Unclassified land counts as plains; wetland is marsh; tundra is ice.
+fn terrain_of_geo(tag: u8) -> Terrain {
+    match tag {
+        2 => Terrain::Hills,
+        3 => Terrain::Mountains,
+        4 => Terrain::Forest,
+        5 => Terrain::Desert,
+        6 => Terrain::Marsh,
+        7 => Terrain::Ice,
+        _ => Terrain::Plains,
+    }
+}
+
 /// Adds land of a terrain to a settlement.
 ///
 /// # Safety
@@ -678,8 +754,9 @@ pub unsafe extern "C" fn kod_settlement_sync_population(
     }
 }
 
-/// F-15: sets the funds of a polity to the cash of its treasury in the
-/// currency `currency` (three upper-case letters, e.g. `DEM`).
+/// F-15: takes over the cash of the polity's treasury in the currency
+/// `currency` (three upper-case letters, e.g. `DEM`) minus the net
+/// construction payments, so construction costs stay paid.
 ///
 /// # Safety
 /// `h`, `budget` live handles; `currency` valid for `currency_len`; `out_code` null or valid.
@@ -702,9 +779,9 @@ pub unsafe extern "C" fn kod_settlement_sync_budget(
             let funds = try_status!(budget::read_state(budget, |b| b.cash(polity, currency)));
             let code = try_status!(submit(
                 c,
-                SettlementCommand::SetFunds {
+                SettlementCommand::SyncFunds {
                     polity,
-                    funds: funds.max(0),
+                    source: funds.clamp(0, kod_settlement::MAX_MONEY),
                 }
             ));
             finish(out_code, code)
@@ -712,8 +789,8 @@ pub unsafe extern "C" fn kod_settlement_sync_budget(
     }
 }
 
-/// F-16: sets the goods of a polity to the stocks of its markets, summed per
-/// commodity (commodities without stock are cleared).
+/// F-16: takes over the stocks of the polity's markets, summed per commodity,
+/// minus the units used by construction orders.
 ///
 /// # Safety
 /// `h`, `market` live handles; `out_code` null or valid.
@@ -745,10 +822,10 @@ pub unsafe extern "C" fn kod_settlement_sync_market(
             }));
             let commands = stocks
                 .into_iter()
-                .map(|(commodity, units)| SettlementCommand::SetGoods {
+                .map(|(commodity, source)| SettlementCommand::SyncGoods {
                     polity,
                     commodity,
-                    units,
+                    source,
                 })
                 .collect();
             let code = try_status!(submit_all(c, commands));

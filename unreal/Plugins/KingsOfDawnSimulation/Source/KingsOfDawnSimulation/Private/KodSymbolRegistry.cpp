@@ -114,7 +114,7 @@ TSharedPtr<FSlateDynamicImageBrush> FKodSymbolRegistry::MakeBrush(const TArray<u
 	return FSlateDynamicImageBrush::CreateWithImageData(FName(*Name), FVector2D(Width, Height), Bgra);
 }
 
-bool FKodSymbolRegistry::Finish(EKodStatus Status, uint32 Code)
+bool FKodSymbolRegistry::Finish(EKodStatus Status, const uint32& Code)
 {
 	if (Status != EKodStatus::Ok || Code != 0)
 	{

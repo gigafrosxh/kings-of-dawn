@@ -233,7 +233,7 @@ FKodMarketView FKodMarketRegistry::View(uint32 Polity, uint32 Market) const
 	return Out;
 }
 
-bool FKodMarketRegistry::Finish(EKodStatus Status, uint32 Code)
+bool FKodMarketRegistry::Finish(EKodStatus Status, const uint32& Code)
 {
 	if (Status != EKodStatus::Ok || Code != 0)
 	{

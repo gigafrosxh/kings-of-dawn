@@ -100,7 +100,7 @@ void FKodPolityRegistry::Refresh()
 	ChangedDelegate.Broadcast();
 }
 
-bool FKodPolityRegistry::Finish(EKodStatus Status, uint32 Code)
+bool FKodPolityRegistry::Finish(EKodStatus Status, const uint32& Code)
 {
 	if (Status != EKodStatus::Ok || Code != 0)
 	{

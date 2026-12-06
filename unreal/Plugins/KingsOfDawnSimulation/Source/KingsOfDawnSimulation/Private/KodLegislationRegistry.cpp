@@ -233,7 +233,7 @@ FKodLawPreview FKodLegislationRegistry::Preview(uint32 Law, const FKodAdministra
 	return Out;
 }
 
-bool FKodLegislationRegistry::Finish(EKodStatus Status, uint32 Code)
+bool FKodLegislationRegistry::Finish(EKodStatus Status, const uint32& Code)
 {
 	if (Status != EKodStatus::Ok || Code != 0)
 	{

@@ -404,6 +404,8 @@ pub struct SettlementState {
     pub next_order: OrderId,
     /// Reasons of mode changes (append only).
     pub mode_log: Vec<String>,
+    /// Goods used by construction orders per polity and commodity (never refunded).
+    pub consumed: BTreeMap<(PolityRef, CommodityRef), u64>,
 }
 
 impl Default for SettlementState {
@@ -422,6 +424,7 @@ impl Default for SettlementState {
             movements: Vec::new(),
             next_order: 1,
             mode_log: Vec::new(),
+            consumed: BTreeMap::new(),
         }
     }
 }
@@ -511,6 +514,25 @@ pub enum SettlementCommand {
     },
     /// Set the first period (only while no settlement exists).
     SetStart(Period),
+    /// Take over the treasury cash of a polity (F-15): the funds become
+    /// `source` minus the net construction payments of the ledger, so
+    /// construction costs stay paid however often it is synchronised.
+    SyncFunds {
+        /// Polity.
+        polity: PolityRef,
+        /// Cash of the source.
+        source: Money,
+    },
+    /// Take over the market stock of a commodity (F-16): the goods become
+    /// `source` minus the units used by construction orders.
+    SyncGoods {
+        /// Polity.
+        polity: PolityRef,
+        /// Commodity.
+        commodity: CommodityRef,
+        /// Stock of the source.
+        source: u64,
+    },
 }
 
 /// Events.
@@ -868,6 +890,20 @@ impl SettlementState {
                     return Err(invalid("polity, commodity or units out of range"));
                 }
             }
+            C::SyncFunds { polity, source } => {
+                if *polity == 0 || !(0..=MAX_MONEY).contains(source) {
+                    return Err(invalid("polity or funds out of range"));
+                }
+            }
+            C::SyncGoods {
+                polity,
+                commodity,
+                source,
+            } => {
+                if *polity == 0 || *commodity == 0 || *source > MAX_UNITS {
+                    return Err(invalid("polity, commodity or units out of range"));
+                }
+            }
             C::Build {
                 settlement,
                 building,
@@ -1014,6 +1050,36 @@ impl SettlementState {
                 }
                 ev.push(E::Account(*polity));
             }
+            C::SyncFunds { polity, source } => {
+                let paid: i128 = self
+                    .ledger
+                    .iter()
+                    .filter(|b| b.polity == *polity)
+                    .map(|b| i128::from(b.amount))
+                    .sum();
+                let funds = (i128::from(*source) - paid).clamp(0, i128::from(MAX_MONEY));
+                self.accounts.entry(*polity).or_default().funds = funds as Money;
+                ev.push(E::Account(*polity));
+            }
+            C::SyncGoods {
+                polity,
+                commodity,
+                source,
+            } => {
+                let used = self
+                    .consumed
+                    .get(&(*polity, *commodity))
+                    .copied()
+                    .unwrap_or(0);
+                let units = source.saturating_sub(used);
+                let goods = &mut self.accounts.entry(*polity).or_default().goods;
+                if units == 0 {
+                    goods.remove(commodity);
+                } else {
+                    goods.insert(*commodity, units);
+                }
+                ev.push(E::Account(*polity));
+            }
             C::Build {
                 settlement,
                 building,
@@ -1024,6 +1090,8 @@ impl SettlementState {
                 let account = self.accounts.entry(polity).or_default();
                 account.funds -= t.cost;
                 for (c, n) in &t.inputs {
+                    let used = self.consumed.entry((polity, *c)).or_default();
+                    *used = used.saturating_add(*n);
                     let left = account.goods.get(c).copied().unwrap_or(0) - n;
                     if left == 0 {
                         account.goods.remove(c);
@@ -1065,7 +1133,9 @@ impl SettlementState {
                 let land_ha = self.types.get(&order.building).map_or(0, |t| t.land_ha);
                 let back = refund(order.paid, months, order.months_left);
                 let polity = self.settlements[&order.settlement].polity;
-                self.accounts.entry(polity).or_default().funds += back;
+                // #174: the refund never lifts the funds above the limit.
+                let account = self.accounts.entry(polity).or_default();
+                account.funds = (account.funds + back).min(MAX_MONEY);
                 if let Some(l) = self.land.get_mut(&(order.settlement, order.terrain)) {
                     l.used_ha -= land_ha;
                 }
@@ -1237,6 +1307,33 @@ impl SettlementState {
             .collect()
     }
 
+    /// Goods used by completed buildings and open orders (schema 1 migration).
+    fn with_consumed_from_buildings(mut self) -> Self {
+        let mut used: Vec<((PolityRef, CommodityRef), u64)> = Vec::new();
+        for ((s, (b, _)), count) in &self.buildings {
+            if let (Some(t), Some(x)) = (self.types.get(b), self.settlements.get(s)) {
+                for (c, n) in &t.inputs {
+                    used.push(((x.polity, *c), n.saturating_mul(u64::from(*count))));
+                }
+            }
+        }
+        for o in self.orders.values() {
+            if let (Some(t), Some(x)) = (
+                self.types.get(&o.building),
+                self.settlements.get(&o.settlement),
+            ) {
+                for (c, n) in &t.inputs {
+                    used.push(((x.polity, *c), *n));
+                }
+            }
+        }
+        for (k, n) in used {
+            let e = self.consumed.entry(k).or_default();
+            *e = e.saturating_add(n);
+        }
+        self
+    }
+
     /// Consistency report; empty if every invariant holds.
     pub fn check(&self) -> Vec<String> {
         let mut e = Vec::new();
@@ -1256,12 +1353,16 @@ impl SettlementState {
             }
         }
         let mut queued = 0usize;
+        let mut seen = std::collections::BTreeSet::new();
         for (s, q) in &self.queues {
             if !self.settlements.contains_key(s) {
                 e.push(format!("queue {s}: unknown settlement"));
             }
             for o in q {
                 queued += 1;
+                if !seen.insert(*o) {
+                    e.push(format!("queue {s}: order {o} listed twice"));
+                }
                 if !self.orders.get(o).is_some_and(|x| x.settlement == *s) {
                     e.push(format!("queue {s}: order {o} missing or elsewhere"));
                 }
@@ -1309,8 +1410,8 @@ impl SettlementState {
             }
         }
         for (p, a) in &self.accounts {
-            if a.funds < 0 {
-                e.push(format!("account {p}: negative funds"));
+            if !(0..=MAX_MONEY).contains(&a.funds) || a.goods.values().any(|n| *n > MAX_UNITS) {
+                e.push(format!("account {p}: funds or goods out of range"));
             }
         }
         e
@@ -1333,6 +1434,48 @@ impl SettlementState {
             SettlementQuery::Check => SettlementAnswer::Check(self.check()),
         }
     }
+}
+
+/// Land of a new settlement in hectares (game rule, not measured).
+pub const SETTLEMENT_LAND_HA: u64 = 500;
+
+/// Land of a new settlement from the terrain of its map cells: the
+/// `SETTLEMENT_LAND_HA` are split by the share of cells per terrain (largest
+/// remainder). Shares on ocean and ice are lost. Without cells the game's
+/// default applies: 300 ha plains, 100 ha hills, 100 ha forest.
+pub fn land_from_cells(cells: &[(Terrain, u64)]) -> Vec<(Terrain, u64)> {
+    let mut counts: BTreeMap<Terrain, u128> = BTreeMap::new();
+    for (t, n) in cells {
+        *counts.entry(*t).or_default() += u128::from(*n);
+    }
+    let total: u128 = counts.values().sum();
+    if total == 0 {
+        return vec![
+            (Terrain::Plains, 300),
+            (Terrain::Hills, 100),
+            (Terrain::Forest, 100),
+        ];
+    }
+    let land = u128::from(SETTLEMENT_LAND_HA);
+    let mut shares: Vec<(Terrain, u128, u128)> = counts
+        .iter()
+        .map(|(t, n)| (*t, land * n / total, land * n % total))
+        .collect();
+    let mut left = land - shares.iter().map(|x| x.1).sum::<u128>();
+    let mut order: Vec<usize> = (0..shares.len()).collect();
+    order.sort_by(|a, b| shares[*b].2.cmp(&shares[*a].2).then(a.cmp(b)));
+    for i in order {
+        if left == 0 {
+            break;
+        }
+        shares[i].1 += 1;
+        left -= 1;
+    }
+    shares
+        .into_iter()
+        .filter(|(t, ha, _)| t.buildable() && *ha > 0)
+        .map(|(t, ha, _)| (t, ha as u64))
+        .collect()
 }
 
 /// Commodity ids of the seed fixture (match the `kod-market` seed fixture).
@@ -1616,7 +1759,7 @@ pub struct SettlementDomain;
 
 impl Domain for SettlementDomain {
     const SCHEMA_ID: &'static str = "kod.settlement";
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     type State = SettlementState;
     type Command = SettlementCommand;
     type Event = SettlementEvent;
@@ -1641,6 +1784,32 @@ impl Domain for SettlementDomain {
     }
     fn query(state: &SettlementState, q: &SettlementQuery) -> SettlementAnswer {
         state.answer(q)
+    }
+    /// Version 1 (v0.14.0) did not track used goods: they are restored from
+    /// completed buildings and open orders (demolished buildings are lost).
+    fn migrate(from_version: u32, payload: &[u8]) -> Result<SettlementState, DecodeError> {
+        if from_version != 1 {
+            return Err(DecodeError::Invalid("no migration path for schema version"));
+        }
+        let mut dec = Decoder::new(payload);
+        let state = SettlementState {
+            period: dec.get()?,
+            mode: dec.get()?,
+            types: dec.get()?,
+            settlements: dec.get()?,
+            land: dec.get()?,
+            buildings: dec.get()?,
+            orders: dec.get()?,
+            queues: dec.get()?,
+            accounts: dec.get()?,
+            ledger: dec.get()?,
+            movements: dec.get()?,
+            next_order: dec.get()?,
+            mode_log: dec.get()?,
+            consumed: BTreeMap::new(),
+        };
+        dec.finish()?;
+        Ok(state.with_consumed_from_buildings())
     }
 }
 
@@ -1709,7 +1878,8 @@ struct_codec!(SettlementState {
     ledger,
     movements,
     next_order,
-    mode_log
+    mode_log,
+    consumed
 });
 
 impl Encode for SettlementCommand {
@@ -1807,6 +1977,21 @@ impl Encode for SettlementCommand {
                 enc.put(&12u8);
                 enc.put(p);
             }
+            C::SyncFunds { polity, source } => {
+                enc.put(&13u8);
+                enc.put(polity);
+                enc.put(source);
+            }
+            C::SyncGoods {
+                polity,
+                commodity,
+                source,
+            } => {
+                enc.put(&14u8);
+                enc.put(polity);
+                enc.put(commodity);
+                enc.put(source);
+            }
         }
     }
 }
@@ -1861,6 +2046,15 @@ impl Decode for SettlementCommand {
                 reason: dec.get()?,
             },
             12 => C::SetStart(dec.get()?),
+            13 => C::SyncFunds {
+                polity: dec.get()?,
+                source: dec.get()?,
+            },
+            14 => C::SyncGoods {
+                polity: dec.get()?,
+                commodity: dec.get()?,
+                source: dec.get()?,
+            },
             _ => return Err(bad_tag("SettlementCommand", tag)),
         })
     }

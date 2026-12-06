@@ -3,6 +3,7 @@
 use std::ptr;
 
 use kod_ffi::budget::*;
+use kod_ffi::geography::*;
 use kod_ffi::market::*;
 use kod_ffi::population::*;
 use kod_ffi::settlement::*;
@@ -339,6 +340,24 @@ fn links_to_population_budget_and_market() {
         code_of(|c| unsafe { kod_settlement_build(h, 1, 1, PLAINS, c) }),
         0
     );
+    // #169: synchronising again with unchanged sources keeps the costs paid.
+    let account = |v: &str| {
+        let at = v.find("\"account\":").expect("account");
+        v[at..at + v[at..].find('}').expect("end") + 1].to_string()
+    };
+    let paid = account(&view(h, 7, 0));
+    assert!(!paid.contains("\"funds\":123456"), "{paid}");
+    assert_eq!(
+        code_of(|c| unsafe {
+            kod_settlement_sync_budget(h, budget, 7, dem.as_ptr(), dem.len(), c)
+        }),
+        0
+    );
+    assert_eq!(
+        code_of(|c| unsafe { kod_settlement_sync_market(h, m, 7, c) }),
+        0
+    );
+    assert_eq!(account(&view(h, 7, 0)), paid);
 
     assert_eq!(
         unsafe { kod_settlement_sync_market(h, ptr::null_mut(), 7, ptr::null_mut()) },
@@ -364,4 +383,116 @@ fn null_and_abi_checks() {
         KodStatus::NullPointer
     );
     unsafe { kod_settlement_destroy(ptr::null_mut()) };
+}
+
+fn geo_unit(g: *mut KodGeo, name: &str, cells: &[u32]) -> (u32, u32) {
+    let (mut code, mut province) = (u32::MAX, 0);
+    let p = "Provinz";
+    assert_eq!(
+        unsafe { kod_geo_create_unit(g, 1, p.as_ptr(), p.len(), 0, &mut code, &mut province) },
+        KodStatus::Ok
+    );
+    let mut unit = 0;
+    assert_eq!(
+        unsafe {
+            kod_geo_create_unit(
+                g,
+                2,
+                name.as_ptr(),
+                name.len(),
+                province,
+                &mut code,
+                &mut unit,
+            )
+        },
+        KodStatus::Ok
+    );
+    assert_eq!(
+        code_of(|c| unsafe { kod_geo_assign_cells(g, unit, cells.as_ptr(), cells.len(), c) }),
+        0
+    );
+    (province, unit)
+}
+
+/// #168: land of a settlement follows the terrain of its map unit.
+#[test]
+fn found_in_unit_uses_map_terrain() {
+    let h = create();
+    let mut g = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_geo_create_seed(KOD_ABI_VERSION, 1, &mut g) },
+        KodStatus::Ok
+    );
+    // Seed cells 0, 8 are plains, 1, 9 hills.
+    let (west_province, west) = geo_unit(g, "Westtal", &[0, 1, 8, 9]);
+    let name = "Weststadt";
+    assert_eq!(
+        code_of(|c| unsafe {
+            kod_settlement_found_in_unit(h, g, west, 1, name.as_ptr(), name.len(), 7, 100, c)
+        }),
+        0
+    );
+    let v = view(h, 7, 1);
+    assert!(
+        v.contains("{\"terrain\":0,\"total_ha\":250,")
+            && v.contains("{\"terrain\":1,\"total_ha\":250,"),
+        "{v}"
+    );
+    assert!(v.contains("\"region\":"), "{v}");
+    // A unit of tundra only (ice) has no buildable land: founding is rejected.
+    let tundra = [4u32, 5];
+    assert_eq!(
+        code_of(|c| unsafe { kod_geo_set_terrain(g, tundra.as_ptr(), tundra.len(), 7, c) }),
+        0
+    );
+    let (north, _) = geo_unit(g, "Eisland", &tundra);
+    let ice = "Eisdorf";
+    assert_ne!(
+        code_of(|c| unsafe {
+            kod_settlement_found_in_unit(h, g, north, 2, ice.as_ptr(), ice.len(), 7, 100, c)
+        }),
+        0
+    );
+    // A province counts the cells of its districts.
+    let prov = "Provinzstadt";
+    assert_eq!(
+        code_of(|c| unsafe {
+            kod_settlement_found_in_unit(
+                h,
+                g,
+                west_province,
+                4,
+                prov.as_ptr(),
+                prov.len(),
+                7,
+                100,
+                c,
+            )
+        }),
+        0
+    );
+    assert!(view(h, 7, 4).contains("{\"terrain\":1,\"total_ha\":250,"));
+    // Without a geography the game's default land applies.
+    let free = "Freistadt";
+    assert_eq!(
+        code_of(|c| unsafe {
+            kod_settlement_found_in_unit(
+                h,
+                ptr::null_mut(),
+                99,
+                3,
+                free.as_ptr(),
+                free.len(),
+                7,
+                100,
+                c,
+            )
+        }),
+        0
+    );
+    assert!(view(h, 7, 3).contains("{\"terrain\":0,\"total_ha\":300,"));
+    unsafe {
+        kod_settlement_destroy(h);
+        kod_geo_destroy(g);
+    }
 }

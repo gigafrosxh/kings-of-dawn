@@ -1,4 +1,5 @@
 #include "KodSettlementRegistry.h"
+#include "KodGeoEditor.h"
 
 #include "Dom/JsonObject.h"
 #include "KingsOfDawnSimulationLog.h"
@@ -299,7 +300,7 @@ FKodSettlementView FKodSettlementRegistry::View(uint32 Polity, uint32 Settlement
 	return Out;
 }
 
-bool FKodSettlementRegistry::Finish(EKodStatus Status, uint32 Code)
+bool FKodSettlementRegistry::Finish(EKodStatus Status, const uint32& Code)
 {
 	if (Status != EKodStatus::Ok || Code != 0)
 	{
@@ -349,6 +350,13 @@ bool FKodSettlementRegistry::Found(uint32 Id, const FString& Name, uint32 Polity
 	uint32 Code = 0;
 	return Finish(SetStatus(kod_settlement_found(Handle, Id, N.Ptr(), N.Len(), Polity, Region, Population, Terrains.GetData(), Hectares.GetData(),
 		static_cast<size_t>(Terrains.Num()), &Code)), Code);
+}
+
+bool FKodSettlementRegistry::FoundInUnit(uint32 Id, const FString& Name, uint32 Polity, uint32 Unit, uint64 Population, const FKodGeoEditor* Geo)
+{
+	const FSetUtf8 N(Name);
+	uint32 Code = 0;
+	return Finish(SetStatus(kod_settlement_found_in_unit(Handle, Geo ? Geo->GetHandle() : nullptr, Unit, Id, N.Ptr(), N.Len(), Polity, Population, &Code)), Code);
 }
 
 bool FKodSettlementRegistry::AddLand(uint32 Settlement, uint8 Terrain, uint64 Hectares)
@@ -445,7 +453,7 @@ bool FKodSettlementRegistry::SyncMarket(uint32 Polity, const FKodMarketRegistry&
 	return Finish(SetStatus(kod_settlement_sync_market(Handle, Markets.GetHandle(), Polity, &Code)), Code);
 }
 
-int32 FKodSettlementRegistry::FoundSettlements(uint32 Polity, const TArray<FKodSettlementSeed>& Seeds, int32 Year)
+int32 FKodSettlementRegistry::FoundSettlements(uint32 Polity, const TArray<FKodSettlementSeed>& Seeds, int32 Year, const FKodGeoEditor* Geo)
 {
 	if (!Handle || Seeds.IsEmpty())
 	{
@@ -479,13 +487,11 @@ int32 FKodSettlementRegistry::FoundSettlements(uint32 Polity, const TArray<FKodS
 			AddBuildingType(T);
 		}
 	}
-	// Default land of a new settlement (game rule, not measured): 300 ha plains, 100 ha hills, 100 ha forest.
-	const TArray<TPair<uint8, uint64>> Land = {{KodSet::Plains, 300}, {KodSet::Hills, 100}, {KodSet::Forest, 100}};
 	int32 Added = 0;
 	FText LastError;
 	for (const FKodSettlementSeed& S : Seeds)
 	{
-		if (Found(S.Id, S.Name, Polity, S.Id, S.Population, Land))
+		if (FoundInUnit(S.Id, S.Name, Polity, S.Id, S.Population, Geo))
 		{
 			++Added;
 		}
