@@ -44,7 +44,14 @@ fn base_at(start: Period) -> FirmState {
         ok(&mut s, C::AddRecipe(r));
     }
     for (commodity, price) in [(GRAIN, 48), (COAL, 32), (STEEL, 216), (WOOD, 20)] {
-        ok(&mut s, C::SetPrice { commodity, price });
+        ok(
+            &mut s,
+            C::SetPrice {
+                polity: 1,
+                commodity,
+                price,
+            },
+        );
     }
     ok(
         &mut s,
@@ -177,6 +184,7 @@ fn production_is_limited_by_inputs_and_funds() {
     ok(
         &mut s,
         C::SetPrice {
+            polity: 1,
             commodity: COAL,
             price: 0,
         },
@@ -187,6 +195,7 @@ fn production_is_limited_by_inputs_and_funds() {
     ok(
         &mut s,
         C::SetPrice {
+            polity: 1,
             commodity: COAL,
             price: 32,
         },
@@ -426,6 +435,35 @@ fn ownership_changes_are_traceable() {
             price: 1,
         },
     );
+    // Nationalisation takes persons and workers back: 9 000 / 1 000 bp.
+    ok(
+        &mut s,
+        C::Nationalise {
+            firm: 1,
+            polity: 1,
+            price: 1_000,
+        },
+    );
+    let v = s.view(1).unwrap();
+    assert_eq!(v.kind, FirmKind::State);
+    let last: Vec<(Party, u16, Money)> = v
+        .ownership
+        .iter()
+        .skip(5)
+        .map(|c| (c.from, c.share_bp, c.price))
+        .collect();
+    assert_eq!(
+        last,
+        [(Party::person(9), 9_000, 900), (Party::WORKERS, 1_000, 100)]
+    );
+    conflict(
+        &s,
+        C::Nationalise {
+            firm: 1,
+            polity: 1,
+            price: 0,
+        },
+    );
 }
 
 #[test]
@@ -598,6 +636,7 @@ fn commands_and_events_roundtrip() {
             jobs: 3,
         },
         C::SetPrice {
+            polity: 1,
             commodity: 1,
             price: 2,
         },
@@ -637,6 +676,11 @@ fn commands_and_events_roundtrip() {
             price: 3,
         },
         C::Liquidate(4),
+        C::Nationalise {
+            firm: 1,
+            polity: 2,
+            price: 3,
+        },
         C::AdvanceMonth,
         C::SetMode {
             mode: Mode::Sandbox,
@@ -792,6 +836,7 @@ fn founders_need_a_share_and_stock_stays_saleable() {
     ok(
         &mut s,
         C::SetPrice {
+            polity: 1,
             commodity: COAL,
             price: 0,
         },
@@ -803,6 +848,7 @@ fn founders_need_a_share_and_stock_stays_saleable() {
     ok(
         &mut s,
         C::SetPrice {
+            polity: 1,
             commodity: COAL,
             price: 32,
         },

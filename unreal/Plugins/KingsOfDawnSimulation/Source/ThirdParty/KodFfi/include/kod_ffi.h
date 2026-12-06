@@ -1661,12 +1661,13 @@ enum KodStatus kod_firm_set_site(struct KodFirm *h,
                                  uint32_t *out_code);
 
 /**
- * Sets the price of a commodity (0 removes it).
+ * Sets the price of a commodity in the markets of `polity` (0 removes it).
  *
  * # Safety
  * `h` live handle; `out_code` null or valid.
  */
 enum KodStatus kod_firm_set_price(struct KodFirm *h,
+                                  uint32_t polity,
                                   uint32_t commodity,
                                   int64_t price,
                                   uint32_t *out_code);
@@ -1779,6 +1780,19 @@ enum KodStatus kod_firm_privatise(struct KodFirm *h,
                                   uint32_t *out_code);
 
 /**
+ * Takes all shares of persons and workers into state ownership of `polity`
+ * for `price` (compensation, split by share).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_nationalise(struct KodFirm *h,
+                                    uint32_t firm,
+                                    uint32_t polity,
+                                    int64_t price,
+                                    uint32_t *out_code);
+
+/**
  * Declares insolvency and winds the firm up.
  *
  * # Safety
@@ -1808,7 +1822,8 @@ enum KodStatus kod_firm_set_mode(struct KodFirm *h,
 
 /**
  * F-21/F-19: every settlement of `polity` offers [`LABOUR_FORCE_BP`] of its
- * inhabitants as labour and its completed industry capacity as jobs.
+ * inhabitants as labour and its completed industry capacity as jobs; sites
+ * of the polity's facilities outside its settlements offer nothing.
  * `out_count` receives the number of sites set; `out_code` the first
  * rejection.
  *
@@ -1823,7 +1838,7 @@ enum KodStatus kod_firm_sync_settlement(struct KodFirm *h,
 
 /**
  * F-16: takes over the commodity prices of the polity's markets (weighted by
- * stock, limited to `MAX_PRICE`).
+ * stock, limited to `MAX_PRICE`); commodities without price there lose it.
  *
  * # Safety
  * `h`, `market` live handles; `out_code` null or valid.

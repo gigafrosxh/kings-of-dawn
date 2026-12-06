@@ -27,7 +27,8 @@
 //! - Every cash movement of a firm is a [`Booking`] of the ledger: the cash
 //!   of a firm always equals the sum of its bookings (write-offs excluded).
 //! - Ownership shares (basis points) always sum to 10 000; every change of
-//!   owner is logged ([`OwnershipChange`]) with its price.
+//!   owner (sale, privatisation, nationalisation) is logged
+//!   ([`OwnershipChange`]) with its price.
 //! - In realism mode a recipe is available from its `from_year` (game rule);
 //!   sandbox lifts only that rule.
 #![forbid(unsafe_code)]
@@ -515,8 +516,8 @@ pub struct FirmState {
     pub loans: BTreeMap<LoanId, Loan>,
     /// Labour and jobs per settlement.
     pub sites: BTreeMap<SettlementRef, Site>,
-    /// Market prices per commodity (synchronised with F-16).
-    pub prices: BTreeMap<CommodityRef, Money>,
+    /// Market prices per polity and commodity (synchronised with F-16).
+    pub prices: BTreeMap<(PolityRef, CommodityRef), Money>,
     /// Bookings (append only).
     pub ledger: Vec<Booking>,
     /// Changes of owner (append only).
@@ -581,6 +582,8 @@ pub enum FirmCommand {
     },
     /// Set the market price of a commodity (F-16); 0 removes it.
     SetPrice {
+        /// Polity whose markets set the price (> 0).
+        polity: PolityRef,
         /// Commodity (> 0).
         commodity: CommodityRef,
         /// Price per unit.
@@ -658,6 +661,16 @@ pub enum FirmCommand {
         firm: FirmId,
         /// Buyer.
         buyer: Party,
+        /// Price.
+        price: Money,
+    },
+    /// Take all shares of persons and workers into state ownership; the
+    /// price (compensation) is split among the sellers by share.
+    Nationalise {
+        /// Firm.
+        firm: FirmId,
+        /// Polity taking over (> 0).
+        polity: PolityRef,
         /// Price.
         price: Money,
     },
@@ -906,9 +919,9 @@ impl FirmState {
         (cost <= i128::from(MAX_MONEY)).then_some(cost as Money)
     }
 
-    /// Price of a commodity, if it is traded.
-    pub fn price(&self, commodity: CommodityRef) -> Option<Money> {
-        self.prices.get(&commodity).copied()
+    /// Price of a commodity in the markets of a polity, if it is traded there.
+    pub fn price(&self, polity: PolityRef, commodity: CommodityRef) -> Option<Money> {
+        self.prices.get(&(polity, commodity)).copied()
     }
 
     /// Whether `firm` may build `recipe` now.
@@ -1009,8 +1022,12 @@ impl FirmState {
                     return Err(invalid("settlement, labour or jobs out of range"));
                 }
             }
-            C::SetPrice { commodity, price } => {
-                if *commodity == 0 || !(0..=MAX_PRICE).contains(price) {
+            C::SetPrice {
+                polity,
+                commodity,
+                price,
+            } => {
+                if *polity == 0 || *commodity == 0 || !(0..=MAX_PRICE).contains(price) {
                     return Err(invalid("commodity or price out of range"));
                 }
             }
@@ -1142,6 +1159,22 @@ impl FirmState {
                 }
                 if !f.owners.iter().any(|o| o.owner.kind == PartyKind::Polity) {
                     return Err(conflict("firm has no state shares"));
+                }
+                if !(0..=MAX_MONEY).contains(price) {
+                    return Err(invalid("price out of range"));
+                }
+            }
+            C::Nationalise {
+                firm,
+                polity,
+                price,
+            } => {
+                let f = self.active_firm(*firm)?;
+                if *polity == 0 {
+                    return Err(invalid("polity must be > 0"));
+                }
+                if !f.owners.iter().any(|o| o.owner.kind != PartyKind::Polity) {
+                    return Err(conflict("firm has no private shares"));
                 }
                 if !(0..=MAX_MONEY).contains(price) {
                     return Err(invalid("price out of range"));
@@ -1286,11 +1319,15 @@ impl FirmState {
                 );
                 ev.push(E::Site(*settlement));
             }
-            C::SetPrice { commodity, price } => {
+            C::SetPrice {
+                polity,
+                commodity,
+                price,
+            } => {
                 if *price == 0 {
-                    self.prices.remove(commodity);
+                    self.prices.remove(&(*polity, *commodity));
                 } else {
-                    self.prices.insert(*commodity, *price);
+                    self.prices.insert((*polity, *commodity), *price);
                 }
                 ev.push(E::Price(*commodity));
             }
@@ -1433,6 +1470,30 @@ impl FirmState {
                 }
                 ev.push(E::Owners(*firm));
             }
+            C::Nationalise {
+                firm,
+                polity,
+                price,
+            } => {
+                let sellers: Vec<Ownership> = self.firms[firm]
+                    .owners
+                    .iter()
+                    .filter(|o| o.owner.kind != PartyKind::Polity)
+                    .copied()
+                    .collect();
+                let weights: Vec<u128> = sellers.iter().map(|o| u128::from(o.share_bp)).collect();
+                let prices = split(*price as u128, &weights);
+                for (o, p) in sellers.iter().zip(prices) {
+                    self.change_owner(
+                        *firm,
+                        o.owner,
+                        Party::polity(*polity),
+                        o.share_bp,
+                        p as Money,
+                    );
+                }
+                ev.push(E::Owners(*firm));
+            }
             C::Liquidate(firm) => {
                 let lost = self.insolve(*firm, 0, &BTreeMap::new());
                 ev.push(E::Insolvent(*firm, lost));
@@ -1474,7 +1535,7 @@ impl FirmState {
                 .collect();
         for (c, units) in stock {
             let room = ESTATE_LIMIT - self.firms[&firm].cash;
-            let value = self.price(c).map_or(0, |p| {
+            let value = self.price(self.firms[&firm].polity, c).map_or(0, |p| {
                 (i128::from(p) * i128::from(units)).min(i128::from(room)) as Money
             });
             self.book(
@@ -1582,7 +1643,13 @@ impl FirmState {
     }
 
     /// Batches a facility can run with `cash`, and the binding limit.
-    fn plan(&self, x: &Facility, stock: &BTreeMap<CommodityRef, u64>, cash: Money) -> (u64, Limit) {
+    fn plan(
+        &self,
+        x: &Facility,
+        polity: PolityRef,
+        stock: &BTreeMap<CommodityRef, u64>,
+        cash: Money,
+    ) -> (u64, Limit) {
         let r = &self.recipes[&x.recipe];
         let mut capacity = u64::from(x.machines) * r.batches_per_machine;
         for (c, n) in &r.outputs {
@@ -1592,7 +1659,7 @@ impl FirmState {
         let labour = x.workers / r.workers;
         let mut inputs = u64::MAX;
         for (c, n) in &r.inputs {
-            if self.price(*c).is_none() {
+            if self.price(polity, *c).is_none() {
                 inputs = inputs.min(stock.get(c).copied().unwrap_or(0) / n);
             }
         }
@@ -1604,7 +1671,7 @@ impl FirmState {
                     let need = u128::from(b) * u128::from(*n);
                     let held = u128::from(stock.get(c).copied().unwrap_or(0));
                     let buy = need.saturating_sub(held);
-                    i128::from(self.price(*c).unwrap_or(0)) * buy as i128
+                    i128::from(self.price(polity, *c).unwrap_or(0)) * buy as i128
                 })
                 .sum()
         };
@@ -1654,6 +1721,7 @@ impl FirmState {
             .map(|f| f.id)
             .collect();
         for firm in firms {
+            let polity = self.firms[&firm].polity;
             let mut st = Statement::default();
             // 2. production
             let own: Vec<FacilityId> = ids
@@ -1665,7 +1733,7 @@ impl FirmState {
                 let x = self.facilities[&id].clone();
                 let (batches, limit) = {
                     let f = &self.firms[&firm];
-                    self.plan(&x, &f.stock, f.cash)
+                    self.plan(&x, f.polity, &f.stock, f.cash)
                 };
                 let r = self.recipes[&x.recipe].clone();
                 for (c, n) in &r.inputs {
@@ -1673,7 +1741,7 @@ impl FirmState {
                     let held = self.firms[&firm].stock.get(c).copied().unwrap_or(0);
                     let buy = need.saturating_sub(held);
                     if buy > 0 {
-                        let cost = self.price(*c).unwrap_or(0) * buy as Money;
+                        let cost = self.price(polity, *c).unwrap_or(0) * buy as Money;
                         self.book(firm, BookingKind::Purchase, Party::MARKET, *c, buy, -cost);
                         st.inputs += cost;
                     }
@@ -1710,9 +1778,10 @@ impl FirmState {
                 .filter(|c| !inputs.contains(c))
                 .collect();
             for c in goods {
-                let (Some(p), Some(units)) =
-                    (self.price(c), self.firms[&firm].stock.get(&c).copied())
-                else {
+                let (Some(p), Some(units)) = (
+                    self.price(polity, c),
+                    self.firms[&firm].stock.get(&c).copied(),
+                ) else {
                     continue;
                 };
                 let room = (MAX_MONEY - self.firms[&firm].cash).max(0) / p;
@@ -1789,7 +1858,7 @@ impl FirmState {
         let inventory: i128 = f
             .stock
             .iter()
-            .map(|(c, n)| i128::from(self.price(*c).unwrap_or(0)) * i128::from(*n))
+            .map(|(c, n)| i128::from(self.price(f.polity, *c).unwrap_or(0)) * i128::from(*n))
             .sum();
         let machines: i128 = self
             .facilities
@@ -1909,6 +1978,14 @@ impl FirmState {
             if !active && (f.cash != 0 || !f.stock.is_empty()) {
                 e.push(format!("firm {id}: insolvent firm holds assets"));
             }
+        }
+        for ((p, c), price) in &self.prices {
+            if *p == 0 || *c == 0 || !(1..=MAX_PRICE).contains(price) {
+                e.push(format!("price {p}/{c}: out of range"));
+            }
+        }
+        if self.next_facility == 0 || self.next_loan == 0 {
+            e.push("id counters must start at 1".into());
         }
         for (id, r) in &self.recipes {
             let goods_ok = |g: &[(CommodityRef, u64)]| {
@@ -2060,8 +2137,17 @@ pub fn seed_fixture() -> FirmState {
     for r in seed_recipes() {
         run(&mut s, C::AddRecipe(r));
     }
-    for (commodity, price) in [(GRAIN, 48), (COAL, 32), (STEEL, 216), (WOOD, 20)] {
-        run(&mut s, C::SetPrice { commodity, price });
+    for polity in [1, 2] {
+        for (commodity, price) in [(GRAIN, 48), (COAL, 32), (STEEL, 216), (WOOD, 20)] {
+            run(
+                &mut s,
+                C::SetPrice {
+                    polity,
+                    commodity,
+                    price,
+                },
+            );
+        }
     }
     for (settlement, labour, jobs) in [(1, 12_000, 3_000), (2, 600, 300), (3, 400, 200)] {
         run(
@@ -2299,8 +2385,13 @@ impl Encode for FirmCommand {
                 enc.put(labour);
                 enc.put(jobs);
             }
-            C::SetPrice { commodity, price } => {
+            C::SetPrice {
+                polity,
+                commodity,
+                price,
+            } => {
                 enc.put(&3u8);
+                enc.put(polity);
                 enc.put(commodity);
                 enc.put(price);
             }
@@ -2386,6 +2477,16 @@ impl Encode for FirmCommand {
                 enc.put(&16u8);
                 enc.put(p);
             }
+            C::Nationalise {
+                firm,
+                polity,
+                price,
+            } => {
+                enc.put(&17u8);
+                enc.put(firm);
+                enc.put(polity);
+                enc.put(price);
+            }
         }
     }
 }
@@ -2409,6 +2510,7 @@ impl Decode for FirmCommand {
                 jobs: dec.get()?,
             },
             3 => C::SetPrice {
+                polity: dec.get()?,
                 commodity: dec.get()?,
                 price: dec.get()?,
             },
@@ -2460,6 +2562,11 @@ impl Decode for FirmCommand {
                 reason: dec.get()?,
             },
             16 => C::SetStart(dec.get()?),
+            17 => C::Nationalise {
+                firm: dec.get()?,
+                polity: dec.get()?,
+                price: dec.get()?,
+            },
             _ => return Err(bad_tag("FirmCommand", tag)),
         })
     }

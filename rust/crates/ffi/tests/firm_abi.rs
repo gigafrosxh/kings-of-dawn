@@ -101,7 +101,10 @@ fn produce_trade_and_save() {
         code_of(|c| unsafe { kod_firm_set_site(h, 1, 5_000, 800, c) }),
         0
     );
-    assert_eq!(code_of(|c| unsafe { kod_firm_set_price(h, 2, 32, c) }), 0);
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_set_price(h, 7, 2, 32, c) }),
+        0
+    );
     let mut facility = u32::MAX;
     assert_eq!(
         code_of(|c| unsafe { kod_firm_build_facility(h, 1, 1, 1, 2, c, &mut facility) }),
@@ -125,6 +128,15 @@ fn produce_trade_and_save() {
         0
     );
     assert!(view(h, 7, 1).contains("\"kind\":1"));
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_nationalise(h, 1, 7, 0, c) }),
+        0
+    );
+    assert!(view(h, 7, 1).contains("\"kind\":0"));
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_privatise(h, 1, PERSON, 5, 9_000, c) }),
+        0
+    );
     assert_eq!(
         code_of(|c| unsafe { kod_firm_borrow(h, 1, BANK, 1, 5_000, 600, c) }),
         0

@@ -373,19 +373,30 @@ pub unsafe extern "C" fn kod_firm_set_site(
     }
 }
 
-/// Sets the price of a commodity (0 removes it).
+/// Sets the price of a commodity in the markets of `polity` (0 removes it).
 ///
 /// # Safety
 /// `h` live handle; `out_code` null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kod_firm_set_price(
     h: *mut KodFirm,
+    polity: u32,
     commodity: u32,
     price: i64,
     out_code: *mut u32,
 ) -> KodStatus {
     // SAFETY: forwarded.
-    unsafe { run(h, FirmCommand::SetPrice { commodity, price }, out_code) }
+    unsafe {
+        run(
+            h,
+            FirmCommand::SetPrice {
+                polity,
+                commodity,
+                price,
+            },
+            out_code,
+        )
+    }
 }
 
 /// Builds a facility ("Fabrik bauen"); `out_facility` (null allowed)
@@ -416,10 +427,12 @@ pub unsafe extern "C" fn kod_firm_build_facility(
                     machines,
                 }
             ));
+            // The code first: the id wins if both outputs share an address.
+            let status = finish(out_code, code);
             if !out_facility.is_null() {
                 write_out(out_facility, if code == 0 { id } else { 0 });
             }
-            finish(out_code, code)
+            status
         })
     }
 }
@@ -589,6 +602,33 @@ pub unsafe extern "C" fn kod_firm_privatise(
     }
 }
 
+/// Takes all shares of persons and workers into state ownership of `polity`
+/// for `price` (compensation, split by share).
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_firm_nationalise(
+    h: *mut KodFirm,
+    firm: u32,
+    polity: u32,
+    price: i64,
+    out_code: *mut u32,
+) -> KodStatus {
+    // SAFETY: forwarded.
+    unsafe {
+        run(
+            h,
+            FirmCommand::Nationalise {
+                firm,
+                polity,
+                price,
+            },
+            out_code,
+        )
+    }
+}
+
 /// Declares insolvency and winds the firm up.
 ///
 /// # Safety
@@ -639,7 +679,8 @@ pub unsafe extern "C" fn kod_firm_set_mode(
 }
 
 /// F-21/F-19: every settlement of `polity` offers [`LABOUR_FORCE_BP`] of its
-/// inhabitants as labour and its completed industry capacity as jobs.
+/// inhabitants as labour and its completed industry capacity as jobs; sites
+/// of the polity's facilities outside its settlements offer nothing.
 /// `out_count` receives the number of sites set; `out_code` the first
 /// rejection.
 ///
@@ -673,8 +714,21 @@ pub unsafe extern "C" fn kod_firm_sync_settlement(
                     .collect::<Vec<_>>()
             }));
             let count = sites.len() as u32;
+            // Sites of the polity's facilities that are no longer its
+            // settlements offer no workers.
+            let state = c.sim.state();
+            let gone: Vec<u32> = state
+                .facilities
+                .values()
+                .filter(|x| state.firms.get(&x.firm).is_some_and(|f| f.polity == polity))
+                .map(|x| x.settlement)
+                .filter(|s| !sites.iter().any(|(id, _, _)| id == s))
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect();
             let commands = sites
                 .into_iter()
+                .chain(gone.into_iter().map(|s| (s, 0, 0)))
                 .map(|(settlement, labour, jobs)| FirmCommand::SetSite {
                     settlement,
                     labour,
@@ -682,16 +736,17 @@ pub unsafe extern "C" fn kod_firm_sync_settlement(
                 })
                 .collect();
             let code = try_status!(submit_all(c, commands));
+            let status = finish(out_code, code);
             if !out_count.is_null() {
                 write_out(out_count, if code == 0 { count } else { 0 });
             }
-            finish(out_code, code)
+            status
         })
     }
 }
 
 /// F-16: takes over the commodity prices of the polity's markets (weighted by
-/// stock, limited to `MAX_PRICE`).
+/// stock, limited to `MAX_PRICE`); commodities without price there lose it.
 ///
 /// # Safety
 /// `h`, `market` live handles; `out_code` null or valid.
@@ -711,9 +766,23 @@ pub unsafe extern "C" fn kod_firm_sync_market(
                     .map(|s| (s.commodity, s.price.clamp(0, kod_firm::MAX_PRICE)))
                     .collect::<Vec<_>>()
             }));
+            // Commodities no longer priced in the polity's markets lose their price.
+            let stale: Vec<u32> = c
+                .sim
+                .state()
+                .prices
+                .keys()
+                .filter(|(p, x)| *p == polity && !prices.iter().any(|(y, _)| y == x))
+                .map(|(_, x)| *x)
+                .collect();
             let commands = prices
                 .into_iter()
-                .map(|(commodity, price)| FirmCommand::SetPrice { commodity, price })
+                .chain(stale.into_iter().map(|x| (x, 0)))
+                .map(|(commodity, price)| FirmCommand::SetPrice {
+                    polity,
+                    commodity,
+                    price,
+                })
                 .collect();
             let code = try_status!(submit_all(c, commands));
             finish(out_code, code)
@@ -779,7 +848,8 @@ pub fn view_json(state: &FirmState, polity: u32, firm: FirmId) -> String {
     let prices: Vec<String> = state
         .prices
         .iter()
-        .map(|(c, p)| format!("{{\"commodity\":{c},\"price\":{p}}}"))
+        .filter(|((p, _), _)| *p == polity)
+        .map(|((_, c), p)| format!("{{\"commodity\":{c},\"price\":{p}}}"))
         .collect();
     let sites: Vec<String> = state
         .sites
