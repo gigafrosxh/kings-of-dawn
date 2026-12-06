@@ -17,6 +17,7 @@
 #include "KodPopulationRegistry.h"
 #include "KodMarketRegistry.h"
 #include "KodSettlementRegistry.h"
+#include "KodFirmRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -516,6 +517,75 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						Settlements->SetSettlement(Town);
 						Settlements->SetBuilding(2);
 					}
+					TSharedPtr<FKodFirmRegistry> Firms = MakeShared<FKodFirmRegistry>();
+					if (Firms->Create())
+					{
+						ViewModel->SetFirmRegistry(Firms);
+						// Packaged-game check of F-17: -KodFirmCheck founds an exile polity (if none) and settlements (if none),
+						// takes labour and industry jobs from F-21/F-19 and prices from F-16 where the polity has markets,
+						// founds a state coal mine and a workers' sawmill, builds and staffs facilities, borrows from a bank,
+						// and runs three months (check data, not history). Without industry jobs in the town (no factory),
+						// the town gets 1200 check jobs so the facilities can work.
+						if (FParse::Param(FCommandLine::Get(), TEXT("KodFirmCheck")))
+						{
+							if (!Polities->Find(Polities->GetActive()))
+							{
+								Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+							}
+							const uint32 State = Polities->GetActive();
+							if (Settlements->View(State).Settlements.IsEmpty())
+							{
+								TArray<FKodSettlementSeed> Seeds = ViewModel->SettlementSeeds(State);
+								if (Seeds.IsEmpty())
+								{
+									Seeds = {FKodSettlementSeed{900001, TEXT("Prüfstadt"), 12000}, FKodSettlementSeed{900002, TEXT("Prüfdorf"), 900}};
+								}
+								Settlements->FoundSettlements(State, Seeds, Year, ViewModel->GetGeoEditor());
+								if (Population.IsValid())
+								{
+									Settlements->SyncPopulation(State, *Population);
+								}
+							}
+							Firms->EnsureRecipes(Year, State);
+							Firms->SyncSettlements(State, *Settlements);
+							if (!Markets->View(State).Markets.IsEmpty())
+							{
+								Firms->SyncMarket(State, *Markets);
+							}
+							const FKodSettlementView Places = Settlements->View(State);
+							const uint32 Town = Places.Settlements.IsEmpty() ? 0 : Places.Settlements[0].Id;
+							const FKodFirmView Before = Firms->View(State);
+							if (const FKodSiteInfo* Site = Before.FindSite(Town); Site && Site->Jobs == 0)
+							{
+								Firms->SetSite(Town, Site->Labour, 1200);
+							}
+							const uint32 Mine = Firms->FoundFirm(TEXT("Staatliche Kohlezeche"), State, {{FKodParty{KodFirmTag::Polity, State}, 20000}}, 3, Year);
+							const uint32 Mill = Firms->FoundFirm(TEXT("Sägewerk der Belegschaft"), State, {{FKodParty{KodFirmTag::Workers, 0}, 6000}}, 2, Year);
+							// Building staffs a facility to its jobs as far as the site's workforce allows.
+							const uint32 Shaft = Firms->BuildFacility(Mine, Town, 1, 2);
+							const uint32 Saw = Firms->BuildFacility(Mill, Town, 2, 1);
+							const bool bLoan = Firms->Borrow(Mill, FKodParty{KodFirmTag::Bank, 1}, 1000, 500);
+							if (!Mine || !Mill || !Shaft || !Saw || !bLoan)
+							{
+								UE_LOG(LogKodSimulation, Warning, TEXT("KodFirmCheck: setup incomplete: %s"), *Firms->GetMessage().ToString());
+							}
+							for (int32 Month = 0; Month < 3; ++Month)
+							{
+								if (!Firms->AdvanceMonth())
+								{
+									UE_LOG(LogKodSimulation, Warning, TEXT("KodFirmCheck: month not settled: %s"), *Firms->GetMessage().ToString());
+								}
+							}
+							Firms->SetFirm(Mine);
+							const FKodFirmView After = Firms->View(State, Mine);
+							uint64 Batches = 0;
+							for (const FKodFacilityInfo& F : After.Selected.Facilities)
+							{
+								Batches += F.Batches;
+							}
+							UE_LOG(LogKodSimulation, Display, TEXT("KodFirmCheck: %d firms, coal mine %llu batches last month, %d invariant errors"), After.Firms.Num(), Batches, After.Errors);
+						}
+					}
 				}
 			}
 		}
@@ -590,6 +660,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (FParse::Param(FCommandLine::Get(), TEXT("KodSettlementCheck")))
 	{
 		Panel->SetSettlementOpen(true);
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("KodFirmCheck")))
+	{
+		Panel->SetFirmOpen(true);
 	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);

@@ -174,6 +174,8 @@ public:
 
 	bool Create();
 	bool IsValid() const { return Handle != nullptr; }
+	/** Raw handle for adapters of other domains (F-17 reads labour and jobs). */
+	KodSettlement* GetHandle() const { return Handle; }
 
 	/** Snapshot of a polity and a settlement (0 = the panel's selection, else the first). */
 	FKodSettlementView View(uint32 Polity, uint32 Settlement = 0) const;
