@@ -4081,6 +4081,37 @@ namespace
 		return T ? T : (V.Types.IsEmpty() ? nullptr : &V.Types[0]);
 	}
 
+	/**
+	 * Months until a new order of `Months` is complete (#179): it waits for a
+	 * build slot; active orders free theirs when done, queued orders take the
+	 * next free slot in queue order (presentation estimate from the snapshot).
+	 */
+	int32 KodSettlementCompletion(const FKodSettlementDetail& D, int32 Months)
+	{
+		TArray<int32> Free;
+		for (const FKodConstructionInfo& Q : D.Queue)
+		{
+			if (Q.bActive)
+			{
+				Free.Add(Q.MonthsLeft);
+			}
+		}
+		while (Free.Num() < FMath::Max(D.Slots, 1))
+		{
+			Free.Add(0);
+		}
+		for (const FKodConstructionInfo& Q : D.Queue)
+		{
+			if (!Q.bActive)
+			{
+				Free.Sort();
+				Free[0] += Q.MonthsLeft;
+			}
+		}
+		Free.Sort();
+		return Free[0] + Months;
+	}
+
 	FText KodHousingLoad(const FKodSettlementDetail& D)
 	{
 		if (D.HousingCapacity == 0)
@@ -4223,7 +4254,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildSettlementPanel() const
 		if (Pick)
 		{
 			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)
-			[Note(FText::Format(LOCTEXT("SetOrderLine", "Auftrag {0} · Kapazität {1} · Fertigstellung in {2}"), R::MoneyText(Pick->Cost), R::CapacityText(Pick->Category, Pick->Capacity), R::MonthsText(Pick->Months)))];
+			[Note(FText::Format(LOCTEXT("SetOrderLine", "Auftrag {0} · Kapazität {1} · Fertigstellung voraussichtlich in {2}"), R::MoneyText(Pick->Cost), R::CapacityText(Pick->Category, Pick->Capacity), R::MonthsText(KodSettlementCompletion(D, Pick->Months))))];
 		}
 		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetDetails", "Details"))];
 		Box->AddSlot().AutoHeight()[Row(LOCTEXT("SetCity", "Stadt"), FText::FromString(D.Name))];
@@ -4271,7 +4302,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildSettlementPanel() const
 			}
 			const uint32 Id = T.Id;
 			Box->AddSlot().AutoHeight().Padding(0.f, 1.f)
-			[MakeButton(FText::Format(LOCTEXT("SetPaletteRow", "{0} · {1}{2} · {3} · {4}"), FText::FromString(T.Name), R::MoneyText(T.Cost), FText::FromString(Goods), R::MonthsText(T.Months), R::AvailabilityText(A)),
+			[MakeButton(FText::Format(LOCTEXT("SetPaletteRow", "{0} · {1}{2} · {3} · {5} · {4}"), FText::FromString(T.Name), R::MoneyText(T.Cost), FText::FromString(Goods), R::MonthsText(T.Months), R::AvailabilityText(A), R::CapacityText(T.Category, T.Capacity)),
 				WithReg([Id](FKodSettlementRegistry& X) { X.SetBuilding(Id); }), Id == PickId)];
 		}
 		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("SetPaletteRule", "Bauen zahlt Geld und Baustoffe sofort; die Kapazität entsteht erst mit der Fertigstellung. Kein Gebäude auf Meer, Eis oder ungeeignetem Terrain."))];

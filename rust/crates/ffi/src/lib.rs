@@ -136,6 +136,30 @@ thread_local! {
     static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
+/// Runs the commands still queued in a loaded save before the handle is
+/// handed out and before its invariants are checked, so every later command
+/// runs alone in its tick (its outcome and events, e.g. a created id, are its
+/// own, #184) and every read, check and sync sees their effects (#185). The
+/// ABI schedules commands for the next tick; ticks are stepped until the
+/// queue is empty, at most `SETTLE_TICKS`. A save still holding commands after
+/// that is rejected by the loads (`queued() > 0`).
+pub(crate) fn settle<D: kod_core::Domain>(sim: &mut Simulation<D>) {
+    let mut ticks = 0;
+    while sim.queued() > 0 && ticks < SETTLE_TICKS {
+        let _ = sim.step();
+        ticks += 1;
+    }
+}
+
+/// `settle` for `Result::map` in the loads.
+pub(crate) fn settled<D: kod_core::Domain>(mut sim: Simulation<D>) -> Simulation<D> {
+    settle(&mut sim);
+    sim
+}
+
+/// Upper bound of ticks `settle` steps (one year of daily ticks).
+const SETTLE_TICKS: u32 = 366;
+
 /// Outcome of the command `sequence` of actor 1 in a step report. A loaded
 /// save may hold queued commands for the same tick, so the first entry is not
 /// necessarily ours (#175).

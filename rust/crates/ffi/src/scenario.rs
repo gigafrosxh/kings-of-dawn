@@ -543,13 +543,17 @@ fn load_with(
     }
     // SAFETY: caller guarantees `len` bytes.
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-    let sim = match SaveFile::load::<ScenarioSetup>(bytes) {
+    let sim = match SaveFile::load::<ScenarioSetup>(bytes).map(crate::settled) {
         Ok(sim) => sim,
         Err(e) => {
             set_error(e.to_string());
             return KodStatus::InvalidSave;
         }
     };
+    if sim.queued() > 0 {
+        set_error("save holds commands scheduled more than a year ahead");
+        return KodStatus::InvalidSave;
+    }
     if let Err(e) = kod_scenario::check_dataset(sim.state(), &available) {
         set_error(e);
         return KodStatus::InvalidSave;

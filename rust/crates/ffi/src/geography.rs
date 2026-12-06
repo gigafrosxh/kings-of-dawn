@@ -748,13 +748,23 @@ pub unsafe extern "C" fn kod_geo_load(
         // SAFETY: caller guarantees `len` bytes.
         let bytes = unsafe { std::slice::from_raw_parts(data, len) };
         match SaveFile::load::<GeographyDomain>(bytes) {
-            Ok(sim) => {
-                if !sim.state().report().errors.is_empty() {
+            Ok(mut sim) => {
+                // Queued commands run now (#184); their owner changes are the delta.
+                let before: Vec<_> = sim.state().cells.iter().map(|c| c.owner).collect();
+                crate::settle(&mut sim);
+                if sim.queued() > 0 || !sim.state().report().errors.is_empty() {
                     set_error("save violates geography invariants");
                     return KodStatus::InvalidSave;
                 }
+                let state = sim.state();
+                let changed = (0..state.cells.len() as u32)
+                    .filter(|&i| state.cells[i as usize].owner != before[i as usize])
+                    .collect();
+                let handle = new_handle(sim);
+                // SAFETY: freshly created, not yet shared.
+                unsafe { (*handle).changed = changed };
                 // SAFETY: checked non-null.
-                unsafe { write_out(out, new_handle(sim)) }
+                unsafe { write_out(out, handle) }
             }
             Err(e) => {
                 set_error(e.to_string());

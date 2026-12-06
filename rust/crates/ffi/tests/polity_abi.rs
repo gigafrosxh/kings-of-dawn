@@ -159,3 +159,100 @@ fn secession_relations_and_errors() {
     );
     unsafe { kod_polity_destroy(h) };
 }
+
+/// #184: after loading a save with a queued founding (due now or one tick
+/// later), a new founding returns its own id.
+#[test]
+fn found_returns_own_id_after_load() {
+    for later in [false, true] {
+        found_after_load(later);
+    }
+}
+
+fn found_after_load(later: bool) {
+    use kod_core::{ActorId, CommandEnvelope, SaveFile, SimDate, Simulation};
+    use kod_polity::{GovernmentForm, PolityCommand, PolityDomain, PolityState};
+    let mut sim: Simulation<PolityDomain> = Simulation::new(
+        0,
+        SimDate::new_year(2026).expect("valid"),
+        PolityState::new([]),
+    );
+    sim.submit(CommandEnvelope {
+        actor: ActorId::new(1),
+        sequence: 1,
+        execute_at: if later {
+            sim.next_tick().next()
+        } else {
+            sim.next_tick()
+        },
+        command: PolityCommand::Found {
+            name: "Erster".into(),
+            form: GovernmentForm::Monarchy,
+            color: 0x112233,
+            territory: vec![],
+            exile: true,
+        },
+    })
+    .expect("queued");
+    let bytes = SaveFile::write(&sim);
+    let mut h = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_polity_load(KOD_ABI_VERSION, bytes.as_ptr(), bytes.len(), &mut h) },
+        KodStatus::Ok
+    );
+    let name = "Zweiter";
+    let (mut code, mut id) = (u32::MAX, 0);
+    assert_eq!(
+        unsafe {
+            kod_polity_found(
+                h,
+                name.as_ptr(),
+                name.len(),
+                1,
+                0x445566,
+                ptr::null(),
+                0,
+                1,
+                &mut code,
+                &mut id,
+            )
+        },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 0);
+    assert_eq!(id, 2, "own id, not the queued founding's");
+    unsafe { kod_polity_destroy(h) };
+}
+
+/// #184: a save with a command scheduled more than a year ahead is rejected
+/// (settling it would shift the date by over a year).
+#[test]
+fn load_rejects_command_beyond_a_year() {
+    use kod_core::{ActorId, CommandEnvelope, SaveFile, SimDate, Simulation, Tick};
+    use kod_polity::{GovernmentForm, PolityCommand, PolityDomain, PolityState};
+    let mut sim: Simulation<PolityDomain> = Simulation::new(
+        0,
+        SimDate::new_year(2026).expect("valid"),
+        PolityState::new([]),
+    );
+    sim.submit(CommandEnvelope {
+        actor: ActorId::new(1),
+        sequence: 1,
+        execute_at: Tick(sim.next_tick().0 + 400),
+        command: PolityCommand::Found {
+            name: "Spät".into(),
+            form: GovernmentForm::Monarchy,
+            color: 0x112233,
+            territory: vec![],
+            exile: true,
+        },
+    })
+    .expect("queued");
+    let bytes = SaveFile::write(&sim);
+    let mut h = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_polity_load(KOD_ABI_VERSION, bytes.as_ptr(), bytes.len(), &mut h) },
+        KodStatus::InvalidSave
+    );
+    assert!(h.is_null());
+}

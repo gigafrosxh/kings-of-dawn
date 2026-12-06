@@ -527,3 +527,114 @@ fn reports_own_outcome_after_load() {
     );
     unsafe { kod_settlement_destroy(h) };
 }
+
+/// F-19 handle with region 10 of polity 7 (14 200 inhabitants, test data).
+fn population_region_10() -> *mut KodPopulation {
+    let mut pop = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_population_create(KOD_ABI_VERSION, &mut pop) },
+        KodStatus::Ok
+    );
+    let males = [1_500u64, 1_000, 1_000, 1_000, 1_000, 1_000, 500];
+    let females = [1_500u64, 1_000, 1_000, 1_000, 1_000, 1_000, 700];
+    let sectors = [4_000u16, 3_000, 3_000];
+    let (name, src) = ("Region", "Testdaten");
+    assert_eq!(
+        code_of(|c| unsafe { kod_population_add_region(pop, 10, 7, name.as_ptr(), name.len(), c) }),
+        0
+    );
+    assert_eq!(
+        code_of(|c| unsafe {
+            kod_population_seed_pyramid(
+                pop,
+                10,
+                males.as_ptr(),
+                females.as_ptr(),
+                5_000,
+                sectors.as_ptr(),
+                1,
+                1,
+                1,
+                0,
+                src.as_ptr(),
+                src.len(),
+                c,
+            )
+        }),
+        0
+    );
+    pop
+}
+
+/// #185: a month queued in a loaded save (due now or one tick later) runs
+/// before the population sync reads the state, so its movement is kept.
+#[test]
+fn sync_population_runs_queued_month_first() {
+    for later in [false, true] {
+        sync_after_queued_month(later);
+    }
+}
+
+fn sync_after_queued_month(later: bool) {
+    use kod_core::{ActorId, CommandEnvelope, SaveFile, SimDate, Simulation};
+    use kod_settlement::{SettlementCommand as C, SettlementDomain, SettlementState, Terrain};
+    let mut s = SettlementState::new();
+    s.execute(&C::AddBuildingType(
+        kod_settlement::seed_catalogue()[0].clone(),
+    ))
+    .expect("type");
+    // A (region 11, unknown to F-19) has one finished house; B (region 10) is homeless.
+    for (id, region, people) in [(1u32, 11u32, 0u64), (2, 10, 1_000)] {
+        s.execute(&C::Found {
+            id,
+            name: format!("Ort {id}"),
+            polity: 7,
+            region,
+            population: people,
+            land: vec![(Terrain::Plains, 20)],
+        })
+        .expect("found");
+    }
+    s.buildings.insert((1, (1, Terrain::Plains)), 1);
+    s.land.get_mut(&(1, Terrain::Plains)).expect("land").used_ha = 2;
+    assert!(s.check().is_empty(), "{:?}", s.check());
+    let mut sim: Simulation<SettlementDomain> =
+        Simulation::new(0, SimDate::new_year(2026).expect("valid"), s);
+    sim.submit(CommandEnvelope {
+        actor: ActorId::new(1),
+        sequence: 1,
+        execute_at: if later {
+            sim.next_tick().next()
+        } else {
+            sim.next_tick()
+        },
+        command: C::AdvanceMonth,
+    })
+    .expect("queued");
+    let bytes = SaveFile::write(&sim);
+    let mut h = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_settlement_load(KOD_ABI_VERSION, bytes.as_ptr(), bytes.len(), &mut h) },
+        KodStatus::Ok
+    );
+    let pop = population_region_10();
+    let mut count = 0;
+    assert_eq!(
+        code_of(|c| unsafe { kod_settlement_sync_population(h, pop, 7, c, &mut count) }),
+        0
+    );
+    let v = view(h, 7, 0);
+    // The queued month moved 100 of B's homeless to A; the sync keeps it: 14 200 − 100.
+    assert!(
+        v.contains("\"id\":1,\"name\":\"Ort 1\",\"region\":11,\"kind\":0,\"population\":100"),
+        "{v}"
+    );
+    assert!(
+        v.contains("\"id\":2,\"name\":\"Ort 2\",\"region\":10,\"kind\":1,\"population\":14100"),
+        "{v}"
+    );
+    unsafe {
+        kod_settlement_destroy(h);
+        kod_population_destroy(pop);
+    }
+}

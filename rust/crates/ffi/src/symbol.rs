@@ -467,12 +467,13 @@ pub unsafe extern "C" fn kod_symbol_load(
         }
         // SAFETY: caller guarantees `len` bytes.
         let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-        match SaveFile::load::<SymbolDomain>(bytes) {
+        match SaveFile::load::<SymbolDomain>(bytes).map(crate::settled) {
             Ok(sim)
-                if sim.state().emblems.values().all(|e| {
-                    e.flag.validate().is_ok()
-                        && e.arms.as_ref().is_none_or(|a| a.validate().is_ok())
-                }) =>
+                if sim.queued() == 0
+                    && sim.state().emblems.values().all(|e| {
+                        e.flag.validate().is_ok()
+                            && e.arms.as_ref().is_none_or(|a| a.validate().is_ok())
+                    }) =>
             {
                 // SAFETY: checked non-null.
                 unsafe { write_out(out, new_handle(sim)) }
