@@ -590,3 +590,59 @@ fn codec_roundtrip_and_determinism() {
     }
     assert_eq!(seed_fixture(), s);
 }
+
+/// #164: movement never lifts a settlement above `MAX_PEOPLE`; the state stays loadable.
+#[test]
+fn movement_respects_population_limit() {
+    let mut s = base();
+    // 220,000 completed houses (110 million places) on enough plains.
+    s.buildings.insert((1, (1, Terrain::Plains)), 220_000);
+    s.land.insert(
+        (1, Terrain::Plains),
+        Land {
+            total_ha: 500_000,
+            used_ha: 440_000,
+        },
+    );
+    ok(
+        &mut s,
+        C::SetPopulation {
+            settlement: 1,
+            population: MAX_PEOPLE - 1,
+        },
+    );
+    ok(
+        &mut s,
+        C::Found {
+            id: 2,
+            name: "Dorf".into(),
+            polity: 1,
+            region: 8,
+            population: 1_000,
+            land: vec![(Terrain::Plains, 10)],
+        },
+    );
+    months(&mut s, 2);
+    assert_eq!(s.settlements[&1].population, MAX_PEOPLE);
+    assert_eq!(s.settlements[&2].population, 999);
+    roundtrip(&s);
+}
+
+/// #165: adding land never overflows; the request is rejected.
+#[test]
+fn add_land_rejects_overflow() {
+    let s = base();
+    for hectares in [u64::MAX, MAX_AREA_HA] {
+        assert!(matches!(
+            err(
+                &s,
+                C::AddLand {
+                    settlement: 1,
+                    terrain: Terrain::Plains,
+                    hectares,
+                },
+            ),
+            CommandError::InvalidArgument(_)
+        ));
+    }
+}
