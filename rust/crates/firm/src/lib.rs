@@ -1101,6 +1101,10 @@ impl FirmState {
                 if *machines == 0 || *machines > MAX_MACHINES - x.machines {
                     return Err(invalid("machines out of range"));
                 }
+                // #197: expanding is building; the epoch rule applies alike.
+                if self.mode == Mode::Realism && self.period.0 < self.recipe(x.recipe)?.from_year {
+                    return Err(conflict("recipe not yet available in this epoch"));
+                }
                 if self
                     .machine_price(x.recipe, *machines)
                     .is_none_or(|cost| f.cash < cost)
@@ -1109,7 +1113,12 @@ impl FirmState {
                 }
             }
             C::CloseFacility(x) => {
-                self.facility(*x)?;
+                let x = self.facility(*x)?;
+                // #198: the sale must be bookable in full.
+                let cash = self.firms.get(&x.firm).map_or(0, |f| f.cash);
+                if self.liquidation_value(x) > MAX_MONEY - cash {
+                    return Err(conflict("sale exceeds the firm's cash limit"));
+                }
             }
             C::Hire { facility, workers } => {
                 let x = self.facility(*facility)?;
@@ -1448,8 +1457,7 @@ impl FirmState {
             }
             C::CloseFacility(id) => {
                 let x = self.facilities.remove(id).expect("validated");
-                let room = (MAX_MONEY - self.firms[&x.firm].cash).max(0);
-                let value = self.liquidation_value(&x).min(room);
+                let value = self.liquidation_value(&x);
                 self.book(
                     x.firm,
                     BookingKind::Liquidation,
@@ -2091,6 +2099,10 @@ impl FirmState {
                 e.push(format!("facility {id}: machines out of range"));
             }
         }
+        let mut per_firm: BTreeMap<FirmId, usize> = BTreeMap::new();
+        for l in self.loans.values() {
+            *per_firm.entry(l.firm).or_default() += 1;
+        }
         for (id, l) in &self.loans {
             if *id != l.id || *id == 0 || *id >= self.next_loan || l.principal <= 0 {
                 e.push(format!("loan {id}: id or principal invalid"));
@@ -2101,7 +2113,8 @@ impl FirmState {
                     "loan {id}: principal, rate or creditor out of range"
                 ));
             }
-            if self.loans.values().filter(|m| m.firm == l.firm).count() > MAX_LOANS {
+            // #206: loans counted once per firm, not per loan.
+            if per_firm[&l.firm] > MAX_LOANS {
                 e.push(format!("loan {id}: firm has more than {MAX_LOANS} loans"));
             }
             if !self
