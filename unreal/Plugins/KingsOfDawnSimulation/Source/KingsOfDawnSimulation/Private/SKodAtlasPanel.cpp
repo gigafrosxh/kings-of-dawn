@@ -9,6 +9,7 @@
 #include "KodPopulationRegistry.h"
 #include "KodMarketRegistry.h"
 #include "KodSettlementRegistry.h"
+#include "KodFirmRegistry.h"
 #include "Widgets/Input/SSlider.h"
 #include "KodGeoEditor.h"
 #include "KodHistoricalPolityNames.h"
@@ -698,6 +699,12 @@ void SKodAtlasPanel::Rebuild()
 		Side->AddSlot().AutoHeight()[BuildSettlementPanel()];
 		return;
 	}
+	// F-17: the firms panel likewise replaces the side panel (mockup F-17).
+	if (bFirm && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetFirmRegistry() && VM.GetPolityRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildFirmPanel()];
+		return;
+	}
 	// F-16: the market panel likewise replaces the side panel (mockup F-16).
 	if (bMarket && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetMarketRegistry() && VM.GetPolityRegistry())
 	{
@@ -1284,6 +1291,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		{
 			Actions->AddSlot(1, 5)[MakeButton(LOCTEXT("POpenSettlement", "Städtebau"), [Self]() { Self->SetSettlementOpen(true); })];
 		}
+		if (VM.GetFirmRegistry() && Active)
+		{
+			Actions->AddSlot(0, 6)[MakeButton(LOCTEXT("POpenFirm", "Unternehmen"), [Self]() { Self->SetFirmOpen(true); })];
+		}
 		break;
 	case EKodPolityTab::Identity:
 		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
@@ -1628,6 +1639,7 @@ void SKodAtlasPanel::SetPersonEditorOpen(bool bOpen)
 	bPopulation = bPopulation && !bOpen;
 	bMarket = bMarket && !bOpen;
 	bSettlement = bSettlement && !bOpen;
+	bFirm = bFirm && !bOpen;
 	PersonMessage.Reset();
 	Rebuild();
 }
@@ -1938,6 +1950,7 @@ void SKodAtlasPanel::SetConstitutionOpen(bool bOpen)
 	bPopulation = bPopulation && !bOpen;
 	bMarket = bMarket && !bOpen;
 	bSettlement = bSettlement && !bOpen;
+	bFirm = bFirm && !bOpen;
 	Rebuild();
 }
 
@@ -2271,6 +2284,7 @@ void SKodAtlasPanel::SetAdministrationOpen(bool bOpen)
 	bPopulation = bPopulation && !bOpen;
 	bMarket = bMarket && !bOpen;
 	bSettlement = bSettlement && !bOpen;
+	bFirm = bFirm && !bOpen;
 	Rebuild();
 }
 
@@ -2598,6 +2612,7 @@ void SKodAtlasPanel::SetLegislationOpen(bool bOpen)
 	bPopulation = bPopulation && !bOpen;
 	bMarket = bMarket && !bOpen;
 	bSettlement = bSettlement && !bOpen;
+	bFirm = bFirm && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3034,6 +3049,7 @@ void SKodAtlasPanel::SetBudgetOpen(bool bOpen)
 	bPopulation = bPopulation && !bOpen;
 	bMarket = bMarket && !bOpen;
 	bSettlement = bSettlement && !bOpen;
+	bFirm = bFirm && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3414,6 +3430,7 @@ void SKodAtlasPanel::SetPopulationOpen(bool bOpen)
 	bPopulation = bOpen;
 	bMarket = bMarket && !bOpen;
 	bSettlement = bSettlement && !bOpen;
+	bFirm = bFirm && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3758,6 +3775,7 @@ void SKodAtlasPanel::SetMarketOpen(bool bOpen)
 {
 	bMarket = bOpen;
 	bSettlement = bSettlement && !bOpen;
+	bFirm = bFirm && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -4051,6 +4069,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildMarketPanel() const
 void SKodAtlasPanel::SetSettlementOpen(bool bOpen)
 {
 	bSettlement = bOpen;
+	bFirm = bFirm && !bOpen;
 	bMarket = bMarket && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
@@ -4418,6 +4437,437 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildSettlementPanel() const
 	if (PickState && !bCanBuild)
 	{
 		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(FText::Format(LOCTEXT("SetWhyNot", "Nicht baubar: {0}"), R::AvailabilityText(PickState->Availability)), true)];
+	}
+	return Box;
+}
+
+// ---------------------------------------------------------------- F-17 firms panel
+
+void SKodAtlasPanel::SetFirmOpen(bool bOpen)
+{
+	bFirm = bOpen;
+	bSettlement = bSettlement && !bOpen;
+	bMarket = bMarket && !bOpen;
+	bPersonEditor = bPersonEditor && !bOpen;
+	bConstitution = bConstitution && !bOpen;
+	bAdministration = bAdministration && !bOpen;
+	bLegislation = bLegislation && !bOpen;
+	bBudget = bBudget && !bOpen;
+	bPopulation = bPopulation && !bOpen;
+	Rebuild();
+}
+
+namespace
+{
+	/** Game values of the panel's founding action (KDS, not historical figures). */
+	constexpr int64 KodFirmCapital = 5000;
+	constexpr int64 KodFirmWage = 3;
+
+	/** Owners as "Staat Preußen 60 % · Belegschaft 40 %", polities by name. */
+	FText KodFirmOwners(const FKodFirmDetail& D, const FKodPolityRegistry* Polities)
+	{
+		FString Out;
+		for (const FKodFirmOwner& O : D.Owners)
+		{
+			const FKodPolityInfo* P = O.Party.Kind == KodFirmTag::Polity && Polities ? Polities->Find(O.Party.Id) : nullptr;
+			const FText Who = P ? FText::Format(LOCTEXT("FirmPolityOwner", "Staat {0}"), FText::FromString(P->Name)) : FKodFirmRegistry::PartyText(O.Party);
+			Out += FString::Printf(TEXT("%s%s %s"), Out.IsEmpty() ? TEXT("") : TEXT(" · "), *Who.ToString(), *FKodFirmRegistry::ShareText(O.ShareBp).ToString());
+		}
+		return Out.IsEmpty() ? FText::FromString(TEXT("–")) : FText::FromString(Out);
+	}
+
+	/** Basis points held by polities (what privatisation sells; nationalisation buys the rest). */
+	int32 KodFirmStateShare(const FKodFirmDetail& D)
+	{
+		int32 Bp = 0;
+		for (const FKodFirmOwner& O : D.Owners)
+		{
+			Bp += O.Party.Kind == KodFirmTag::Polity ? O.ShareBp : 0;
+		}
+		return Bp;
+	}
+
+	/** View of the polity with a valid selection (the panel's choice, else the first firm). */
+	FKodFirmView KodFirmPanelView(const FKodFirmRegistry& Reg, uint32 Polity)
+	{
+		FKodFirmView V = Reg.View(Polity);
+		if (!V.Selected.bValid && !V.Firms.IsEmpty())
+		{
+			V = Reg.View(Polity, V.Firms[0].Id);
+		}
+		return V;
+	}
+
+	/** Book value of a share of the equity (0 for negative equity). */
+	int64 KodFirmBookValue(const FKodFirmDetail& D, int32 ShareBp)
+	{
+		return D.Equity <= 0 ? 0 : static_cast<int64>(static_cast<__int128>(D.Equity) * ShareBp / 10000);
+	}
+
+	FText KodFirmUtilisation(const FKodFirmDetail& D)
+	{
+		return FText::Format(LOCTEXT("FirmUtil", "{0} %"), FText::AsNumber(D.Utilisation()));
+	}
+}
+
+TArray<FText> SKodAtlasPanel::GetFirmTexts() const
+{
+	TArray<FText> Out;
+	const FKodFirmRegistry* Reg = ViewModel.IsValid() ? ViewModel->GetFirmRegistry() : nullptr;
+	const FKodPolityRegistry* Polities = ViewModel.IsValid() ? ViewModel->GetPolityRegistry() : nullptr;
+	if (!Reg || !Polities)
+	{
+		return Out;
+	}
+	const FKodFirmView V = KodFirmPanelView(*Reg, Polities->GetActive());
+	if (!V.Selected.bValid)
+	{
+		return Out;
+	}
+	const FKodFirmDetail& D = V.Selected;
+	Out.Add(FText::FromString(D.Name));
+	Out.Add(KodFirmOwners(D, Polities));
+	Out.Add(FText::AsNumber(D.Workers()));
+	Out.Add(KodFirmUtilisation(D));
+	Out.Add(FKodFirmRegistry::MoneyText(D.Profit));
+	return Out;
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildFirmPanel() const
+{
+	using R = FKodFirmRegistry;
+	FKodAtlasViewModel& VM = *ViewModel;
+	FKodFirmRegistry& Reg = *VM.GetFirmRegistry();
+	const FKodPolityRegistry& Polities = *VM.GetPolityRegistry();
+	const FKodPolityInfo* Polity = Polities.Find(Polities.GetActive());
+	const uint32 PolityId = Polity ? Polity->Id : 0;
+	const FKodFirmView V = KodFirmPanelView(Reg, PolityId);
+	const FKodFirmDetail& D = V.Selected;
+	const FKodSettlementRegistry* Places = VM.GetSettlementRegistry();
+	const FKodSettlementView PlaceView = Places && Polity ? Places->View(PolityId) : FKodSettlementView();
+	FKodBudgetRegistry* Budget = VM.GetBudgetRegistry();
+	const int32 MapYear = VM.GetYear();
+	SKodAtlasPanel* Self = const_cast<SKodAtlasPanel*>(this);
+	TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	auto WithReg = [Weak](TFunction<void(FKodFirmRegistry&)> Body)
+	{
+		return [Weak, Body]() { if (auto P = Weak.Pin()) if (FKodFirmRegistry* X = P->GetFirmRegistry()) Body(*X); };
+	};
+	auto SubHeader = [](const FText& T)
+	{
+		return SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 5.f))
+			[SNew(STextBlock).Text(T).Font(KodStyle::Font(11, true)).ColorAndOpacity(KodStyle::Brass)];
+	};
+	auto Note = [](const FText& T, bool bWarn = false)
+	{
+		return SNew(STextBlock).Text(T).Font(KodStyle::Font(9)).ColorAndOpacity(bWarn ? KodStyle::Warning : KodStyle::TextDim).AutoWrapText(true);
+	};
+	auto RecipeName = [&V](uint32 Id) { const FKodRecipeInfo* X = V.FindRecipe(Id); return X ? FText::FromString(X->Name) : FText::AsNumber(Id); };
+	auto PlaceName = [&PlaceView](uint32 Id) { const FKodSettlementSummary* S = PlaceView.FindSettlement(Id); return S ? FText::FromString(S->Name) : FText::AsNumber(Id); };
+
+	// Sites of the polity's settlements (the view lists all sites).
+	TArray<FKodSiteInfo> Sites;
+	for (const FKodSiteInfo& S : V.Sites)
+	{
+		if (PlaceView.FindSettlement(S.Settlement))
+		{
+			Sites.Add(S);
+		}
+	}
+	const FKodSiteInfo* Place = Sites.FindByPredicate([&Reg](const FKodSiteInfo& S) { return S.Settlement == Reg.GetPlace(); });
+	Place = Place ? Place : (Sites.IsEmpty() ? nullptr : &Sites[0]);
+	const uint32 PlaceId = Place ? Place->Settlement : 0;
+	const FKodRecipeInfo* Recipe = Reg.GetRecipe() ? V.FindRecipe(Reg.GetRecipe()) : nullptr;
+	Recipe = Recipe ? Recipe : (V.Recipes.IsEmpty() ? nullptr : &V.Recipes[0]);
+	const uint32 RecipeId = Recipe ? Recipe->Id : 0;
+
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+	[
+		SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[SNew(STextBlock).Text(LOCTEXT("FirmTitle", "Unternehmen")).Font(KodStyle::Font(13, true)).ColorAndOpacity(KodStyle::Brass)]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[MakeCloseButton([Self]() { Self->SetFirmOpen(false); })]
+		]
+	];
+	TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(2.f);
+	const FText TabNames[] = {LOCTEXT("FirmTabFirms", "Unternehmen"), LOCTEXT("FirmTabProduction", "Produktion"), LOCTEXT("FirmTabChains", "Lieferketten")};
+	for (uint8 T = 0; T < 3; ++T)
+	{
+		Tabs->AddSlot(T, 0)[MakeButton(TabNames[T], WithReg([T](FKodFirmRegistry& X) { X.SetTab(static_cast<EKodFirmTab>(T)); }), Reg.GetTab() == static_cast<EKodFirmTab>(T))];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)[Tabs];
+
+	// Founding a state firm: the treasury pays the capital (F-15).
+	const bool bTreasury = Budget && Polity && Budget->View(PolityId).bOpen;
+	const FString NewName = FString::Printf(TEXT("Staatsbetrieb %d"), V.Firms.Num() + 1);
+	auto FoundAction = WithReg([PolityId, NewName, MapYear, Weak](FKodFirmRegistry& X)
+	{
+		const TSharedPtr<FKodAtlasViewModel> P = Weak.Pin();
+		if (FKodBudgetRegistry* B = P ? P->GetBudgetRegistry() : nullptr)
+		{
+			if (const uint32 Id = X.FoundStateFirm(NewName, PolityId, KodFirmCapital, KodFirmWage, MapYear, *B))
+			{
+				X.SetFirm(Id);
+			}
+		}
+	});
+	const FText FoundLabel = FText::Format(LOCTEXT("FirmFound", "Betrieb gründen ({0})"), R::MoneyText(KodFirmCapital));
+
+	Box->AddSlot().AutoHeight().Padding(2.f, 0.f, 2.f, 4.f)
+	[Note(FText::Format(LOCTEXT("FirmScope", "{0} · {1} · {2} {2}|plural(one=Unternehmen,other=Unternehmen) · {3} Marktpreise{4}"),
+		Polity ? FText::FromString(Polity->Name) : FText::FromString(TEXT("–")), FKodMarketRegistry::PeriodText(V.Year, V.Month), FText::AsNumber(V.Firms.Num()),
+		FText::AsNumber(V.Prices.Num()), V.bSandbox ? LOCTEXT("FirmSandboxTag", " · Sandkasten") : FText::GetEmpty()))];
+
+	if (!Polity || V.Firms.IsEmpty() || !D.bValid)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("FirmNone", "Keine Unternehmen"))];
+		Box->AddSlot().AutoHeight().Padding(2.f, 6.f)[Note(!Polity ? LOCTEXT("FirmNoPolity", "Zuerst einen Staat wählen.")
+			: !bTreasury ? FText::Format(LOCTEXT("FirmNoTreasury", "{0} hat keine offene Staatskasse. Ein Staatsbetrieb wird mit Gründungskapital aus der Staatskasse gegründet (Staatshaushalt, F-15)."), FText::FromString(Polity->Name))
+			: FText::Format(LOCTEXT("FirmFoundNote", "Gründet einen Staatsbetrieb von {0} mit {1} Gründungskapital aus der Staatskasse (Haushaltslinie Sonstiges; Spielwerte in KDS). Produktionsanlagen baut er an Siedlungen mit Arbeitskräften und Industrie-Arbeitsplätzen (Städtebau, F-21)."),
+				FText::FromString(Polity->Name), R::MoneyText(KodFirmCapital)))];
+		if (bTreasury)
+		{
+			Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[MakeButton(FoundLabel, FoundAction, true)];
+		}
+		if (!Reg.GetMessage().IsEmpty())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];
+		}
+		return Box;
+	}
+
+	const uint32 FirmId = D.Id;
+	const int32 StateBp = KodFirmStateShare(D);
+	const int64 Compensation = KodFirmBookValue(D, 10000 - StateBp);
+	const uint32 FirstFacility = D.Facilities.IsEmpty() ? 0 : D.Facilities[0].Id;
+
+	if (Reg.GetTab() == EKodFirmTab::Firms)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("FirmChain", "Prozesskette"))];
+		TSharedRef<SUniformGridPanel> Chain = SNew(SUniformGridPanel).SlotPadding(2.f);
+		Chain->AddSlot(0, 0)[MakeButton(LOCTEXT("FirmChainFound", "Betrieb gründen"), FoundAction, false)];
+		Chain->AddSlot(1, 0)[MakeButton(LOCTEXT("FirmChainExpand", "Erweitern"), WithReg([FirstFacility](FKodFirmRegistry& X) { X.Invest(FirstFacility, 1); }), false)];
+		Chain->AddSlot(2, 0)[MakeButton(LOCTEXT("FirmChainNationalise", "Verstaatlichen"), WithReg([FirmId, PolityId, Compensation, Weak](FKodFirmRegistry& X)
+		{
+			const TSharedPtr<FKodAtlasViewModel> P = Weak.Pin();
+			if (FKodBudgetRegistry* B = P ? P->GetBudgetRegistry() : nullptr)
+			{
+				X.NationaliseFunded(FirmId, PolityId, Compensation, *B);
+			}
+		}), false)];
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[Chain];
+		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)
+		[Note(FText::Format(LOCTEXT("FirmChainNote", "Erweitern: +1 Maschine in {0}. Verstaatlichen: Entschädigung {1} zum Buchwert aus der Staatskasse."),
+			FirstFacility ? RecipeName(D.Facilities[0].Recipe) : LOCTEXT("FirmNoFacility", "– (keine Anlage)"), R::MoneyText(Compensation)))];
+
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("FirmDetails", "Details"))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmName", "Unternehmen"), FText::FromString(D.Name))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmKind", "Rechtsform"), R::KindName(D.Kind))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmOwners", "Eigentümer"), KodFirmOwners(D, &Polities))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmWorkers", "Beschäftigte"), FText::AsNumber(D.Workers()))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmCapacity", "Kapazitätsauslastung"), KodFirmUtilisation(D))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmProfit", "Gewinn"), R::MoneyText(D.Profit), D.Profit < 0)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmCash", "Kasse"), R::MoneyText(D.Cash))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmEquity", "Eigenkapital"), R::MoneyText(D.Equity), D.Equity < 0)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmDebt", "Schulden"), R::MoneyText(D.Debt))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmStatus", "Status"), D.Status == KodFirmTag::Insolvent ? LOCTEXT("FirmInsolvent", "insolvent") : LOCTEXT("FirmActive", "tätig"), D.Status == KodFirmTag::Insolvent)];
+
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("FirmList", "Unternehmen des Staats"))];
+		for (const FKodFirmSummary& F : V.Firms)
+		{
+			const uint32 Id = F.Id;
+			Box->AddSlot().AutoHeight().Padding(0.f, 1.f)
+			[MakeButton(FText::Format(LOCTEXT("FirmRow", "{0} · {1} · Gewinn {2}{3}"), FText::FromString(F.Name), R::KindName(F.Kind), R::MoneyText(F.Profit),
+				F.Status == KodFirmTag::Insolvent ? LOCTEXT("FirmRowInsolvent", " · insolvent") : FText::GetEmpty()),
+				WithReg([Id](FKodFirmRegistry& X) { X.SetFirm(Id); }), Id == FirmId)];
+		}
+		if (!D.Ownership.IsEmpty())
+		{
+			Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("FirmOwnership", "Eigentümerwechsel"))];
+			for (const FKodOwnershipChange& C : D.Ownership)
+			{
+				Box->AddSlot().AutoHeight().Padding(2.f, 1.f)[Note(FText::Format(LOCTEXT("FirmOwnershipRow", "{0}: {1} von {2} an {3} für {4}"),
+					FKodMarketRegistry::PeriodText(C.Year, C.Month), R::ShareText(C.ShareBp), R::PartyText(C.From), R::PartyText(C.To), R::MoneyText(C.Price)))];
+			}
+		}
+	}
+	else if (Reg.GetTab() == EKodFirmTab::Production)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(FText::Format(LOCTEXT("FirmFacilities", "Anlagen ({0})"), FText::AsNumber(D.Facilities.Num())))];
+		if (D.Facilities.IsEmpty())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("FirmNoFacilities", "Keine Anlagen. Rezept und Standort wählen, dann „Fabrik bauen“."))];
+		}
+		for (const FKodFacilityInfo& F : D.Facilities)
+		{
+			const uint32 Id = F.Id;
+			const uint64 Fewer = F.Hired > 10 ? F.Hired - 10 : 0, More = FMath::Min(F.Hired + 10, F.Jobs);
+			Box->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("FirmFacName", "{0} in {1}"), RecipeName(F.Recipe), PlaceName(F.Settlement)),
+				FText::Format(LOCTEXT("FirmFacRow", "{0} {0}|plural(one=Maschine,other=Maschinen) · {1} von {2} Arbeitern (Stellen {6}) · {3} von {4} Chargen · {5}"),
+					FText::AsNumber(F.Machines), FText::AsNumber(F.Workers), FText::AsNumber(F.Jobs), FText::AsNumber(F.Batches), FText::AsNumber(F.Capacity), R::LimitText(F.Limit), FText::AsNumber(F.Hired)),
+				F.Limit > 0)];
+			Box->AddSlot().AutoHeight().Padding(0.f, 1.f)
+			[
+				SNew(SUniformGridPanel).SlotPadding(2.f)
+				+ SUniformGridPanel::Slot(0, 0)[MakeButton(LOCTEXT("FirmInvest", "+1 Maschine"), WithReg([Id](FKodFirmRegistry& X) { X.Invest(Id, 1); }))]
+				+ SUniformGridPanel::Slot(1, 0)[MakeButton(LOCTEXT("FirmFire", "-10 Arbeiter"), WithReg([Id, Fewer](FKodFirmRegistry& X) { X.Hire(Id, Fewer); }))]
+				+ SUniformGridPanel::Slot(2, 0)[MakeButton(LOCTEXT("FirmHire", "+10 Arbeiter"), WithReg([Id, More](FKodFirmRegistry& X) { X.Hire(Id, More); }))]
+				+ SUniformGridPanel::Slot(3, 0)[MakeButton(LOCTEXT("FirmClose", "Schließen"), WithReg([Id](FKodFirmRegistry& X) { X.CloseFacility(Id); }))]
+			];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("FirmRecipes", "Produktionsrezepte"))];
+		for (const FKodRecipeInfo& X : V.Recipes)
+		{
+			const uint32 Id = X.Id;
+			Box->AddSlot().AutoHeight().Padding(0.f, 1.f)
+			[MakeButton(FText::Format(LOCTEXT("FirmRecipeRow", "{0}: {1} ergibt {2} · {3} Stellen je Maschine · Maschine {4} · {5}"), FText::FromString(X.Name),
+				R::GoodsText(X.Inputs), R::GoodsText(X.Outputs), FText::AsNumber(X.Workers * X.BatchesPerMachine), R::MoneyText(X.MachineCost), R::AvailabilityText(D.AvailabilityOf(Id))),
+				WithReg([Id](FKodFirmRegistry& Y) { Y.SetRecipe(Id); }), Id == RecipeId)];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("FirmSites", "Standorte"))];
+		if (Sites.IsEmpty())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("FirmNoSites", "Keine Standorte. Siedlungen gründen (Städtebau) und „Orte (F-21)“ übernehmen."), true)];
+		}
+		for (const FKodSiteInfo& S : Sites)
+		{
+			const uint32 Id = S.Settlement;
+			Box->AddSlot().AutoHeight().Padding(0.f, 1.f)
+			[MakeButton(FText::Format(LOCTEXT("FirmSiteRow", "{0} · {1} Arbeitskräfte · {2} Industrieplätze · {3} einsetzbar"), PlaceName(Id), FText::AsNumber(S.Labour), FText::AsNumber(S.Jobs), FText::AsNumber(S.Workforce)),
+				WithReg([Id](FKodFirmRegistry& X) { X.SetPlace(Id); }), Id == PlaceId)];
+		}
+		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("FirmProductionRule", "Produktion ist durch Kapazität (Maschinen), Arbeit, Inputs und Geld begrenzt; der engste Faktor steht je Anlage."))];
+	}
+	else
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(FText::Format(LOCTEXT("FirmChainsHead", "Lieferketten {0}"), FText::FromString(D.Name)))];
+		TSet<uint32> Used;
+		for (const FKodFacilityInfo& F : D.Facilities)
+		{
+			Used.Add(F.Recipe);
+		}
+		if (Used.IsEmpty())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("FirmNoChains", "Ohne Anlage keine Lieferkette."))];
+		}
+		for (const uint32 Id : Used)
+		{
+			if (const FKodRecipeInfo* X = V.FindRecipe(Id))
+			{
+				Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmInput", "Input"), FText::Format(LOCTEXT("FirmInputRow", "{0}: {1}"), FText::FromString(X->Name), R::GoodsText(X->Inputs)))];
+				Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmOutput", "Output"), FText::Format(LOCTEXT("FirmOutputRow", "{0}: {1}"), FText::FromString(X->Name), R::GoodsText(X->Outputs)))];
+			}
+		}
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmStock", "Lager"), R::GoodsText(D.Stock))];
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("FirmPrices", "Marktpreise"))];
+		if (V.Prices.IsEmpty())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("FirmNoPrices", "Keine Marktpreise: Waren ohne Preis werden nicht verkauft."), true)];
+		}
+		for (const TPair<uint32, int64>& P : V.Prices)
+		{
+			Box->AddSlot().AutoHeight()[Row(R::CommodityName(P.Key), R::MoneyText(P.Value))];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("FirmIncome", "Erfolgsrechnung letzter Monat"))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmRevenue", "Umsatz"), R::MoneyText(D.Revenue))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmInputCost", "Vorleistungen"), R::MoneyText(D.InputCost))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmWages", "Löhne"), R::MoneyText(D.Wages))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmInterest", "Zinsen"), R::MoneyText(D.Interest))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("FirmProfit2", "Gewinn"), R::MoneyText(D.Profit), D.Profit < 0)];
+		if (!D.Loans.IsEmpty())
+		{
+			Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("FirmLoans", "Kredite"))];
+			for (const FKodFirmLoan& L : D.Loans)
+			{
+				Box->AddSlot().AutoHeight()[Row(R::PartyText(L.Creditor), FText::Format(LOCTEXT("FirmLoanRow", "{0} zu {1} · Zinsen {2}"), R::MoneyText(L.Principal), R::ShareText(L.RateBp), R::MoneyText(L.Interest)))];
+			}
+		}
+		if (!D.Bookings.IsEmpty())
+		{
+			Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("FirmBookings", "Buchungen"))];
+			for (const FKodFirmBooking& B : D.Bookings)
+			{
+				Box->AddSlot().AutoHeight().Padding(2.f, 1.f)[Note(FText::Format(LOCTEXT("FirmBookingRow", "{0}: {1} · {2} · {3}"), FKodMarketRegistry::PeriodText(B.Year, B.Month),
+					R::BookingName(B.Kind), R::PartyText(B.Party), R::MoneyText(B.Amount)))];
+			}
+		}
+	}
+
+	Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("FirmActions", "Aktionen"))];
+	TSharedRef<SUniformGridPanel> Links = SNew(SUniformGridPanel).SlotPadding(2.f);
+	int32 Link = 0;
+	auto AddLink = [&Links, &Link, this](const FText& Label, TFunction<void()> OnClick, bool bActive = false)
+	{
+		Links->AddSlot(Link % 2, Link / 2)[MakeButton(Label, MoveTemp(OnClick), bActive)];
+		++Link;
+	};
+	AddLink(FText::Format(LOCTEXT("FirmMonth", "{0} abrechnen"), FKodMarketRegistry::PeriodText(V.Year, V.Month)), WithReg([](FKodFirmRegistry& X) { X.AdvanceMonth(); }));
+	// Other registries are resolved at click time (the view model may have replaced them).
+	if (VM.GetSettlementRegistry())
+	{
+		AddLink(LOCTEXT("FirmSyncPlaces", "Orte (F-21)"), WithReg([PolityId, Weak](FKodFirmRegistry& X)
+		{
+			const TSharedPtr<FKodAtlasViewModel> P = Weak.Pin();
+			if (const FKodSettlementRegistry* S = P ? P->GetSettlementRegistry() : nullptr)
+			{
+				X.SyncSettlements(PolityId, *S);
+			}
+		}));
+	}
+	if (VM.GetMarketRegistry())
+	{
+		AddLink(LOCTEXT("FirmSyncMarket", "Preise (F-16)"), WithReg([PolityId, Weak](FKodFirmRegistry& X)
+		{
+			const TSharedPtr<FKodAtlasViewModel> P = Weak.Pin();
+			if (const FKodMarketRegistry* M = P ? P->GetMarketRegistry() : nullptr)
+			{
+				X.SyncMarket(PolityId, *M);
+			}
+		}));
+	}
+	AddLink(LOCTEXT("FirmBorrow", "Kredit 1.000 KDS"), WithReg([FirmId](FKodFirmRegistry& X) { X.Borrow(FirmId, FKodParty{KodFirmTag::Bank, 1}, 1000, 500); }));
+	if (!D.Loans.IsEmpty())
+	{
+		const uint32 Loan = D.Loans[0].Id;
+		const int64 Amount = D.Loans[0].Principal;
+		AddLink(LOCTEXT("FirmRepay", "Kredit tilgen"), WithReg([Loan, Amount](FKodFirmRegistry& X) { X.Repay(Loan, Amount); }));
+	}
+	if (StateBp > 0)
+	{
+		const int64 Price = KodFirmBookValue(D, StateBp);
+		AddLink(FText::Format(LOCTEXT("FirmPrivatise", "Privatisieren an Belegschaft ({0})"), R::MoneyText(Price)),
+			WithReg([FirmId, Price](FKodFirmRegistry& X) { X.Privatise(FirmId, FKodParty{KodFirmTag::Workers, 0}, Price); }));
+	}
+	AddLink(LOCTEXT("FirmLiquidate", "Liquidieren"), WithReg([FirmId](FKodFirmRegistry& X) { X.Liquidate(FirmId); }));
+	const bool bSandbox = V.bSandbox;
+	AddLink(bSandbox ? LOCTEXT("FirmRealism", "Realismus-Modus") : LOCTEXT("FirmSandbox", "Sandkasten"),
+		WithReg([bSandbox](FKodFirmRegistry& X) { X.SetSandbox(!bSandbox, bSandbox ? TEXT("Realismus bei Unternehmen") : TEXT("Sandkasten bei Unternehmen")); }), bSandbox);
+	if (bTreasury)
+	{
+		AddLink(FoundLabel, FoundAction);
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Links];
+	if (!Reg.GetMessage().IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];
+	}
+	if (V.Errors > 0)
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 1.f)[Note(FText::Format(LOCTEXT("FirmErrors", "{0} Invariantenfehler"), FText::AsNumber(V.Errors)), true)];
+	}
+	const uint8 Availability = RecipeId ? D.AvailabilityOf(RecipeId) : 0;
+	const bool bCanBuild = Recipe && PlaceId && Availability == KodFirmTag::Available;
+	Box->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
+	[MakeButton(Recipe && PlaceId ? FText::Format(LOCTEXT("FirmBuild", "Fabrik bauen: {0} in {1} ({2})"), FText::FromString(Recipe->Name), PlaceName(PlaceId), R::MoneyText(Recipe->MachineCost))
+			: LOCTEXT("FirmBuildNone", "Fabrik bauen"),
+		WithReg([FirmId, PlaceId, RecipeId, bCanBuild](FKodFirmRegistry& X) { if (bCanBuild) X.BuildFacility(FirmId, PlaceId, RecipeId, 1); }), bCanBuild)];
+	if (Recipe && !bCanBuild)
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(!PlaceId ? LOCTEXT("FirmBuildNoPlace", "Nicht baubar: kein Standort") : FText::Format(LOCTEXT("FirmWhyNot", "Nicht baubar: {0}"), R::AvailabilityText(Availability)), true)];
 	}
 	return Box;
 }

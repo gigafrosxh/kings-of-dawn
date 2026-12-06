@@ -14,6 +14,7 @@
 #include "KodPopulationRegistry.h"
 #include "KodMarketRegistry.h"
 #include "KodSettlementRegistry.h"
+#include "KodFirmRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
 #include "kod_ffi.h"
@@ -305,6 +306,10 @@ FKodAtlasViewModel::~FKodAtlasViewModel()
 	{
 		SettlementRegistry->OnChanged().Remove(SettlementChangedHandle);
 	}
+	if (FirmRegistry)
+	{
+		FirmRegistry->OnChanged().Remove(FirmChangedHandle);
+	}
 }
 
 void FKodAtlasViewModel::SetMarketRegistry(TSharedPtr<FKodMarketRegistry> Registry)
@@ -365,6 +370,20 @@ void FKodAtlasViewModel::SetSettlementRegistry(TSharedPtr<FKodSettlementRegistry
 	if (SettlementRegistry)
 	{
 		SettlementChangedHandle = SettlementRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SetFirmRegistry(TSharedPtr<FKodFirmRegistry> Registry)
+{
+	if (FirmRegistry)
+	{
+		FirmRegistry->OnChanged().Remove(FirmChangedHandle);
+	}
+	FirmRegistry = MoveTemp(Registry);
+	if (FirmRegistry)
+	{
+		FirmChangedHandle = FirmRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
 	}
 	Changed.Broadcast();
 }

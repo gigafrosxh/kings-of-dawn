@@ -132,6 +132,11 @@ public:
 	bool IsSettlementOpen() const { return bSettlement; }
 	/** Visible detail lines of the city building panel, for tests: Stadt, Einwohner, Wohnraumauslastung, Baukapazität, Bauzeit. */
 	TArray<FText> GetSettlementTexts() const;
+	/** F-17 firms panel (replaces the side panel in states mode while open). */
+	void SetFirmOpen(bool bOpen);
+	bool IsFirmOpen() const { return bFirm; }
+	/** Visible detail lines of the firms panel, for tests: Unternehmen, Eigentümer, Beschäftigte, Kapazität, Gewinn. */
+	TArray<FText> GetFirmTexts() const;
 	/** Square close button of the editors ("X"); sized to its label (#119). */
 	TSharedRef<SWidget> MakeCloseButton(TFunction<void()> OnClick) const;
 	SLATE_BEGIN_ARGS(SKodAtlasPanel) {}
@@ -235,6 +240,9 @@ private:
 	/** F-21 city building panel: open state. */
 	TSharedRef<SWidget> BuildSettlementPanel() const;
 	bool bSettlement = false;
+	/** F-17 firms panel: open state. */
+	TSharedRef<SWidget> BuildFirmPanel() const;
+	bool bFirm = false;
 	bool bPopDetails = false;
 	bool bPopRegions = false;
 	uint32 PopTarget = 0;

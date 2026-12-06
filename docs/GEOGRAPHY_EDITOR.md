@@ -274,3 +274,27 @@ Einschränkungen:
 - Baukosten werden noch nicht im Haushalt (F-15) gebucht und Baustoffe nicht vom Markt (F-16) abgezogen; der Abgleich zieht sie von den übernommenen Ständen ab.
 - Gebäude produzieren noch nichts.
 - Siedlungen werden noch nicht im Spielstand gespeichert: Unreal speichert bisher keinen Staatenmodus (auch Staaten, Bevölkerung und Märkte nicht). Der Rust-Kern speichert und lädt Siedlungen (`kod_settlement_save`/`_load`, Schema 2, Saves von v0.14.0 werden migriert).
+
+## Unternehmen, Produktion und Lieferketten (F-17)
+
+Im Staatenmodus öffnet **Unternehmen** in den Aktionen eines Staats das Panel nach Mockup F-17. Es ersetzt die Seitenleiste, bis es mit X geschlossen wird. Die Regeln liegen im Rust-Kern `kod-firm`; Unreal zeigt nur den Stand und leitet Befehle weiter (`kod_firm_*`).
+
+- **Gründen:** **Betrieb gründen** gründet einen Staatsbetrieb mit 5.000 KDS Gründungskapital (Spielwert). Die Staatskasse (F-15) zahlt es aus der Haushaltslinie Sonstiges. Ohne offene Staatskasse oder ohne freigegebene Mittel wird nichts gegründet; scheitert die Gründung im Kern, wird die Zahlung storniert.
+- **Reiter:**
+  - **Unternehmen:** Prozesskette (**Betrieb gründen**, **Erweitern** = +1 Maschine in der ersten Anlage, **Verstaatlichen** zum Buchwert der nicht staatlichen Anteile aus der Staatskasse), Details (Unternehmen, Rechtsform, Eigentümer, Beschäftigte, Kapazitätsauslastung, Gewinn, Kasse, Eigenkapital, Schulden, Status), die Unternehmen des Staats und die Eigentümerwechsel.
+  - **Produktion:** Anlagen mit Maschinen, Arbeitern, Chargen und dem engsten Faktor (Maschinen, Arbeitskräfte, Vorprodukte, Kasse) und den Knöpfen **+1 Maschine**, **+10 Arbeiter**, **Schließen**; Produktionsrezepte mit Verfügbarkeit; Standorte mit Arbeitskräften und Industrieplätzen.
+  - **Lieferketten:** Input und Output der genutzten Rezepte, Lager, Marktpreise des Staats, Erfolgsrechnung des letzten Monats, Kredite und Buchungen.
+- **Aktionen:** **Monat … abrechnen**, **Orte (F-21)** (Arbeitskräfte = 40 % der Einwohner, Spielregel; Arbeitsplätze = Industriekapazität fertiger Gebäude), **Preise (F-16)** (Preise der Märkte des Staats; Waren ohne Marktpreis verlieren ihren Preis), **Kredit 1.000 KDS** (Bank, 5 %), **Kredit tilgen**, **Privatisieren an Belegschaft** (Buchwert der Staatsanteile), **Liquidieren**, **Sandkasten**/**Realismus-Modus**. **Fabrik bauen: …** baut eine Anlage des gewählten Rezepts am gewählten Standort.
+- **Regeln (Kern):** Produktion ist durch Maschinen, Arbeitskräfte, Vorprodukte und Kasse begrenzt. Insolvenz verkauft Lager und Maschinen zu 50 %, bedient zuerst die Löhne, dann die Kredite anteilig, und bucht ungedeckte Forderungen als Abschreibung. Jeder Eigentümerwechsel wird mit Datum, Anteil und Preis protokolliert. Rezepte gelten im Realismus-Modus ab ihrem Erfindungsjahr (Stahlwerk ab 1760).
+
+UI-Smoke-Test: `KingsOfDawn.Firm.EditorUi`. Paketprüfung `-KodFirmCheck` mit `-KodAtlasMode=states` (Prüfdaten, keine Geschichte):
+1. Bei Bedarf gründet sie einen Prüfstaat und Siedlungen (Bevölkerungsregionen, sonst Prüfstadt und Prüfdorf).
+2. Sie übernimmt Orte (F-21) und, falls der Staat Märkte hat, Preise (F-16). Hat die Stadt keine Industrieplätze, erhält sie 1.200 Prüfplätze.
+3. Sie gründet eine staatliche Kohlezeche und ein Sägewerk der Belegschaft und baut je eine Anlage; der Bau besetzt die Stellen, soweit der Standort Arbeitskräfte hat. Das Sägewerk nimmt einen Bankkredit auf. Dann rechnet sie drei Monate ab und schreibt Firmenzahl, Chargen der Kohlezeche und Invariantenfehler ins Log; gescheiterte Schritte als Warnung.
+4. Danach öffnet sie das Panel mit der Kohlezeche.
+
+Einschränkungen:
+- Die Erwerbsbeteiligung ist eine feste Spielregel (40 %); F-19 liefert sie noch nicht.
+- Verkaufserlöse, Privatisierungserlöse und Löhne werden nicht in Staatskasse, Märkten oder Haushalten gebucht; Märkte (F-16) liefern nur Preise. Die Entschädigung bei Verstaatlichung zahlt die Staatskasse, die Empfänger (Personen, Belegschaft) haben noch keine Konten. Banken sind externe Kreditgeber ohne eigene Bilanz.
+- Unternehmen werden noch nicht im Spielstand gespeichert (wie Siedlungen); der Rust-Kern speichert und lädt sie (`kod_firm_save`/`_load`, Schema `kod.firm` v1).
+- Große Beträge über 2^53 verlieren in der JSON-Ansicht an Genauigkeit.
