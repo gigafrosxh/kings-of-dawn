@@ -841,7 +841,7 @@ impl SettlementState {
                     return Err(invalid("no land use on ocean or ice"));
                 }
                 let total = self.land_of(*settlement, *terrain).total_ha;
-                if *hectares == 0 || total + *hectares > MAX_AREA_HA {
+                if *hectares == 0 || total.checked_add(*hectares).is_none_or(|t| t > MAX_AREA_HA) {
                     return Err(invalid("land out of range"));
                 }
             }
@@ -1168,7 +1168,8 @@ impl SettlementState {
                     if to == from {
                         continue;
                     }
-                    let n = movers.min(self.housing(*to).vacant);
+                    let room = MAX_PEOPLE.saturating_sub(self.settlements[to].population);
+                    let n = movers.min(self.housing(*to).vacant).min(room);
                     if n == 0 {
                         continue;
                     }
