@@ -678,9 +678,20 @@ pub unsafe extern "C" fn kod_firm_set_mode(
     }
 }
 
+/// Labour force of a settlement: [`LABOUR_FORCE_BP`] of its inhabitants.
+fn labour_of(population: u64) -> u64 {
+    ((u128::from(population) * u128::from(LABOUR_FORCE_BP) / 10_000) as u64)
+        .min(kod_firm::MAX_PEOPLE)
+}
+
+/// Industry jobs of a settlement: its completed industry capacity.
+fn industry_jobs(s: &kod_settlement::SettlementState, id: u32) -> u64 {
+    s.capacity(id)[kod_settlement::Category::Industry as usize].min(kod_firm::MAX_PEOPLE)
+}
+
 /// F-21/F-19: every settlement of `polity` offers [`LABOUR_FORCE_BP`] of its
-/// inhabitants as labour and its completed industry capacity as jobs; sites
-/// of the polity's facilities outside its settlements offer nothing.
+/// inhabitants as labour and its completed industry capacity as jobs; sites the
+/// polity used outside its settlements go to their current owner (#194).
 /// `out_count` receives the number of sites set; `out_code` the first
 /// rejection.
 ///
@@ -701,39 +712,55 @@ pub unsafe extern "C" fn kod_firm_sync_settlement(
                 s.settlements
                     .values()
                     .filter(|x| x.polity == polity)
-                    .map(|x| {
-                        let labour = (u128::from(x.population) * u128::from(LABOUR_FORCE_BP)
-                            / 10_000) as u64;
-                        let jobs = s.capacity(x.id)[kod_settlement::Category::Industry as usize];
-                        (
-                            x.id,
-                            labour.min(kod_firm::MAX_PEOPLE),
-                            jobs.min(kod_firm::MAX_PEOPLE),
-                        )
-                    })
+                    .map(|x| (x.id, labour_of(x.population), industry_jobs(s, x.id)))
                     .collect::<Vec<_>>()
             }));
             let count = sites.len() as u32;
-            // Sites of the polity's facilities that are no longer its
-            // settlements offer no workers.
+            // #194: sites the polity used (its facilities' settlements and
+            // sites assigned to it) that are no longer its settlements go to
+            // their current owner with that owner's figures; a settlement
+            // that no longer exists offers no workers.
             let state = c.sim.state();
-            let gone: Vec<u32> = state
+            let gone: std::collections::BTreeSet<u32> = state
                 .facilities
                 .values()
                 .filter(|x| state.firms.get(&x.firm).is_some_and(|f| f.polity == polity))
                 .map(|x| x.settlement)
+                .chain(
+                    state
+                        .sites
+                        .iter()
+                        .filter(|(_, x)| x.polity == polity)
+                        .map(|(id, _)| *id),
+                )
                 .filter(|s| !sites.iter().any(|(id, _, _)| id == s))
-                .collect::<std::collections::BTreeSet<_>>()
-                .into_iter()
                 .collect();
+            let moved = try_status!(settlement::read_state(settlements, |s| {
+                gone.iter()
+                    .map(|id| match s.settlements.get(id) {
+                        Some(x) => FirmCommand::SetSiteOf {
+                            settlement: *id,
+                            polity: x.polity,
+                            labour: labour_of(x.population),
+                            jobs: industry_jobs(s, *id),
+                        },
+                        None => FirmCommand::SetSite {
+                            settlement: *id,
+                            labour: 0,
+                            jobs: 0,
+                        },
+                    })
+                    .collect::<Vec<_>>()
+            }));
             let commands = sites
                 .into_iter()
-                .chain(gone.into_iter().map(|s| (s, 0, 0)))
-                .map(|(settlement, labour, jobs)| FirmCommand::SetSite {
+                .map(|(settlement, labour, jobs)| FirmCommand::SetSiteOf {
                     settlement,
+                    polity,
                     labour,
                     jobs,
                 })
+                .chain(moved)
                 .collect();
             let code = try_status!(submit_all(c, commands));
             let status = finish(out_code, code);
@@ -851,9 +878,11 @@ pub fn view_json(state: &FirmState, polity: u32, firm: FirmId) -> String {
         .filter(|((p, _), _)| *p == polity)
         .map(|((_, c), p)| format!("{{\"commodity\":{c},\"price\":{p}}}"))
         .collect();
+    // Sites the polity's firms may use (its own and unassigned ones, #194).
     let sites: Vec<String> = state
         .sites
         .iter()
+        .filter(|(_, x)| x.open_to(polity))
         .map(|(id, x)| {
             format!(
                 "{{\"settlement\":{id},\"labour\":{},\"jobs\":{},\"workforce\":{}}}",
@@ -1089,8 +1118,12 @@ pub unsafe extern "C" fn kod_firm_load(
         }
         // SAFETY: caller guarantees `len` bytes.
         let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-        match SaveFile::load::<FirmDomain>(bytes).map(crate::settled) {
-            Ok(sim) if sim.queued() == 0 && sim.state().check().is_empty() => {
+        // #195: the saved state is checked before queued commands run (they
+        // could remove an invalid entry) and again afterwards.
+        let loaded = SaveFile::load::<FirmDomain>(bytes)
+            .map(|sim| (sim.state().check().is_empty(), crate::settled(sim)));
+        match loaded {
+            Ok((true, sim)) if sim.queued() == 0 && sim.state().check().is_empty() => {
                 // SAFETY: checked non-null.
                 unsafe { write_out(out, new_handle(sim)) }
             }

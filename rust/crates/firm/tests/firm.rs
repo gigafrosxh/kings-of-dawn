@@ -857,3 +857,176 @@ fn founders_need_a_share_and_stock_stays_saleable() {
     assert!(s.firms[&1].stock.is_empty());
     assert_eq!(s.view(1).unwrap().statement.revenue, 3_200);
 }
+
+/// #193: the share split is checked in the order in which it is applied, so a
+/// founder never pays capital for zero shares, whatever the input order.
+#[test]
+fn founder_without_a_share_is_rejected_in_any_order() {
+    let s = base();
+    for owners in [
+        vec![(Party::person(2), 1), (Party::person(1), 19_999)],
+        vec![(Party::person(1), 19_999), (Party::person(2), 1)],
+    ] {
+        invalid(
+            &s,
+            C::Found {
+                id: 2,
+                name: "Rundung".into(),
+                polity: 1,
+                owners,
+                wage: 2,
+            },
+        );
+    }
+    // A share that rounds to at least one basis point is accepted in any order.
+    let mut s = base();
+    ok(
+        &mut s,
+        C::Found {
+            id: 2,
+            name: "Zwei".into(),
+            polity: 1,
+            owners: vec![(Party::person(2), 2), (Party::person(1), 19_998)],
+            wage: 2,
+        },
+    );
+    assert!(s.firms[&2].owners.iter().all(|o| o.share_bp >= 1));
+}
+
+/// #194: a settlement taken over by another polity offers its workers only to
+/// that polity's firms, whatever the order in which polities synchronise.
+#[test]
+fn a_settlement_of_another_polity_offers_no_workers() {
+    let mut s = base();
+    let x = build(&mut s, 1, 1, 1);
+    ok(
+        &mut s,
+        C::Found {
+            id: 2,
+            name: "Nachbar".into(),
+            polity: 2,
+            owners: vec![(Party::polity(2), 10_000)],
+            wage: 4,
+        },
+    );
+    // The settlement now belongs to polity 2.
+    ok(
+        &mut s,
+        C::SetSiteOf {
+            settlement: 1,
+            polity: 2,
+            labour: 5_000,
+            jobs: 1_000,
+        },
+    );
+    let ev = ok(&mut s, C::AdvanceMonth);
+    assert_eq!(produced(&ev, x), (0, Limit::Labour));
+    assert_eq!(s.facilities[&x].workers, 0);
+    // Polity 1 cannot build there any more, polity 2 can and gets the workers.
+    conflict(
+        &s,
+        C::BuildFacility {
+            firm: 1,
+            settlement: 1,
+            recipe: 2,
+            machines: 1,
+        },
+    );
+    let y = build(&mut s, 2, 2, 1);
+    let ev = ok(&mut s, C::AdvanceMonth);
+    assert_eq!(produced(&ev, y), (10, Limit::Capacity));
+    assert_eq!(produced(&ev, x).0, 0);
+    // The legacy command keeps the owner.
+    ok(
+        &mut s,
+        C::SetSite {
+            settlement: 1,
+            labour: 4_000,
+            jobs: 1_000,
+        },
+    );
+    assert_eq!(s.sites[&1].polity, 2);
+    roundtrip(&C::SetSiteOf {
+        settlement: 1,
+        polity: 2,
+        labour: 3,
+        jobs: 4,
+    });
+}
+
+/// #194: saves of schema 1 load with unassigned sites (open to every polity).
+#[test]
+fn schema_1_migrates_sites_without_owner() {
+    use kod_core::Domain;
+    let s = base();
+    let mut enc = Encoder::new();
+    enc.put(&s.period);
+    enc.put(&s.mode);
+    enc.put(&s.recipes);
+    enc.put(&s.firms);
+    enc.put(&s.facilities);
+    enc.put(&s.loans);
+    let v1: std::collections::BTreeMap<u32, (u64, u64)> = s
+        .sites
+        .iter()
+        .map(|(k, x)| (*k, (x.labour, x.jobs)))
+        .collect();
+    enc.put(&v1);
+    enc.put(&s.prices);
+    enc.put(&s.ledger);
+    enc.put(&s.ownership_log);
+    enc.put(&s.statements);
+    enc.put(&s.next_facility);
+    enc.put(&s.next_loan);
+    enc.put(&s.mode_log);
+    let back = FirmDomain::migrate(1, &enc.finish()).expect("migrate");
+    assert_eq!(back, s);
+    assert_eq!(back.sites[&1].polity, 0);
+    assert!(back.sites[&1].open_to(7));
+    assert!(FirmDomain::migrate(3, &[]).is_err());
+}
+
+/// #195: loading rejects loans outside the bounds of Borrow.
+#[test]
+fn check_rejects_loans_out_of_range() {
+    let mut s = base();
+    ok(
+        &mut s,
+        C::Borrow {
+            firm: 1,
+            creditor: Party::bank(1),
+            amount: 1_000,
+            rate_bp: 500,
+        },
+    );
+    assert!(s.check().is_empty());
+    for (principal, rate_bp) in [
+        (Money::MAX, 500),
+        (MAX_MONEY + 1, 500),
+        (1_000, MAX_RATE_BP + 1),
+    ] {
+        let mut bad = s.clone();
+        let loan = bad.loans.values_mut().next().expect("loan");
+        loan.principal = principal;
+        loan.rate_bp = rate_bp;
+        assert!(!bad.check().is_empty(), "{principal} {rate_bp}");
+    }
+    // More loans per firm than Borrow allows.
+    let mut many = s.clone();
+    let first = many.loans.values().next().cloned().expect("loan");
+    for id in 2..=(MAX_LOANS as u32 + 1) {
+        many.loans.insert(
+            id,
+            Loan {
+                id,
+                ..first.clone()
+            },
+        );
+    }
+    many.next_loan = MAX_LOANS as u32 + 2;
+    assert!(
+        many.check().iter().any(|e| e.contains("more than")),
+        "{:?}",
+        many.check()
+    );
+}

@@ -420,12 +420,20 @@ pub struct Site {
     pub labour: u64,
     /// Industry jobs (completed industry buildings).
     pub jobs: u64,
+    /// Polity the settlement belongs to; 0 = not assigned (saves of schema 1,
+    /// [`FirmCommand::SetSite`]): firms of every polity may use it.
+    pub polity: PolityRef,
 }
 
 impl Site {
     /// Workers firms may employ here.
     pub fn workforce(&self) -> u64 {
         self.labour.min(self.jobs)
+    }
+
+    /// Whether firms of `polity` may build and employ here (#194).
+    pub fn open_to(&self, polity: PolityRef) -> bool {
+        self.polity == 0 || self.polity == polity
     }
 }
 
@@ -575,6 +583,18 @@ pub enum FirmCommand {
     SetSite {
         /// Settlement (> 0).
         settlement: SettlementRef,
+        /// Labour force.
+        labour: u64,
+        /// Industry jobs.
+        jobs: u64,
+    },
+    /// Set labour, industry jobs and owner of a settlement (F-19, F-21, #194):
+    /// only firms of that polity build and employ there.
+    SetSiteOf {
+        /// Settlement (> 0).
+        settlement: SettlementRef,
+        /// Polity the settlement belongs to (> 0).
+        polity: PolityRef,
         /// Labour force.
         labour: u64,
         /// Industry jobs.
@@ -1005,7 +1025,10 @@ impl FirmState {
                 if total > i128::from(MAX_MONEY) {
                     return Err(invalid("capital out of range"));
                 }
-                let weights: Vec<u128> = owners.iter().map(|(_, c)| *c as u128).collect();
+                // #193: split in the canonical (sorted) order that apply uses.
+                let mut sorted = owners.clone();
+                sorted.sort_by_key(|(p, _)| *p);
+                let weights: Vec<u128> = sorted.iter().map(|(_, c)| *c as u128).collect();
                 if split(u128::from(FULL_SHARE), &weights).contains(&0) {
                     return Err(invalid("every owner needs at least one basis point"));
                 }
@@ -1020,6 +1043,16 @@ impl FirmState {
             } => {
                 if *settlement == 0 || *labour > MAX_PEOPLE || *jobs > MAX_PEOPLE {
                     return Err(invalid("settlement, labour or jobs out of range"));
+                }
+            }
+            C::SetSiteOf {
+                settlement,
+                polity,
+                labour,
+                jobs,
+            } => {
+                if *settlement == 0 || *polity == 0 || *labour > MAX_PEOPLE || *jobs > MAX_PEOPLE {
+                    return Err(invalid("settlement, polity, labour or jobs out of range"));
                 }
             }
             C::SetPrice {
@@ -1047,6 +1080,13 @@ impl FirmState {
                 }
                 if self.mode == Mode::Realism && self.period.0 < r.from_year {
                     return Err(conflict("recipe not yet available in this epoch"));
+                }
+                if self
+                    .sites
+                    .get(settlement)
+                    .is_some_and(|x| !x.open_to(f.polity))
+                {
+                    return Err(conflict("settlement belongs to another polity"));
                 }
                 if self
                     .machine_price(*recipe, *machines)
@@ -1310,11 +1350,29 @@ impl FirmState {
                 labour,
                 jobs,
             } => {
+                let polity = self.sites.get(settlement).map_or(0, |x| x.polity);
                 self.sites.insert(
                     *settlement,
                     Site {
                         labour: *labour,
                         jobs: *jobs,
+                        polity,
+                    },
+                );
+                ev.push(E::Site(*settlement));
+            }
+            C::SetSiteOf {
+                settlement,
+                polity,
+                labour,
+                jobs,
+            } => {
+                self.sites.insert(
+                    *settlement,
+                    Site {
+                        labour: *labour,
+                        jobs: *jobs,
+                        polity: *polity,
                     },
                 );
                 ev.push(E::Site(*settlement));
@@ -1707,10 +1765,15 @@ impl FirmState {
         let ids: Vec<FacilityId> = self.facilities.keys().copied().collect();
         for id in &ids {
             let x = &self.facilities[id];
-            let free = left
-                .entry(x.settlement)
-                .or_insert_with(|| self.sites.get(&x.settlement).map_or(0, Site::workforce));
-            let n = x.hired.min(*free);
+            let polity = self.firms.get(&x.firm).map_or(0, |f| f.polity);
+            let site = self.sites.get(&x.settlement).copied().unwrap_or_default();
+            let free = left.entry(x.settlement).or_insert_with(|| site.workforce());
+            // #194: no workers from a settlement of another polity.
+            let n = if site.open_to(polity) {
+                x.hired.min(*free)
+            } else {
+                0
+            };
             *free -= n;
             self.facilities.get_mut(id).expect("facility").workers = n;
         }
@@ -2032,6 +2095,15 @@ impl FirmState {
             if *id != l.id || *id == 0 || *id >= self.next_loan || l.principal <= 0 {
                 e.push(format!("loan {id}: id or principal invalid"));
             }
+            // #195: the same bounds as Borrow.
+            if l.principal > MAX_MONEY || l.rate_bp > MAX_RATE_BP || !l.creditor.can_lend() {
+                e.push(format!(
+                    "loan {id}: principal, rate or creditor out of range"
+                ));
+            }
+            if self.loans.values().filter(|m| m.firm == l.firm).count() > MAX_LOANS {
+                e.push(format!("loan {id}: firm has more than {MAX_LOANS} loans"));
+            }
             if !self
                 .firms
                 .get(&l.firm)
@@ -2236,7 +2308,8 @@ pub struct FirmDomain;
 
 impl Domain for FirmDomain {
     const SCHEMA_ID: &'static str = "kod.firm";
-    const SCHEMA_VERSION: u32 = 1;
+    /// 2: sites carry their polity (#194); schema 1 migrates with owner 0.
+    const SCHEMA_VERSION: u32 = 2;
     type State = FirmState;
     type Command = FirmCommand;
     type Event = FirmEvent;
@@ -2257,6 +2330,47 @@ impl Domain for FirmDomain {
     }
     fn query(state: &FirmState, q: &FirmQuery) -> FirmAnswer {
         state.answer(q)
+    }
+    fn migrate(from_version: u32, payload: &[u8]) -> Result<FirmState, DecodeError> {
+        if from_version != 1 {
+            return Err(DecodeError::Invalid("no migration path for schema version"));
+        }
+        let mut dec = Decoder::new(payload);
+        let period = dec.get()?;
+        let mode = dec.get()?;
+        let recipes = dec.get()?;
+        let firms = dec.get()?;
+        let facilities = dec.get()?;
+        let loans = dec.get()?;
+        let sites: BTreeMap<SettlementRef, SiteV1> = dec.get()?;
+        let state = FirmState {
+            period,
+            mode,
+            recipes,
+            firms,
+            facilities,
+            loans,
+            sites: sites
+                .into_iter()
+                .map(|(k, v)| {
+                    let site = Site {
+                        labour: v.labour,
+                        jobs: v.jobs,
+                        polity: 0,
+                    };
+                    (k, site)
+                })
+                .collect(),
+            prices: dec.get()?,
+            ledger: dec.get()?,
+            ownership_log: dec.get()?,
+            statements: dec.get()?,
+            next_facility: dec.get()?,
+            next_loan: dec.get()?,
+            mode_log: dec.get()?,
+        };
+        dec.finish()?;
+        Ok(state)
     }
 }
 
@@ -2311,7 +2425,18 @@ struct_codec!(Loan {
     principal,
     rate_bp
 });
-struct_codec!(Site { labour, jobs });
+struct_codec!(Site {
+    labour,
+    jobs,
+    polity
+});
+
+/// Site of schema 1 (without owner).
+struct SiteV1 {
+    labour: u64,
+    jobs: u64,
+}
+struct_codec!(SiteV1 { labour, jobs });
 struct_codec!(Booking {
     period,
     firm,
@@ -2487,6 +2612,18 @@ impl Encode for FirmCommand {
                 enc.put(polity);
                 enc.put(price);
             }
+            C::SetSiteOf {
+                settlement,
+                polity,
+                labour,
+                jobs,
+            } => {
+                enc.put(&18u8);
+                enc.put(settlement);
+                enc.put(polity);
+                enc.put(labour);
+                enc.put(jobs);
+            }
         }
     }
 }
@@ -2566,6 +2703,12 @@ impl Decode for FirmCommand {
                 firm: dec.get()?,
                 polity: dec.get()?,
                 price: dec.get()?,
+            },
+            18 => C::SetSiteOf {
+                settlement: dec.get()?,
+                polity: dec.get()?,
+                labour: dec.get()?,
+                jobs: dec.get()?,
             },
             _ => return Err(bad_tag("FirmCommand", tag)),
         })
