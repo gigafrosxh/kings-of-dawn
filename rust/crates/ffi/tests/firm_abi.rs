@@ -203,6 +203,21 @@ fn fixture_and_links() {
     let v = view(h, 1, 0);
     assert!(v.contains("{\"settlement\":2,\"labour\":"), "{v}");
 
+    // #194: settlement 2 changes owner; syncing the old owner alone hands the
+    // site to the new owner, whose firms may then use it.
+    assert_eq!(
+        code_of(|c| unsafe { kod_settlement_transfer(s, 2, 9, c) }),
+        0
+    );
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_sync_settlement(h, s, 1, c, &mut count) }),
+        0
+    );
+    assert_eq!(count, 1);
+    assert!(!view(h, 1, 0).contains("{\"settlement\":2,"), "old owner");
+    let v = view(h, 9, 0);
+    assert!(v.contains("{\"settlement\":2,\"labour\":"), "{v}");
+
     // F-16: prices of the polity's markets.
     let mut m = ptr::null_mut();
     assert_eq!(

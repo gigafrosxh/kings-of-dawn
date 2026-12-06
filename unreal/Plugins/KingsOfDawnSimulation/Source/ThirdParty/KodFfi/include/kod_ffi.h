@@ -1822,8 +1822,8 @@ enum KodStatus kod_firm_set_mode(struct KodFirm *h,
 
 /**
  * F-21/F-19: every settlement of `polity` offers [`LABOUR_FORCE_BP`] of its
- * inhabitants as labour and its completed industry capacity as jobs; sites
- * of the polity's facilities outside its settlements offer nothing.
+ * inhabitants as labour and its completed industry capacity as jobs; sites the
+ * polity used outside its settlements go to their current owner (#194).
  * `out_count` receives the number of sites set; `out_code` the first
  * rejection.
  *
