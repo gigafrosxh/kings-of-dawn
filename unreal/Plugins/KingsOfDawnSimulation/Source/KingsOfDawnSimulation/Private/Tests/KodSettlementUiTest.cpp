@@ -1,5 +1,6 @@
 #include "KodAtlasViewModel.h"
 #include "KodGeoEditor.h"
+#include "KodMarketRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSettlementRegistry.h"
 #include "Misc/AutomationTest.h"
@@ -114,7 +115,7 @@ bool FKodSettlementUiTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("city"), Texts[0].ToString(), FString(TEXT("Hauptstadt")));
 		TestEqual(TEXT("people"), Texts[1].ToString(), FText::AsNumber(500).ToString());
 		TestEqual(TEXT("load"), Texts[2].ToString(), FString(TEXT("100 %")));
-		TestEqual(TEXT("slots"), Texts[3].ToString(), FString(TEXT("0 von 1 Bauplätzen belegt")));
+		TestEqual(TEXT("slots"), Texts[3].ToString(), FString(TEXT("0 von 1 Bauplatz belegt")));
 		TestEqual(TEXT("build time"), Texts[4].ToString(), FString(TEXT("12 Monate")));
 	}
 	TestTrue(TEXT("order overview"), KodSlateTest::HasText(Panel, TEXT("Auftragsübersicht")));
@@ -128,7 +129,9 @@ bool FKodSettlementUiTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("factory queued"), Set->View(State, 10).Selected.Queue.Num(), 1);
 		TestTrue(TEXT("queue shown"), KodSlateTest::HasText(Panel, TEXT("Bauwarteschlange (1)")));
 		// #179: a second factory waits for the only slot: 12 months left plus 12 months of building.
-		TestTrue(TEXT("completion after queue"), ContainsText(Panel, TEXT("Fertigstellung voraussichtlich in 24 Monate")));
+		TestTrue(TEXT("completion after queue"), ContainsText(Panel, TEXT("Fertigstellung voraussichtlich in 24 Monaten")));
+		// #180: progress in the dative.
+		TestTrue(TEXT("queue progress"), ContainsText(Panel, TEXT("0 von 12 Monaten · im Bau")));
 		// #179: the palette row shows the capacity.
 		Set->SetTab(EKodSettlementTab::Palette);
 		const FString Capacity = FKodSettlementRegistry::CapacityText(KodSet::Industry, 400).ToString();
@@ -144,6 +147,8 @@ bool FKodSettlementUiTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("tab builds"), Panel->IsSettlementOpen());
 	}
 	TestTrue(TEXT("housing tab"), KodSlateTest::HasText(Panel, TEXT("Landnutzung")));
+	// #180: the movement rule matches the core (a tenth, at least one person).
+	TestTrue(TEXT("move rule"), ContainsText(Panel, TEXT("mindestens eine Person")));
 	Set->SetTab(EKodSettlementTab::Cities);
 	TestTrue(TEXT("sandbox button (#177)"), KodSlateTest::HasText(Panel, TEXT("Sandkasten")));
 	Panel->SetSettlementOpen(false);
@@ -158,6 +163,12 @@ bool FKodSettlementUiTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("new owner"), Set->View(NewOwner, 10).Selected.bValid);
 		TestTrue(TEXT("old owner lost it"), Set->View(State).FindSettlement(10) == nullptr);
 	}
+	// #180/#181: number and case of the panel texts; year 0 is 1 v. Chr.
+	TestEqual(TEXT("dative one"), FKodSettlementRegistry::MonthsDativeText(1).ToString(), FString(TEXT("1 Monat")));
+	TestEqual(TEXT("dative"), FKodSettlementRegistry::MonthsDativeText(12).ToString(), FString(TEXT("12 Monaten")));
+	TestEqual(TEXT("year 0"), FKodMarketRegistry::PeriodText(0, 1).ToString(), FString(TEXT("Januar 1 v. Chr.")));
+	TestEqual(TEXT("100 BC"), FKodMarketRegistry::PeriodText(-99, 3).ToString(), FString(TEXT("März 100 v. Chr.")));
+	TestEqual(TEXT("AD"), FKodMarketRegistry::PeriodText(1936, 1).ToString(), FString(TEXT("Januar 1936")));
 	return true;
 }
 

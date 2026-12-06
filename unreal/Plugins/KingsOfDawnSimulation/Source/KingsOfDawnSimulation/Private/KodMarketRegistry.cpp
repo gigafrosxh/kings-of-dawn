@@ -431,7 +431,9 @@ FText FKodMarketRegistry::PeriodText(int32 Year, int32 Month)
 {
 	static const TCHAR* Months[] = {TEXT("Januar"), TEXT("Februar"), TEXT("März"), TEXT("April"), TEXT("Mai"), TEXT("Juni"),
 		TEXT("Juli"), TEXT("August"), TEXT("September"), TEXT("Oktober"), TEXT("November"), TEXT("Dezember")};
-	return FText::FromString(FString::Printf(TEXT("%s %d"), Months[FMath::Clamp(Month, 1, 12) - 1], Year));
+	// Astronomical year: 0 = 1 v. Chr.; year 0 is never shown (#181).
+	const TCHAR* Name = Months[FMath::Clamp(Month, 1, 12) - 1];
+	return FText::FromString(Year > 0 ? FString::Printf(TEXT("%s %d"), Name, Year) : FString::Printf(TEXT("%s %d v. Chr."), Name, 1 - Year));
 }
 
 #undef LOCTEXT_NAMESPACE

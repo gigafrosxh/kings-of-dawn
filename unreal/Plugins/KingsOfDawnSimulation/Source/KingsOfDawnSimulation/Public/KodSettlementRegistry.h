@@ -192,6 +192,8 @@ public:
 	static FText KindName(uint8 Kind);
 	static FText AvailabilityText(uint8 Availability);
 	static FText MonthsText(int32 Months);
+	/** Dative after "in"/"von": "1 Monat", "12 Monaten" (#180). */
+	static FText MonthsDativeText(int32 Months);
 	static FText MoneyText(int64 Amount);
 	/** "500 Einwohner" etc. by category. */
 	static FText CapacityText(uint8 Category, uint64 Capacity);
