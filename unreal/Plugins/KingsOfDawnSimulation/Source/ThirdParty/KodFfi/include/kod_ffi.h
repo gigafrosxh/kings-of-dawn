@@ -176,6 +176,11 @@ typedef struct KodPopulation KodPopulation;
 typedef struct KodScenario KodScenario;
 
 /**
+ * Opaque settlement registry handle.
+ */
+typedef struct KodSettlement KodSettlement;
+
+/**
  * Opaque simulation handle.
  */
 typedef struct KodSim KodSim;
@@ -2929,6 +2934,268 @@ enum KodStatus kod_scenario_load_with_atlas(uint32_t abi_version,
                                             size_t len,
                                             const struct KodAtlas *atlas,
                                             struct KodScenario **out);
+
+/**
+ * Creates an empty settlement registry (first period January 1936).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_settlement_create(uint32_t abi_version, struct KodSettlement **out);
+
+/**
+ * Creates a registry with the seed fixture of `kod-settlement` (game test
+ * data: catalogue, three settlements, a running build queue).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_settlement_create_fixture(uint32_t abi_version, struct KodSettlement **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_settlement_destroy(struct KodSettlement *h);
+
+/**
+ * Sets the first period (only while no settlement exists).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_set_start(struct KodSettlement *h,
+                                        int32_t year,
+                                        uint8_t month,
+                                        uint32_t *out_code);
+
+/**
+ * Adds a building type. Goods inputs are `input_count` pairs of
+ * `input_commodities` and `input_units`; `terrains` is a terrain bit mask.
+ *
+ * # Safety
+ * `h` live handle; strings and arrays valid for their lengths; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_add_building_type(struct KodSettlement *h,
+                                                uint32_t id,
+                                                const uint8_t *name,
+                                                size_t name_len,
+                                                uint8_t category,
+                                                int64_t cost,
+                                                const uint32_t *input_commodities,
+                                                const uint64_t *input_units,
+                                                size_t input_count,
+                                                uint16_t months,
+                                                uint64_t land_ha,
+                                                uint64_t capacity,
+                                                uint16_t terrains,
+                                                int32_t from_year,
+                                                uint32_t *out_code);
+
+/**
+ * Founds a settlement with `land_count` pairs of `land_terrains` (tags) and
+ * `land_hectares`.
+ *
+ * # Safety
+ * `h` live handle; strings and arrays valid for their lengths; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_found(struct KodSettlement *h,
+                                    uint32_t id,
+                                    const uint8_t *name,
+                                    size_t name_len,
+                                    uint32_t polity,
+                                    uint32_t region,
+                                    uint64_t population,
+                                    const uint8_t *land_terrains,
+                                    const uint64_t *land_hectares,
+                                    size_t land_count,
+                                    uint32_t *out_code);
+
+/**
+ * Adds land of a terrain to a settlement.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_add_land(struct KodSettlement *h,
+                                       uint32_t settlement,
+                                       uint8_t terrain_tag,
+                                       uint64_t hectares,
+                                       uint32_t *out_code);
+
+/**
+ * Sets the inhabitants of a settlement.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_set_population(struct KodSettlement *h,
+                                             uint32_t settlement,
+                                             uint64_t population,
+                                             uint32_t *out_code);
+
+/**
+ * Sets the construction funds of a polity.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_set_funds(struct KodSettlement *h,
+                                        uint32_t polity,
+                                        int64_t funds,
+                                        uint32_t *out_code);
+
+/**
+ * Sets the goods of a polity for one commodity.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_set_goods(struct KodSettlement *h,
+                                        uint32_t polity,
+                                        uint32_t commodity,
+                                        uint64_t units,
+                                        uint32_t *out_code);
+
+/**
+ * Orders a building on a terrain (pays at once, queues the order).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_build(struct KodSettlement *h,
+                                    uint32_t settlement,
+                                    uint32_t building,
+                                    uint8_t terrain_tag,
+                                    uint32_t *out_code);
+
+/**
+ * Cancels an open order (refunds the money of the remaining months).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_cancel(struct KodSettlement *h, uint32_t order, uint32_t *out_code);
+
+/**
+ * Moves an open order to the front of its queue.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_prioritise(struct KodSettlement *h,
+                                         uint32_t order,
+                                         uint32_t *out_code);
+
+/**
+ * Tears down one completed building.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_demolish(struct KodSettlement *h,
+                                       uint32_t settlement,
+                                       uint32_t building,
+                                       uint8_t terrain_tag,
+                                       uint32_t *out_code);
+
+/**
+ * Builds for one month, moves people and starts the next month.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_advance_month(struct KodSettlement *h, uint32_t *out_code);
+
+/**
+ * Switches realism (0) and sandbox (1) with a reason.
+ *
+ * # Safety
+ * `h` live handle; `reason` valid for `reason_len`; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_set_mode(struct KodSettlement *h,
+                                       uint8_t mode,
+                                       const uint8_t *reason,
+                                       size_t reason_len,
+                                       uint32_t *out_code);
+
+/**
+ * F-19: sets the inhabitants of the polity's settlements from the
+ * population of their regions (split by current population). `out_count`
+ * receives the number of settlements set; `out_code` the first rejection.
+ *
+ * # Safety
+ * `h`, `pop` live handles; outputs null or valid.
+ */
+enum KodStatus kod_settlement_sync_population(struct KodSettlement *h,
+                                              struct KodPopulation *pop,
+                                              uint32_t polity,
+                                              uint32_t *out_code,
+                                              uint32_t *out_count);
+
+/**
+ * F-15: sets the funds of a polity to the cash of its treasury in the
+ * currency `currency` (three upper-case letters, e.g. `DEM`).
+ *
+ * # Safety
+ * `h`, `budget` live handles; `currency` valid for `currency_len`; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_sync_budget(struct KodSettlement *h,
+                                          struct KodBudget *budget,
+                                          uint32_t polity,
+                                          const uint8_t *currency,
+                                          size_t currency_len,
+                                          uint32_t *out_code);
+
+/**
+ * F-16: sets the goods of a polity to the stocks of its markets, summed per
+ * commodity (commodities without stock are cleared).
+ *
+ * # Safety
+ * `h`, `market` live handles; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_sync_market(struct KodSettlement *h,
+                                          struct KodMarket *market,
+                                          uint32_t polity,
+                                          uint32_t *out_code);
+
+/**
+ * Copies the JSON view of a polity and settlement (`settlement` 0: first of
+ * the polity) (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_settlement_view_json(struct KodSettlement *h,
+                                        uint32_t polity,
+                                        uint32_t settlement,
+                                        uint8_t *buf,
+                                        size_t cap,
+                                        size_t *out_len);
+
+/**
+ * Serialises the registry (save container v1, schema `kod.settlement`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_settlement_save(struct KodSettlement *h,
+                                   uint8_t *buf,
+                                   size_t cap,
+                                   size_t *out_len);
+
+/**
+ * Restores a registry from `kod_settlement_save` output (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_settlement_load(uint32_t abi_version,
+                                   const uint8_t *data,
+                                   size_t len,
+                                   struct KodSettlement **out);
 
 /**
  * Creates an empty registry.

@@ -30,6 +30,7 @@ pub mod person;
 pub mod polity;
 pub mod population;
 pub mod scenario;
+pub mod settlement;
 pub mod symbol;
 
 use std::cell::RefCell;
