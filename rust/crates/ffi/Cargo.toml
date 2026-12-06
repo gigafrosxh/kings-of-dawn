@@ -24,6 +24,7 @@ kod-person = { path = "../person" }
 kod-polity = { path = "../polity" }
 kod-population = { path = "../population" }
 kod-scenario = { path = "../scenario" }
+kod-settlement = { path = "../settlement" }
 kod-symbol = { path = "../symbol" }
 
 [features]

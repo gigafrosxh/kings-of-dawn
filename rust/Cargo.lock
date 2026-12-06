@@ -64,6 +64,7 @@ dependencies = [
  "kod-polity",
  "kod-population",
  "kod-scenario",
+ "kod-settlement",
  "kod-symbol",
 ]
 

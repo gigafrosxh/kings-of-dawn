@@ -35,6 +35,27 @@ pub struct KodMarket {
     poisoned: bool,
 }
 
+/// Read-only access to the state of a live market handle (links of other domains).
+///
+/// # Safety
+/// `h` null or a live handle not used concurrently.
+pub(crate) unsafe fn read_state<R>(
+    h: *mut KodMarket,
+    body: impl FnOnce(&MarketState) -> R,
+) -> Result<R, KodStatus> {
+    if h.is_null() {
+        set_error("null market handle");
+        return Err(KodStatus::NullPointer);
+    }
+    // SAFETY: caller guarantees a live handle; read only.
+    let handle = unsafe { &*h };
+    if handle.poisoned {
+        set_error("market handle poisoned by an earlier panic");
+        return Err(KodStatus::Poisoned);
+    }
+    Ok(body(handle.sim.state()))
+}
+
 macro_rules! try_status {
     ($e:expr) => {
         match $e {
