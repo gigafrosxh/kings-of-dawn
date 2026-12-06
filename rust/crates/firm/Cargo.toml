@@ -1,0 +1,10 @@
+[package]
+name = "kod-firm"
+version = "0.1.0"
+description = "F-17 firms, production and supply chains: firms with owners (state, private, cooperative), production recipes, facilities with machines and workforce, investment, loans, monthly production limited by inputs, labour and capacity, balance sheets, profits, insolvency with booked write-offs and privatisation."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }

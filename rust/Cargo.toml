@@ -1,3 +1,3 @@
 [workspace]
 resolver = "3"
-members = ["crates/administration", "crates/atlas", "crates/atlas-import", "crates/budget", "crates/constitution", "crates/core", "crates/ffi", "crates/geography", "crates/headless-runner", "crates/legislation", "crates/market", "crates/population", "crates/person", "crates/polity", "crates/scenario", "crates/settlement", "crates/symbol"]
+members = ["crates/administration", "crates/atlas", "crates/atlas-import", "crates/budget", "crates/constitution", "crates/core", "crates/ffi", "crates/firm", "crates/geography", "crates/headless-runner", "crates/legislation", "crates/market", "crates/population", "crates/person", "crates/polity", "crates/scenario", "crates/settlement", "crates/symbol"]
