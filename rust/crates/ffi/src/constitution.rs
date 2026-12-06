@@ -322,7 +322,7 @@ unsafe fn run(
                 return KodStatus::SubmitRejected;
             }
             let report = c.sim.step();
-            let (code, created) = match &report.commands[0].2 {
+            let (code, created) = match crate::own_outcome(&report.commands, c.sequence) {
                 CommandOutcome::Applied => {
                     let created = report.events.iter().find_map(|e| match e {
                         ConstitutionEvent::Amendment(id) if proposes => Some(id.0),

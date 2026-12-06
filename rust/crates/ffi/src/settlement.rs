@@ -141,7 +141,7 @@ fn submit(c: &mut KodSettlement, command: SettlementCommand) -> Result<u32, KodS
         return Err(KodStatus::SubmitRejected);
     }
     let report = c.sim.step();
-    Ok(match &report.commands[0].2 {
+    Ok(match crate::own_outcome(&report.commands, c.sequence) {
         CommandOutcome::Applied => 0,
         CommandOutcome::Rejected(e) => {
             set_error(e.to_string());
@@ -477,6 +477,28 @@ pub unsafe extern "C" fn kod_settlement_add_land(
     }
 }
 
+/// Hands a settlement to another polity (its province changed owner); its
+/// buildings, land and open orders go with it.
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_settlement_transfer(
+    h: *mut KodSettlement,
+    settlement: u32,
+    polity: u32,
+    out_code: *mut u32,
+) -> KodStatus {
+    // SAFETY: forwarded.
+    unsafe {
+        run(
+            h,
+            SettlementCommand::Transfer { settlement, polity },
+            out_code,
+        )
+    }
+}
+
 /// Sets the inhabitants of a settlement.
 ///
 /// # Safety
@@ -669,6 +691,56 @@ pub unsafe extern "C" fn kod_settlement_set_mode(
 /// Splits `total` by `weights` (equal split if all are 0) with deterministic
 /// rounding: floors, then the rest to the largest fractions, ties to the
 /// lower index.
+/// Inhabitants of the settlements of one region: the F-19 region total plus
+/// the net movement of its settlements (moves between regions are unknown to
+/// F-19, #172), split by the current population and limited to `MAX_PEOPLE`.
+/// Repeating it with the same inputs changes nothing.
+fn region_split(
+    members: &[(SettlementId, u64)],
+    total: u64,
+    moved: &BTreeMap<SettlementId, i128>,
+) -> Vec<(SettlementId, u64)> {
+    let net: i128 = members
+        .iter()
+        .map(|(id, _)| moved.get(id).copied().unwrap_or(0))
+        .sum();
+    let target = (i128::from(total) + net).clamp(0, i128::from(u64::MAX)) as u64;
+    let weights: Vec<u64> = members.iter().map(|(_, n)| *n).collect();
+    members
+        .iter()
+        .zip(split(target, &weights))
+        .map(|((id, _), n)| (*id, n.min(kod_settlement::MAX_PEOPLE)))
+        .collect()
+}
+
+#[cfg(test)]
+mod region_tests {
+    use super::*;
+
+    #[test]
+    fn region_split_keeps_movement() {
+        // 50 moved from 1 to 2 inside one region of 200: shares stay.
+        let moved = BTreeMap::from([(1, -50), (2, 50)]);
+        assert_eq!(
+            region_split(&[(1, 50), (2, 150)], 200, &moved),
+            vec![(1, 50), (2, 150)]
+        );
+        // The region shrinks to 80: split by shares, then stable when repeated.
+        let once = region_split(&[(1, 50), (2, 150)], 80, &moved);
+        assert_eq!(once, vec![(1, 20), (2, 60)]);
+        assert_eq!(region_split(&once, 80, &moved), once);
+        // Movement across regions: F-19 totals do not know it.
+        let moved = BTreeMap::from([(1, -50)]);
+        assert_eq!(region_split(&[(1, 50)], 100, &moved), vec![(1, 50)]);
+        // Limited to MAX_PEOPLE.
+        let max = kod_settlement::MAX_PEOPLE;
+        assert_eq!(
+            region_split(&[(1, 1)], max + 5, &BTreeMap::new()),
+            vec![(1, max)]
+        );
+    }
+}
+
 fn split(total: u64, weights: &[u64]) -> Vec<u64> {
     let equal = vec![1u64; weights.len()];
     let weights = if weights.iter().all(|w| *w == 0) {
@@ -697,8 +769,10 @@ fn split(total: u64, weights: &[u64]) -> Vec<u64> {
 }
 
 /// F-19: sets the inhabitants of the polity's settlements from the
-/// population of their regions (split by current population). `out_count`
-/// receives the number of settlements set; `out_code` the first rejection.
+/// population of their regions (split by current population), plus the net
+/// movement of each settlement (F-21 movement is not known to F-19, #172),
+/// limited to `MAX_PEOPLE`. `out_count` receives the number of settlements
+/// set; `out_code` the first rejection.
 ///
 /// # Safety
 /// `h`, `pop` live handles; outputs null or valid.
@@ -733,19 +807,40 @@ pub unsafe extern "C" fn kod_settlement_sync_population(
                     .map(|r| (*r, p.region_population(*r)))
                     .collect::<Vec<_>>()
             }));
+            let mut moved: BTreeMap<SettlementId, i128> = BTreeMap::new();
+            for m in &c.sim.state().movements {
+                *moved.entry(m.from).or_default() -= i128::from(m.people);
+                *moved.entry(m.to).or_default() += i128::from(m.people);
+            }
             let mut commands = Vec::new();
             for (region, total) in people {
-                let members = &by_region[&region];
-                let weights: Vec<u64> = members.iter().map(|(_, n)| *n).collect();
-                for ((settlement, _), population) in members.iter().zip(split(total, &weights)) {
+                for (settlement, population) in region_split(&by_region[&region], total, &moved) {
                     commands.push(SettlementCommand::SetPopulation {
-                        settlement: *settlement,
+                        settlement,
                         population,
                     });
                 }
             }
-            let count = commands.len() as u32;
-            let code = try_status!(submit_all(c, commands));
+            // #173: all or nothing; count only what was applied.
+            for command in &commands {
+                if let Err(e) = c.sim.state().validate(command) {
+                    set_error(e.to_string());
+                    if !out_count.is_null() {
+                        write_out(out_count, 0u32);
+                    }
+                    return finish(out_code, e.code());
+                }
+            }
+            let mut count = 0u32;
+            let mut code = 0;
+            for command in commands {
+                let one = try_status!(submit(c, command));
+                if one == 0 {
+                    count += 1;
+                } else if code == 0 {
+                    code = one;
+                }
+            }
             if !out_count.is_null() {
                 write_out(out_count, count);
             }

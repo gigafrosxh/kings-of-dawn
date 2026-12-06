@@ -120,7 +120,7 @@ unsafe fn run(
                 return KodStatus::SubmitRejected;
             }
             let report = p.sim.step();
-            let (code, founded) = match &report.commands[0].2 {
+            let (code, founded) = match crate::own_outcome(&report.commands, p.sequence) {
                 CommandOutcome::Applied => {
                     let founded = report.events.iter().find_map(|e| match e {
                         PolityEvent::Founded(id) => Some(id.0),

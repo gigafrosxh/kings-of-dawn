@@ -3047,6 +3047,18 @@ enum KodStatus kod_settlement_add_land(struct KodSettlement *h,
                                        uint32_t *out_code);
 
 /**
+ * Hands a settlement to another polity (its province changed owner); its
+ * buildings, land and open orders go with it.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_settlement_transfer(struct KodSettlement *h,
+                                       uint32_t settlement,
+                                       uint32_t polity,
+                                       uint32_t *out_code);
+
+/**
  * Sets the inhabitants of a settlement.
  *
  * # Safety
@@ -3144,8 +3156,10 @@ enum KodStatus kod_settlement_set_mode(struct KodSettlement *h,
 
 /**
  * F-19: sets the inhabitants of the polity's settlements from the
- * population of their regions (split by current population). `out_count`
- * receives the number of settlements set; `out_code` the first rejection.
+ * population of their regions (split by current population), plus the net
+ * movement of each settlement (F-21 movement is not known to F-19, #172),
+ * limited to `MAX_PEOPLE`. `out_count` receives the number of settlements
+ * set; `out_code` the first rejection.
  *
  * # Safety
  * `h`, `pop` live handles; outputs null or valid.

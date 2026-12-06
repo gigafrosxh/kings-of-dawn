@@ -209,7 +209,7 @@ unsafe fn run(
                 return KodStatus::SubmitRejected;
             }
             let report = c.sim.step();
-            let (code, value) = match &report.commands[0].2 {
+            let (code, value) = match crate::own_outcome(&report.commands, c.sequence) {
                 CommandOutcome::Applied => {
                     let value = report.events.iter().find_map(|e| match (created, e) {
                         (Created::Ministry, AdministrationEvent::Ministry(m)) => {

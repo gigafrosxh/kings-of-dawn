@@ -402,6 +402,12 @@ bool FKodSettlementRegistry::BuildOnPalette(uint32 Polity, uint32 Settlement, ui
 	return Build(V.Selected.Id, Building, static_cast<uint8>(P->Terrain));
 }
 
+bool FKodSettlementRegistry::Transfer(uint32 Settlement, uint32 Polity)
+{
+	uint32 Code = 0;
+	return Finish(SetStatus(kod_settlement_transfer(Handle, Settlement, Polity, &Code)), Code);
+}
+
 bool FKodSettlementRegistry::Cancel(uint32 Order)
 {
 	uint32 Code = 0;
@@ -491,7 +497,8 @@ int32 FKodSettlementRegistry::FoundSettlements(uint32 Polity, const TArray<FKodS
 	FText LastError;
 	for (const FKodSettlementSeed& S : Seeds)
 	{
-		if (FoundInUnit(S.Id, S.Name, Polity, S.Id, S.Population, Geo))
+		// A settlement of another polity in this unit changes hands (#171).
+		if (Transfer(S.Id, Polity) || FoundInUnit(S.Id, S.Name, Polity, S.Id, S.Population, Geo))
 		{
 			++Added;
 		}
@@ -554,6 +561,7 @@ FText FKodSettlementRegistry::AvailabilityText(uint8 Availability)
 	case 2: return LOCTEXT("AEpoch", "noch nicht erfunden");
 	case 3: return LOCTEXT("ALand", "keine freie Fläche");
 	case 4: return LOCTEXT("AFunds", "zu wenig Geld");
+	case 6: return LOCTEXT("AQueue", "Bauwarteschlange voll");
 	default: return LOCTEXT("AGoods", "zu wenig Baustoffe");
 	}
 }

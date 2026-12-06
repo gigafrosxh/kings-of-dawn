@@ -4184,7 +4184,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildSettlementPanel() const
 		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetNone", "Keine Siedlungen"))];
 		Box->AddSlot().AutoHeight().Padding(2.f, 6.f)[Note(!Polity ? LOCTEXT("SetNoPolity", "Zuerst einen Staat wählen.")
 			: Seeds.IsEmpty() ? FText::Format(LOCTEXT("SetNoRegions", "{0} hat keine Provinzen und keine Bevölkerungsregionen. Siedlungen gibt es erst mit Staatsgebiet."), FText::FromString(Polity->Name))
-			: FText::Format(LOCTEXT("SetFoundNote", "Gründet {1} Siedlungen für {0} mit dem Gebäudekatalog des Spiels (Spielwerte in KDS, keine historischen Angaben). Jede Siedlung erhält 500 ha Land nach dem Gelände ihrer Provinz; Meer und Eis sind nicht bebaubar. Ohne Kartendaten: 300 ha Ebene, 100 ha Hügel und 100 ha Wald."),
+			: FText::Format(LOCTEXT("SetFoundNote", "Gründet {1} Siedlungen für {0} mit dem Gebäudekatalog des Spiels (Spielwerte in KDS, keine historischen Angaben). Jede Siedlung erhält 500 ha Land nach dem Gelände ihrer Provinz; Meer und Eis sind nicht bebaubar. Ohne Kartendaten: 300 ha Ebene, 100 ha Hügel und 100 ha Wald. Siedlungen anderer Staaten in diesen Provinzen werden samt Land, Gebäuden und Aufträgen übernommen."),
 				FText::FromString(Polity->Name), FText::AsNumber(Seeds.Num())))];
 		if (Polity && !Seeds.IsEmpty())
 		{
@@ -4348,8 +4348,27 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildSettlementPanel() const
 	if (FKodMarketRegistry* Markets = VM.GetMarketRegistry())
 	{
 		Links->AddSlot(Link % 2, Link / 2)[MakeButton(LOCTEXT("SetSyncMarket", "Baustoffe (F-16)"), WithReg([PolityId, Markets](FKodSettlementRegistry& X) { X.SyncMarket(PolityId, *Markets); }))];
+		++Link;
 	}
+	// #177: sandbox lifts the epoch rule (realism mode is the default).
+	const bool bSandbox = V.bSandbox;
+	Links->AddSlot(Link % 2, Link / 2)[MakeButton(bSandbox ? LOCTEXT("SetRealism", "Realismus-Modus") : LOCTEXT("SetSandbox", "Sandkasten"),
+		WithReg([bSandbox](FKodSettlementRegistry& X) { X.SetSandbox(!bSandbox, bSandbox ? TEXT("Realismus im Städtebau") : TEXT("Sandkasten im Städtebau")); }), bSandbox)];
 	Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[Links];
+	// #171: provinces gained later (or still without settlement) get one; others' settlements change hands.
+	TArray<FKodSettlementSeed> Missing = VM.SettlementSeeds(PolityId);
+	Missing.RemoveAll([&V](const FKodSettlementSeed& S) { return V.FindSettlement(S.Id) != nullptr; });
+	if (!Missing.IsEmpty())
+	{
+		const int32 MapYear = VM.GetYear();
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
+		[MakeButton(FText::Format(LOCTEXT("SetFoundMore", "Siedlungen in neuen Provinzen ({0})"), FText::AsNumber(Missing.Num())),
+			WithReg([PolityId, Missing, MapYear, Weak](FKodSettlementRegistry& X)
+			{
+				const TSharedPtr<FKodAtlasViewModel> P = Weak.Pin();
+				X.FoundSettlements(PolityId, Missing, MapYear, P ? P->GetGeoEditor() : nullptr);
+			}))];
+	}
 	if (!Reg.GetMessage().IsEmpty())
 	{
 		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];

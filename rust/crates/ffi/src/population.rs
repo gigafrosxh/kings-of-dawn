@@ -197,7 +197,7 @@ unsafe fn run(h: *mut KodPopulation, command: PopulationCommand, out_code: *mut 
                 return KodStatus::SubmitRejected;
             }
             let report = c.sim.step();
-            let code = match &report.commands[0].2 {
+            let code = match crate::own_outcome(&report.commands, c.sequence) {
                 CommandOutcome::Applied => 0,
                 CommandOutcome::Rejected(e) => {
                     set_error(e.to_string());

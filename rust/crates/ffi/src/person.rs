@@ -172,7 +172,7 @@ unsafe fn run(
                 return KodStatus::SubmitRejected;
             }
             let report = p.sim.step();
-            let (code, created) = match &report.commands[0].2 {
+            let (code, created) = match crate::own_outcome(&report.commands, p.sequence) {
                 CommandOutcome::Applied => {
                     let created = report.events.iter().find_map(|e| match e {
                         PersonEvent::Created(ids) => ids.first().map(|i| i.0),

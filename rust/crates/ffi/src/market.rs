@@ -134,7 +134,7 @@ fn submit(c: &mut KodMarket, command: MarketCommand) -> Result<u32, KodStatus> {
         return Err(KodStatus::SubmitRejected);
     }
     let report = c.sim.step();
-    Ok(match &report.commands[0].2 {
+    Ok(match crate::own_outcome(&report.commands, c.sequence) {
         CommandOutcome::Applied => 0,
         CommandOutcome::Rejected(e) => {
             set_error(e.to_string());

@@ -496,3 +496,34 @@ fn found_in_unit_uses_map_terrain() {
         kod_geo_destroy(g);
     }
 }
+
+/// #175: after loading a save with a queued command, a call reports its own outcome.
+#[test]
+fn reports_own_outcome_after_load() {
+    use kod_core::{ActorId, CommandEnvelope, SaveFile, SimDate, Simulation};
+    use kod_settlement::{SettlementCommand, SettlementDomain};
+    let mut sim: Simulation<SettlementDomain> = Simulation::new(
+        0,
+        SimDate::new_year(2026).expect("valid"),
+        kod_settlement::seed_fixture(),
+    );
+    sim.submit(CommandEnvelope {
+        actor: ActorId::new(1),
+        sequence: 1,
+        execute_at: sim.next_tick(),
+        command: SettlementCommand::AdvanceMonth,
+    })
+    .expect("queued");
+    let bytes = SaveFile::write(&sim);
+    let mut h = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_settlement_load(KOD_ABI_VERSION, bytes.as_ptr(), bytes.len(), &mut h) },
+        KodStatus::Ok
+    );
+    // Ocean (tag 7) is not buildable: rejected although the queued month runs first.
+    assert_ne!(
+        code_of(|c| unsafe { kod_settlement_build(h, 1, 1, 7, c) }),
+        0
+    );
+    unsafe { kod_settlement_destroy(h) };
+}

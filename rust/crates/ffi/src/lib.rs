@@ -136,6 +136,21 @@ thread_local! {
     static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
+/// Outcome of the command `sequence` of actor 1 in a step report. A loaded
+/// save may hold queued commands for the same tick, so the first entry is not
+/// necessarily ours (#175).
+pub(crate) fn own_outcome(
+    commands: &[(kod_core::ActorId, u64, kod_core::CommandOutcome)],
+    sequence: u64,
+) -> &kod_core::CommandOutcome {
+    commands
+        .iter()
+        .rev()
+        .find(|(actor, seq, _)| *actor == kod_core::ActorId::new(1) && *seq == sequence)
+        .map(|x| &x.2)
+        .expect("the submitted command runs in the next tick")
+}
+
 fn set_error(message: impl Into<String>) {
     LAST_ERROR.with(|e| *e.borrow_mut() = message.into());
 }

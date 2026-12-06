@@ -208,7 +208,7 @@ unsafe fn run(
                 return KodStatus::SubmitRejected;
             }
             let report = g.sim.step();
-            let code = match &report.commands[0].2 {
+            let code = match crate::own_outcome(&report.commands, g.sequence) {
                 CommandOutcome::Applied => {
                     let state = g.sim.state();
                     g.changed = (0..state.cells.len() as u32)

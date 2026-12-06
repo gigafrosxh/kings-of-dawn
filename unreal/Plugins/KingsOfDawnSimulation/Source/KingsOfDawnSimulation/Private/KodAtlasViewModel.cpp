@@ -372,11 +372,17 @@ void FKodAtlasViewModel::SetSettlementRegistry(TSharedPtr<FKodSettlementRegistry
 TArray<FKodSettlementSeed> FKodAtlasViewModel::SettlementSeeds(uint32 Polity) const
 {
 	TArray<FKodSettlementSeed> Out;
+	// Only provinces the polity owns now (#171): a region registered earlier may have changed hands.
+	const FKodPolityInfo* Info = PolityRegistry ? PolityRegistry->Find(Polity) : nullptr;
+	const bool bTerritory = Info && !Info->Territory.IsEmpty();
 	if (PopulationRegistry)
 	{
 		for (const FKodPopRegionInfo& R : PopulationRegistry->View(Polity).Regions)
 		{
-			Out.Add(FKodSettlementSeed{R.Id, R.Name, R.Population});
+			if (!bTerritory || Info->Territory.Contains(R.Id))
+			{
+				Out.Add(FKodSettlementSeed{R.Id, R.Name, R.Population});
+			}
 		}
 	}
 	if (Out.IsEmpty())
