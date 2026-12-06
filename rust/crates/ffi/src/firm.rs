@@ -973,7 +973,7 @@ pub fn view_json(state: &FirmState, polity: u32, firm: FirmId) -> String {
                 let y = &x.facility;
                 let _ = write!(
                     o,
-                    "{{\"id\":{},\"settlement\":{},\"recipe\":{},\"machines\":{},\"capacity\":{},\"jobs\":{},\"hired\":{},\"workers\":{},\"batches\":{},\"limit\":{},\"built\":{}}}",
+                    "{{\"id\":{},\"settlement\":{},\"recipe\":{},\"machines\":{},\"capacity\":{},\"jobs\":{},\"hired\":{},\"workers\":{},\"batches\":{},\"month_capacity\":{},\"limit\":{},\"built\":{}}}",
                     y.id,
                     y.settlement,
                     y.recipe,
@@ -983,6 +983,7 @@ pub fn view_json(state: &FirmState, polity: u32, firm: FirmId) -> String {
                     y.hired,
                     y.workers,
                     y.batches,
+                    y.capacity,
                     y.limit
                         .map_or("null".to_string(), |l| (l as u8).to_string()),
                     period_json(y.built)

@@ -102,6 +102,17 @@ bool FKodFirmUiTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("full capacity"), V.Selected.Facilities[0].Batches, V.Selected.Facilities[0].Capacity);
 		TestEqual(TEXT("utilisation"), V.Selected.Utilisation(), 100);
 	}
+	// #200: expanding after the month keeps that month's utilisation.
+	if (V.Selected.Facilities.Num() == 1 && Firms->Invest(Shaft, 1))
+	{
+		V = Firms->View(State, Mine);
+		TestEqual(TEXT("utilisation after expanding"), V.Selected.Utilisation(), 100);
+		TestTrue(TEXT("current capacity grew"), V.Selected.Facilities[0].Capacity > V.Selected.Facilities[0].MonthCapacity);
+	}
+	else
+	{
+		AddError(FString::Printf(TEXT("invest: %s"), *Firms->GetMessage().ToString()));
+	}
 	TestTrue(TEXT("coal sold"), V.Selected.Revenue > 0);
 	TestEqual(TEXT("no invariant errors"), V.Errors, 0);
 

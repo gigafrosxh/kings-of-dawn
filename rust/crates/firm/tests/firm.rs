@@ -144,6 +144,81 @@ fn production_is_limited_by_capacity() {
     assert!(s.firms[&1].stock.is_empty(), "all output sold");
 }
 
+/// #200: the capacity of the last month stays when machines are added.
+#[test]
+fn month_capacity_survives_expanding() {
+    let mut s = base();
+    let x = build(&mut s, 1, 1, 2);
+    assert_eq!(s.facilities[&x].capacity, 0, "no month yet");
+    let ev = ok(&mut s, C::AdvanceMonth);
+    assert_eq!(produced(&ev, x), (20, Limit::Capacity));
+    ok(
+        &mut s,
+        C::Invest {
+            facility: x,
+            machines: 2,
+        },
+    );
+    let v = s.view(1).unwrap();
+    let f = v.facilities.iter().find(|f| f.facility.id == x).unwrap();
+    assert_eq!(f.capacity, 40, "current capacity");
+    assert_eq!(f.facility.capacity, 20, "capacity of the last month");
+    assert_eq!(f.facility.batches, f.facility.capacity);
+    roundtrip(&s);
+}
+
+/// #200: saves of schema 2 load with the current machine capacity.
+#[test]
+fn schema_2_migrates_facilities() {
+    use kod_core::Domain;
+    let mut s = base();
+    let x = build(&mut s, 1, 1, 2);
+    ok(&mut s, C::AdvanceMonth);
+    // Built after the month: no month capacity yet.
+    let y = build(&mut s, 1, 2, 1);
+    let mut enc = Encoder::new();
+    enc.put(&s.period);
+    enc.put(&s.mode);
+    enc.put(&s.recipes);
+    enc.put(&s.firms);
+    let v2: std::collections::BTreeMap<u32, _> = s
+        .facilities
+        .iter()
+        .map(|(k, f)| {
+            let tail = (f.workers, (f.built, (f.batches, f.limit)));
+            (
+                *k,
+                (
+                    f.id,
+                    (
+                        f.firm,
+                        (f.settlement, (f.recipe, (f.machines, (f.hired, tail)))),
+                    ),
+                ),
+            )
+        })
+        .collect();
+    enc.put(&v2);
+    enc.put(&s.loans);
+    enc.put(&s.sites);
+    enc.put(&s.prices);
+    enc.put(&s.ledger);
+    enc.put(&s.ownership_log);
+    enc.put(&s.statements);
+    enc.put(&s.next_facility);
+    enc.put(&s.next_loan);
+    enc.put(&s.mode_log);
+    let back = FirmDomain::migrate(2, &enc.finish()).expect("migrate");
+    assert_eq!(back, s);
+    assert_eq!(back.facilities[&x].capacity, 20);
+    assert_eq!(back.facilities[&y].capacity, 0);
+    assert!(back.check().is_empty());
+    // More batches than the month's capacity fail the check.
+    let mut bad = back.clone();
+    bad.facilities.get_mut(&x).unwrap().capacity = 10;
+    assert!(bad.check().iter().any(|e| e.contains("month's capacity")));
+}
+
 #[test]
 fn production_is_limited_by_labour() {
     let mut s = base();
@@ -1026,7 +1101,7 @@ fn schema_1_migrates_sites_without_owner() {
     assert_eq!(back, s);
     assert_eq!(back.sites[&1].polity, 0);
     assert!(back.sites[&1].open_to(7));
-    assert!(FirmDomain::migrate(3, &[]).is_err());
+    assert!(FirmDomain::migrate(4, &[]).is_err());
 }
 
 /// #195: loading rejects loans outside the bounds of Borrow.
