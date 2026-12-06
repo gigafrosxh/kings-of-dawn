@@ -65,6 +65,11 @@
 #define KOD_ATLAS_LAYER_DE_JURE 1
 
 /**
+ * Share of the inhabitants of a settlement who work, basis points (game rule).
+ */
+#define LABOUR_FORCE_BP 4000
+
+/**
  * Offset between scenario ids of separate data runs of one atlas polity
  * (`scenario_id % KOD_SCENARIO_RUN_ID_STRIDE` = atlas polity id, #79).
  */
@@ -139,6 +144,11 @@ typedef struct KodBudget KodBudget;
  * Opaque constitution registry handle.
  */
 typedef struct KodConstitution KodConstitution;
+
+/**
+ * Opaque firm registry handle.
+ */
+typedef struct KodFirm KodFirm;
 
 /**
  * Opaque geography-editor handle.
@@ -1559,6 +1569,317 @@ enum KodStatus kod_constitution_load(uint32_t abi_version,
                                      const uint8_t *data,
                                      size_t len,
                                      struct KodConstitution **out);
+
+/**
+ * Creates an empty firm registry (first period January 1936).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_firm_create(uint32_t abi_version, struct KodFirm **out);
+
+/**
+ * Creates a registry with the seed fixture of `kod-firm` (game test data:
+ * four recipes, four firms, three months of production).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_firm_create_fixture(uint32_t abi_version, struct KodFirm **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_firm_destroy(struct KodFirm *h);
+
+/**
+ * Sets the first period (only while no firm exists).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_set_start(struct KodFirm *h,
+                                  int32_t year,
+                                  uint8_t month,
+                                  uint32_t *out_code);
+
+/**
+ * Adds a recipe: `input_count` pairs of `input_commodities`/`input_units`
+ * and `output_count` pairs of `output_commodities`/`output_units` per batch.
+ *
+ * # Safety
+ * `h` live handle; strings and arrays valid for their lengths; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_add_recipe(struct KodFirm *h,
+                                   uint32_t id,
+                                   const uint8_t *name,
+                                   size_t name_len,
+                                   const uint32_t *input_commodities,
+                                   const uint64_t *input_units,
+                                   size_t input_count,
+                                   const uint32_t *output_commodities,
+                                   const uint64_t *output_units,
+                                   size_t output_count,
+                                   uint64_t workers,
+                                   uint64_t batches_per_machine,
+                                   int64_t machine_cost,
+                                   int32_t from_year,
+                                   uint32_t *out_code);
+
+/**
+ * Founds a firm with `owner_count` owners (`owner_kinds` party tags,
+ * `owner_ids`, `capitals` paid in); shares follow the capital.
+ *
+ * # Safety
+ * `h` live handle; strings and arrays valid for their lengths; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_found(struct KodFirm *h,
+                              uint32_t id,
+                              const uint8_t *name,
+                              size_t name_len,
+                              uint32_t polity,
+                              const uint8_t *owner_kinds,
+                              const uint32_t *owner_ids,
+                              const int64_t *capitals,
+                              size_t owner_count,
+                              int64_t wage,
+                              uint32_t *out_code);
+
+/**
+ * Sets labour and industry jobs of a settlement.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_set_site(struct KodFirm *h,
+                                 uint32_t settlement,
+                                 uint64_t labour,
+                                 uint64_t jobs,
+                                 uint32_t *out_code);
+
+/**
+ * Sets the price of a commodity in the markets of `polity` (0 removes it).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_set_price(struct KodFirm *h,
+                                  uint32_t polity,
+                                  uint32_t commodity,
+                                  int64_t price,
+                                  uint32_t *out_code);
+
+/**
+ * Builds a facility ("Fabrik bauen"); `out_facility` (null allowed)
+ * receives its id, 0 if rejected.
+ *
+ * # Safety
+ * `h` live handle; outputs null or valid.
+ */
+enum KodStatus kod_firm_build_facility(struct KodFirm *h,
+                                       uint32_t firm,
+                                       uint32_t settlement,
+                                       uint32_t recipe,
+                                       uint32_t machines,
+                                       uint32_t *out_code,
+                                       uint32_t *out_facility);
+
+/**
+ * Buys more machines for a facility.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_invest(struct KodFirm *h,
+                               uint32_t facility,
+                               uint32_t machines,
+                               uint32_t *out_code);
+
+/**
+ * Closes a facility (machines sold at half their cost).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_close_facility(struct KodFirm *h, uint32_t facility, uint32_t *out_code);
+
+/**
+ * Sets the workers a facility wants.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_hire(struct KodFirm *h,
+                             uint32_t facility,
+                             uint64_t workers,
+                             uint32_t *out_code);
+
+/**
+ * Sets the wage per worker and month.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_set_wage(struct KodFirm *h,
+                                 uint32_t firm,
+                                 int64_t wage,
+                                 uint32_t *out_code);
+
+/**
+ * Takes up a loan from a polity, person or bank.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_borrow(struct KodFirm *h,
+                               uint32_t firm,
+                               uint8_t creditor_kind,
+                               uint32_t creditor_id,
+                               int64_t amount,
+                               uint16_t rate_bp,
+                               uint32_t *out_code);
+
+/**
+ * Repays part or all of a loan.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_repay(struct KodFirm *h, uint32_t loan, int64_t amount, uint32_t *out_code);
+
+/**
+ * Sells `share_bp` of a firm from one party to another for `price`.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_transfer_shares(struct KodFirm *h,
+                                        uint32_t firm,
+                                        uint8_t from_kind,
+                                        uint32_t from_id,
+                                        uint8_t to_kind,
+                                        uint32_t to_id,
+                                        uint16_t share_bp,
+                                        int64_t price,
+                                        uint32_t *out_code);
+
+/**
+ * Sells all state shares to a person or the workers for `price`.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_privatise(struct KodFirm *h,
+                                  uint32_t firm,
+                                  uint8_t buyer_kind,
+                                  uint32_t buyer_id,
+                                  int64_t price,
+                                  uint32_t *out_code);
+
+/**
+ * Takes all shares of persons and workers into state ownership of `polity`
+ * for `price` (compensation, split by share).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_nationalise(struct KodFirm *h,
+                                    uint32_t firm,
+                                    uint32_t polity,
+                                    int64_t price,
+                                    uint32_t *out_code);
+
+/**
+ * Declares insolvency and winds the firm up.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_liquidate(struct KodFirm *h, uint32_t firm, uint32_t *out_code);
+
+/**
+ * Produces, trades and pays for one month and starts the next.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_advance_month(struct KodFirm *h, uint32_t *out_code);
+
+/**
+ * Switches realism (0) and sandbox (1) with a reason.
+ *
+ * # Safety
+ * `h` live handle; `reason` valid for `reason_len`; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_set_mode(struct KodFirm *h,
+                                 uint8_t mode,
+                                 const uint8_t *reason,
+                                 size_t reason_len,
+                                 uint32_t *out_code);
+
+/**
+ * F-21/F-19: every settlement of `polity` offers [`LABOUR_FORCE_BP`] of its
+ * inhabitants as labour and its completed industry capacity as jobs; sites
+ * of the polity's facilities outside its settlements offer nothing.
+ * `out_count` receives the number of sites set; `out_code` the first
+ * rejection.
+ *
+ * # Safety
+ * `h`, `settlements` live handles; outputs null or valid.
+ */
+enum KodStatus kod_firm_sync_settlement(struct KodFirm *h,
+                                        struct KodSettlement *settlements,
+                                        uint32_t polity,
+                                        uint32_t *out_code,
+                                        uint32_t *out_count);
+
+/**
+ * F-16: takes over the commodity prices of the polity's markets (weighted by
+ * stock, limited to `MAX_PRICE`); commodities without price there lose it.
+ *
+ * # Safety
+ * `h`, `market` live handles; `out_code` null or valid.
+ */
+enum KodStatus kod_firm_sync_market(struct KodFirm *h,
+                                    struct KodMarket *market,
+                                    uint32_t polity,
+                                    uint32_t *out_code);
+
+/**
+ * Copies the JSON view of a polity and firm (`firm` 0: first of the
+ * polity) (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_firm_view_json(struct KodFirm *h,
+                                  uint32_t polity,
+                                  uint32_t firm,
+                                  uint8_t *buf,
+                                  size_t cap,
+                                  size_t *out_len);
+
+/**
+ * Serialises the registry (save container v1, schema `kod.firm`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_firm_save(struct KodFirm *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a registry from `kod_firm_save` output (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_firm_load(uint32_t abi_version,
+                             const uint8_t *data,
+                             size_t len,
+                             struct KodFirm **out);
 
 /**
  * Creates an editor on the synthetic 8 × 4 seed world (tests, UI smoke test).
