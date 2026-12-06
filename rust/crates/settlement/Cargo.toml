@@ -1,0 +1,10 @@
+[package]
+name = "kod-settlement"
+version = "0.1.0"
+description = "F-21 city building, housing and buildings: settlements with land use per terrain, a building catalogue with costs, build time, capacity and epoch rules, construction orders in a build queue, housing stock and population movement between settlements."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
