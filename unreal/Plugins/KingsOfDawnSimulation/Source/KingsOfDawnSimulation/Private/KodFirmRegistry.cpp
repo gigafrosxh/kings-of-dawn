@@ -617,6 +617,11 @@ namespace
 		while (!Memo.IsEmpty() && FTCHARToUTF8(*(Memo + Suffix)).Length() > MaxBytes)
 		{
 			Memo.LeftChopInline(1, EAllowShrinking::No);
+			// Never leave half of a UTF-16 surrogate pair.
+			if (!Memo.IsEmpty() && StringConv::IsHighSurrogate(static_cast<uint32>(Memo[Memo.Len() - 1])))
+			{
+				Memo.LeftChopInline(1, EAllowShrinking::No);
+			}
 			Memo.TrimEndInline();
 		}
 		return Memo + Suffix;
