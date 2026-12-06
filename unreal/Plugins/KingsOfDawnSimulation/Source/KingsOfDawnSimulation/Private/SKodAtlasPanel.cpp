@@ -4130,7 +4130,9 @@ namespace
 		{
 			Active += Q.bActive ? 1 : 0;
 		}
-		return FText::Format(LOCTEXT("SetSlots", "{0} von {1} Bauplätzen belegt"), FText::AsNumber(Active), FText::AsNumber(D.Slots));
+		return D.Slots == 1
+			? FText::Format(LOCTEXT("SetSlotsOne", "{0} von 1 Bauplatz belegt"), FText::AsNumber(Active))
+			: FText::Format(LOCTEXT("SetSlots", "{0} von {1} Bauplätzen belegt"), FText::AsNumber(Active), FText::AsNumber(D.Slots));
 	}
 }
 
@@ -4215,7 +4217,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildSettlementPanel() const
 		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetNone", "Keine Siedlungen"))];
 		Box->AddSlot().AutoHeight().Padding(2.f, 6.f)[Note(!Polity ? LOCTEXT("SetNoPolity", "Zuerst einen Staat wählen.")
 			: Seeds.IsEmpty() ? FText::Format(LOCTEXT("SetNoRegions", "{0} hat keine Provinzen und keine Bevölkerungsregionen. Siedlungen gibt es erst mit Staatsgebiet."), FText::FromString(Polity->Name))
-			: FText::Format(LOCTEXT("SetFoundNote", "Gründet {1} Siedlungen für {0} mit dem Gebäudekatalog des Spiels (Spielwerte in KDS, keine historischen Angaben). Jede Siedlung erhält 500 ha Land nach dem Gelände ihrer Provinz; Meer und Eis sind nicht bebaubar. Ohne Kartendaten: 300 ha Ebene, 100 ha Hügel und 100 ha Wald. Siedlungen anderer Staaten in diesen Provinzen werden samt Land, Gebäuden und Aufträgen übernommen."),
+			: FText::Format(LOCTEXT("SetFoundNote", "Gründet {1} {1}|plural(one=Siedlung,other=Siedlungen) für {0} mit dem Gebäudekatalog des Spiels (Spielwerte in KDS, keine historischen Angaben). Jede Siedlung erhält 500 ha Land nach dem Gelände ihrer Provinz; Meer und Eis sind nicht bebaubar. Ohne Kartendaten: 300 ha Ebene, 100 ha Hügel und 100 ha Wald. Siedlungen anderer Staaten in diesen Provinzen werden samt Land, Gebäuden und Aufträgen übernommen."),
 				FText::FromString(Polity->Name), FText::AsNumber(Seeds.Num())))];
 		if (Polity && !Seeds.IsEmpty())
 		{
@@ -4254,7 +4256,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildSettlementPanel() const
 		if (Pick)
 		{
 			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)
-			[Note(FText::Format(LOCTEXT("SetOrderLine", "Auftrag {0} · Kapazität {1} · Fertigstellung voraussichtlich in {2}"), R::MoneyText(Pick->Cost), R::CapacityText(Pick->Category, Pick->Capacity), R::MonthsText(KodSettlementCompletion(D, Pick->Months))))];
+			[Note(FText::Format(LOCTEXT("SetOrderLine", "Auftrag {0} · Kapazität {1} · Fertigstellung voraussichtlich in {2}"), R::MoneyText(Pick->Cost), R::CapacityText(Pick->Category, Pick->Capacity), R::MonthsDativeText(KodSettlementCompletion(D, Pick->Months))))];
 		}
 		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetDetails", "Details"))];
 		Box->AddSlot().AutoHeight()[Row(LOCTEXT("SetCity", "Stadt"), FText::FromString(D.Name))];
@@ -4273,8 +4275,8 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildSettlementPanel() const
 			Box->AddSlot().AutoHeight()
 			[
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().FillWidth(1.f)[Row(TypeName(Q.Type), FText::Format(LOCTEXT("SetQueueRow", "{0} von {1} · {2}"), R::MonthsText(Q.Months - Q.MonthsLeft),
-					R::MonthsText(Q.Months), Q.bActive ? LOCTEXT("SetActive", "im Bau") : LOCTEXT("SetWaiting", "wartet")))]
+				+ SHorizontalBox::Slot().FillWidth(1.f)[Row(TypeName(Q.Type), FText::Format(LOCTEXT("SetQueueRow", "{0} von {1} · {2}"), FText::AsNumber(Q.Months - Q.MonthsLeft),
+					R::MonthsDativeText(Q.Months), Q.bActive ? LOCTEXT("SetActive", "im Bau") : LOCTEXT("SetWaiting", "wartet")))]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(2.f, 1.f)[MakeButton(LOCTEXT("SetUp", "Vor"), WithReg([Order](FKodSettlementRegistry& X) { X.Prioritise(Order); }))]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(2.f, 1.f)[MakeButton(LOCTEXT("SetCancel", "Abbruch"), WithReg([Order](FKodSettlementRegistry& X) { X.Cancel(Order); }))]
 			];
@@ -4342,11 +4344,11 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildSettlementPanel() const
 			Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetMovesHead", "Bevölkerungsbewegung"))];
 			for (const FKodSettlementMove& M : V.Movements)
 			{
-				Box->AddSlot().AutoHeight().Padding(2.f, 1.f)[Note(FText::Format(LOCTEXT("SetMoveRow", "{0}: {1} Personen von {2} nach {3}"), FKodMarketRegistry::PeriodText(M.Year, M.Month),
-					FText::AsNumber(M.People), SettlementName(M.From), SettlementName(M.To)))];
+				Box->AddSlot().AutoHeight().Padding(2.f, 1.f)[Note(FText::Format(M.People == 1 ? LOCTEXT("SetMoveRowOne", "{0}: {1} Person von {2} nach {3}") : LOCTEXT("SetMoveRow", "{0}: {1} Personen von {2} nach {3}"),
+					FKodMarketRegistry::PeriodText(M.Year, M.Month), FText::AsNumber(M.People), SettlementName(M.From), SettlementName(M.To)))];
 			}
 		}
-		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("SetMoveRule", "Wer keine Wohnung hat, zieht monatlich zu 10 % in Siedlungen desselben Staats mit freiem Wohnraum."))];
+		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("SetMoveRule", "Aus jeder Siedlung ziehen monatlich 10 % der Menschen ohne Wohnung (abgerundet, mindestens eine Person) in Siedlungen desselben Staats mit freiem Wohnraum."))];
 	}
 
 	Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetActions", "Aktionen"))];

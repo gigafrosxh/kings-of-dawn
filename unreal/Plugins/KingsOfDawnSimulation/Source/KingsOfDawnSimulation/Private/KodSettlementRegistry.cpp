@@ -571,6 +571,11 @@ FText FKodSettlementRegistry::MonthsText(int32 Months)
 	return Months == 1 ? LOCTEXT("OneMonth", "1 Monat") : FText::Format(LOCTEXT("Months", "{0} Monate"), FText::AsNumber(Months));
 }
 
+FText FKodSettlementRegistry::MonthsDativeText(int32 Months)
+{
+	return Months == 1 ? LOCTEXT("OneMonthDative", "1 Monat") : FText::Format(LOCTEXT("MonthsDative", "{0} Monaten"), FText::AsNumber(Months));
+}
+
 FText FKodSettlementRegistry::MoneyText(int64 Amount)
 {
 	return FText::Format(LOCTEXT("Money", "{0} KDS"), FText::AsNumber(Amount));
