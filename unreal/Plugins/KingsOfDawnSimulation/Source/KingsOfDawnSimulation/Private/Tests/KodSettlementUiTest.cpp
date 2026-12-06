@@ -123,8 +123,20 @@ bool FKodSettlementUiTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("tab builds"), Panel->IsSettlementOpen());
 	}
 	TestTrue(TEXT("housing tab"), KodSlateTest::HasText(Panel, TEXT("Landnutzung")));
+	Set->SetTab(EKodSettlementTab::Cities);
+	TestTrue(TEXT("sandbox button (#177)"), KodSlateTest::HasText(Panel, TEXT("Sandkasten")));
 	Panel->SetSettlementOpen(false);
 	TestFalse(TEXT("closed"), Panel->IsSettlementOpen());
+
+	// #171: the new owner of a province takes its settlement over.
+	Polities->Found(TEXT("Blauland"), 2, 0x0033A0, {});
+	const uint32 NewOwner = Polities->GetActive();
+	if (TestNotEqual(TEXT("second polity"), NewOwner, State))
+	{
+		TestEqual(TEXT("taken over"), Set->FoundSettlements(NewOwner, {FKodSettlementSeed{10, TEXT("Hauptstadt"), 450}}, 1936), 1);
+		TestTrue(TEXT("new owner"), Set->View(NewOwner, 10).Selected.bValid);
+		TestTrue(TEXT("old owner lost it"), Set->View(State).FindSettlement(10) == nullptr);
+	}
 	return true;
 }
 

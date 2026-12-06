@@ -152,7 +152,7 @@ unsafe fn run(h: *mut KodSymbol, command: SymbolCommand, out_code: *mut u32) -> 
                 return KodStatus::SubmitRejected;
             }
             let report = s.sim.step();
-            let code = match &report.commands[0].2 {
+            let code = match crate::own_outcome(&report.commands, s.sequence) {
                 CommandOutcome::Applied => 0,
                 CommandOutcome::Rejected(e) => {
                     set_error(e.to_string());

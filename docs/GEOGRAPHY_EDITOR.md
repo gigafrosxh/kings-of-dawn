@@ -250,15 +250,17 @@ Im Staatenmodus öffnet **Städtebau** im Staatspanel die Siedlungen des aktiven
   - 500 ha Land je Siedlung, aufgeteilt nach dem Anteil der Geländeklassen ihrer Provinzzellen (Feuchtgebiet = Sumpf, Tundra = Eis, ungeklassifiziert = Ebene). Anteile auf Meer und Eis sind nicht bebaubar; eine reine Eisprovinz erhält keine Siedlung. Ohne Kartenzellen gilt das Standardland: 300 ha Ebene, 100 ha Hügel, 100 ha Wald.
 - **Reiter:**
   - **Städte:** Auftragsübersicht und Details der gewählten Siedlung (Einwohner, Wohnraumauslastung, Bauplätze, Bauzeit des gewählten Gebäudes), die Bauwarteschlange mit **Vor** und **Abbruch** sowie die Liste der Siedlungen.
-  - **Baupalette:** Gebäude des Katalogs mit Kosten, Bauzeit, Kapazität und Verfügbarkeit (verfügbar oder mit Grund: Gelände, Epoche, Land, Mittel, Baustoffe).
+  - **Baupalette:** Gebäude des Katalogs mit Kosten, Bauzeit, Kapazität und Verfügbarkeit (verfügbar oder mit Grund: Gelände, Epoche, Land, Warteschlange voll, Mittel, Baustoffe).
   - **Wohnraum:** Kapazität, Bewohner, Obdachlose und freie Plätze, Landnutzung je Gelände und die Wanderungen der letzten Monate.
-- **Aktionen:** **Monat … abrechnen** baut einen Monat weiter. **Einwohner (F-19)**, **Baumittel (F-15)** und **Baustoffe (F-16)** übernehmen Einwohner, Kasse und Lager aus den anderen Systemen. Baumittel sind die Kasse abzüglich aller gezahlten Baukosten (abzüglich Erstattungen), Baustoffe das Lager abzüglich aller verbauten Baustoffe. Bezahlte Baukosten bleiben also abgezogen, wie oft man auch abgleicht. **Bau in Auftrag geben: …** bestellt das gewählte Gebäude auf dem ersten erlaubten Gelände mit freiem Land.
+- **Aktionen:** **Monat … abrechnen** baut einen Monat weiter. **Einwohner (F-19)**, **Baumittel (F-15)** und **Baustoffe (F-16)** übernehmen Einwohner, Kasse und Lager aus den anderen Systemen. Baumittel sind die Kasse abzüglich aller gezahlten Baukosten (abzüglich Erstattungen), Baustoffe das Lager abzüglich aller verbauten Baustoffe. Bezahlte Baukosten bleiben also abgezogen, wie oft man auch abgleicht. **Sandkasten**/**Realismus-Modus** schaltet die Epochenregel für den Städtebau aus bzw. wieder ein. **Bau in Auftrag geben: …** bestellt das gewählte Gebäude auf dem ersten erlaubten Gelände mit freiem Land.
 - **Regeln:**
   - Kosten und Baustoffe werden bei Auftrag sofort bezahlt. Fehlen Mittel, Baustoffe oder Land, wird der Auftrag mit Grund abgelehnt und nichts ändert sich.
   - Kapazität entsteht erst bei Fertigstellung. Ein Abbruch erstattet den Anteil der restlichen Monate (höchstens bis zum Geldlimit).
   - Auf Ozean und Eis wird nicht gebaut; jedes Gebäude hat erlaubte Gelände. Im Realismus-Modus gilt das Jahr der Erfindung (z. B. Fabrik ab 1760); im Sandkasten nicht.
   - Die Zahl gleichzeitiger Baustellen hängt von der Siedlungsgröße ab: Dorf 1, Stadt (ab 2.000 Einwohnern) 2, Großstadt (ab 20.000) 4.
   - Obdachlose ziehen monatlich zu einem Teil in freien Wohnraum anderer Siedlungen desselben Staats.
+  - Der Einwohner-Abgleich (F-19) verteilt je Region die Regionsbevölkerung plus die Netto-Wanderung ihrer Siedlungen nach den aktuellen Anteilen; höchstens 100 Mio. Einwohner je Siedlung. Wäre ein Wert ungültig, ändert der Abgleich nichts.
+  - Wechselt eine Provinz den Besitzer, übernimmt der neue Staat mit **Siedlungen gründen** bzw. **Siedlungen in neuen Provinzen** ihre Siedlung samt Land, Gebäuden und Aufträgen. Erstattungen offener Aufträge gehen an den Staat, der sie bezahlt hat.
 
 UI-Smoke-Test: `KingsOfDawn.Settlement.EditorUi`. Paketprüfung `-KodSettlementCheck` mit `-KodAtlasMode=states` (Prüfdaten, keine Geschichte):
 1. Bei Bedarf gründet sie einen Prüfstaat.

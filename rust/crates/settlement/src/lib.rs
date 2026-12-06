@@ -246,6 +246,8 @@ tagged_enum!(
         Funds = 4,
         /// Not enough goods.
         Goods = 5,
+        /// The build queue of the settlement is full (`MAX_QUEUE`).
+        Queue = 6,
     }
 );
 
@@ -533,6 +535,14 @@ pub enum SettlementCommand {
         /// Stock of the source.
         source: u64,
     },
+    /// Hand a settlement to another polity (its province changed owner).
+    /// Buildings, land and open orders go with it.
+    Transfer {
+        /// Settlement.
+        settlement: SettlementId,
+        /// New polity (> 0, not the current one).
+        polity: PolityRef,
+    },
 }
 
 /// Events.
@@ -761,6 +771,8 @@ impl SettlementState {
             Availability::Epoch
         } else if terrain.is_none() {
             Availability::Land
+        } else if self.queues.get(&settlement).map_or(0, Vec::len) >= MAX_QUEUE {
+            Availability::Queue
         } else if self.funds(polity) < t.cost {
             Availability::Funds
         } else if t.inputs.iter().any(|(c, n)| self.goods(polity, *c) < *n) {
@@ -902,6 +914,15 @@ impl SettlementState {
             } => {
                 if *polity == 0 || *commodity == 0 || *source > MAX_UNITS {
                     return Err(invalid("polity, commodity or units out of range"));
+                }
+            }
+            C::Transfer { settlement, polity } => {
+                let s = self.settlement(*settlement)?;
+                if *polity == 0 {
+                    return Err(invalid("polity must be > 0"));
+                }
+                if s.polity == *polity {
+                    return Err(conflict("settlement already belongs to this polity"));
                 }
             }
             C::Build {
@@ -1080,6 +1101,13 @@ impl SettlementState {
                 }
                 ev.push(E::Account(*polity));
             }
+            C::Transfer { settlement, polity } => {
+                self.settlements
+                    .get_mut(settlement)
+                    .expect("validated")
+                    .polity = *polity;
+                ev.push(E::Settlement(*settlement));
+            }
             C::Build {
                 settlement,
                 building,
@@ -1132,7 +1160,13 @@ impl SettlementState {
                 let months = self.types.get(&order.building).map_or(0, |t| t.months);
                 let land_ha = self.types.get(&order.building).map_or(0, |t| t.land_ha);
                 let back = refund(order.paid, months, order.months_left);
-                let polity = self.settlements[&order.settlement].polity;
+                // The refund goes to the polity that paid the order, even if
+                // the settlement changed hands since (#171).
+                let polity = self
+                    .ledger
+                    .iter()
+                    .find(|b| b.order == *o && b.amount > 0)
+                    .map_or(self.settlements[&order.settlement].polity, |b| b.polity);
                 // #174: the refund never lifts the funds above the limit.
                 let account = self.accounts.entry(polity).or_default();
                 account.funds = (account.funds + back).min(MAX_MONEY);
@@ -1992,6 +2026,11 @@ impl Encode for SettlementCommand {
                 enc.put(commodity);
                 enc.put(source);
             }
+            C::Transfer { settlement, polity } => {
+                enc.put(&15u8);
+                enc.put(settlement);
+                enc.put(polity);
+            }
         }
     }
 }
@@ -2054,6 +2093,10 @@ impl Decode for SettlementCommand {
                 polity: dec.get()?,
                 commodity: dec.get()?,
                 source: dec.get()?,
+            },
+            15 => C::Transfer {
+                settlement: dec.get()?,
+                polity: dec.get()?,
             },
             _ => return Err(bad_tag("SettlementCommand", tag)),
         })

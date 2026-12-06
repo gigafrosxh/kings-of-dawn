@@ -36,7 +36,7 @@ namespace KodSet
 	constexpr uint8 Hospital = 4;
 	constexpr uint8 Market = 5;
 	constexpr uint8 Monument = 6;
-	/** Availability: available, terrain, epoch, land, funds, goods. */
+	/** Availability: available, terrain, epoch, land, funds, goods, queue full. */
 	constexpr uint8 Available = 0;
 }
 
@@ -209,6 +209,8 @@ public:
 	bool Build(uint32 Settlement, uint32 Building, uint8 Terrain);
 	/** Orders a building on the first allowed terrain with free land (palette); false with a message otherwise. */
 	bool BuildOnPalette(uint32 Polity, uint32 Settlement, uint32 Building);
+	/** Hands a settlement to another polity (province changed owner). */
+	bool Transfer(uint32 Settlement, uint32 Polity);
 	bool Cancel(uint32 Order);
 	bool Prioritise(uint32 Order);
 	bool Demolish(uint32 Settlement, uint32 Building, uint8 Terrain);

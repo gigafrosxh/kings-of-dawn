@@ -798,3 +798,72 @@ fn land_follows_cell_terrain() {
         SETTLEMENT_LAND_HA
     );
 }
+
+/// #171: a settlement changes hands with its province.
+#[test]
+fn transfer_hands_settlement_over() {
+    let mut s = base();
+    build(&mut s, 1, Terrain::Plains);
+    ok(
+        &mut s,
+        C::Transfer {
+            settlement: 1,
+            polity: 2,
+        },
+    );
+    assert_eq!(s.settlements[&1].polity, 2);
+    assert_eq!(s.view(1).expect("view").queue.len(), 1);
+    // A cancelled order refunds the polity that paid it.
+    let before = (s.funds(1), s.funds(2));
+    let order = s.view(1).expect("view").queue[0].id;
+    ok(&mut s, C::Cancel(order));
+    assert!(s.funds(1) > before.0);
+    assert_eq!(s.funds(2), before.1);
+    conflict(
+        &s,
+        C::Transfer {
+            settlement: 1,
+            polity: 2,
+        },
+    );
+    err(
+        &s,
+        C::Transfer {
+            settlement: 9,
+            polity: 2,
+        },
+    );
+}
+
+/// #176: the palette shows a full build queue.
+#[test]
+fn palette_shows_full_queue() {
+    let mut s = base();
+    ok(
+        &mut s,
+        C::AddLand {
+            settlement: 1,
+            terrain: Terrain::Plains,
+            hectares: 1_000,
+        },
+    );
+    ok(
+        &mut s,
+        C::SetFunds {
+            polity: 1,
+            funds: 10_000_000,
+        },
+    );
+    ok(
+        &mut s,
+        C::SetGoods {
+            polity: 1,
+            commodity: WOOD,
+            units: 1_000_000,
+        },
+    );
+    for _ in 0..MAX_QUEUE {
+        build(&mut s, 1, Terrain::Plains);
+    }
+    assert_eq!(s.palette(1)[0].availability, Availability::Queue);
+}
