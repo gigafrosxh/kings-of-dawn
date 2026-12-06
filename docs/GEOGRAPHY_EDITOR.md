@@ -240,3 +240,35 @@ Einschränkungen:
 - Es gibt keinen automatischen Handel zwischen Märkten.
 - Löhne und Existenzminimum der Bevölkerung folgen den Preisen noch nicht.
 - Märkte werden noch nicht im Spielstand gespeichert.
+
+## Städtebau (F-21, v0.14)
+
+Im Staatenmodus öffnet **Städtebau** im Staatspanel die Siedlungen des aktiven Staats. Das Panel ersetzt die Seitenleiste wie die anderen Editoren. Alle Regeln liegen im Rust-Kern (`kod-settlement`, C-ABI `kod_settlement_*`); das Panel sendet nur Commands und liest den Snapshot. Eine Periode ist ein Monat.
+
+- **Siedlungen gründen:** Ohne Siedlungen zeigt das Panel nur diese Schaltfläche. Sie gründet je Bevölkerungsregion (sonst je Provinz) eine Siedlung mit deren Einwohnern. Dazu kommen:
+  - der Gebäudekatalog des Spiels: Wohnhaus, Fabrik, Schule, Krankenhaus, Werkstätten, Verwaltungsgebäude, Marktplatz und Monument mit Spielwerten für Kosten, Baustoffe, Bauzeit, Fläche und Kapazität. Das sind keine historischen Werte;
+  - Standardland je Siedlung: 300 ha Ebene, 100 ha Hügel, 100 ha Wald.
+- **Reiter:**
+  - **Städte:** Auftragsübersicht und Details der gewählten Siedlung (Einwohner, Wohnraumauslastung, Bauplätze, Bauzeit des gewählten Gebäudes), die Bauwarteschlange mit **Vor** und **Abbruch** sowie die Liste der Siedlungen.
+  - **Baupalette:** Gebäude des Katalogs mit Kosten, Bauzeit, Kapazität und Verfügbarkeit (verfügbar oder mit Grund: Gelände, Epoche, Land, Mittel, Baustoffe).
+  - **Wohnraum:** Kapazität, Bewohner, Obdachlose und freie Plätze, Landnutzung je Gelände und die Wanderungen der letzten Monate.
+- **Aktionen:** **Monat … abrechnen** baut einen Monat weiter. **Einwohner (F-19)**, **Baumittel (F-15)** und **Baustoffe (F-16)** übernehmen Einwohner, Kasse und Lager aus den anderen Systemen. **Bau in Auftrag geben: …** bestellt das gewählte Gebäude auf dem ersten erlaubten Gelände mit freiem Land.
+- **Regeln:**
+  - Kosten und Baustoffe werden bei Auftrag sofort bezahlt. Fehlen Mittel, Baustoffe oder Land, wird der Auftrag mit Grund abgelehnt und nichts ändert sich.
+  - Kapazität entsteht erst bei Fertigstellung. Ein Abbruch erstattet den Anteil der restlichen Monate.
+  - Auf Ozean und Eis wird nicht gebaut; jedes Gebäude hat erlaubte Gelände. Im Realismus-Modus gilt das Jahr der Erfindung (z. B. Fabrik ab 1760); im Sandkasten nicht.
+  - Die Zahl gleichzeitiger Baustellen hängt von der Siedlungsgröße ab: Dorf 1, Stadt (ab 2.000 Einwohnern) 2, Großstadt (ab 20.000) 4.
+  - Obdachlose ziehen monatlich zu einem Teil in freien Wohnraum anderer Siedlungen desselben Staats.
+
+UI-Smoke-Test: `KingsOfDawn.Settlement.EditorUi`. Paketprüfung `-KodSettlementCheck` mit `-KodAtlasMode=states` (Prüfdaten, keine Geschichte):
+1. Bei Bedarf gründet sie einen Prüfstaat.
+2. Sie gründet Siedlungen auf seinen Bevölkerungsregionen, mit `-KodPopulationCheck`. Ohne solche Regionen gründet sie Prüfstadt und Prüfdorf.
+3. Sie setzt Mittel und Baustoffe und gibt Wohnhäuser, eine Fabrik und einen Marktplatz in Auftrag.
+4. Sie rechnet sieben Monate ab.
+5. Danach öffnet sie das Panel.
+
+Einschränkungen:
+- Land je Siedlung ist ein Standardwert, bis Siedlungen auf Kartenzellen liegen.
+- Baukosten werden noch nicht im Haushalt (F-15) gebucht und Baustoffe nicht vom Markt (F-16) abgezogen; die Sync-Schaltflächen übernehmen nur Stände.
+- Gebäude produzieren noch nichts.
+- Siedlungen werden noch nicht im Spielstand gespeichert.

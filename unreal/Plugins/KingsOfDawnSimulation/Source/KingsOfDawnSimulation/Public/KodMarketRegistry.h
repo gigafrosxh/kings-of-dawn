@@ -139,6 +139,8 @@ public:
 
 	bool Create();
 	bool IsValid() const { return Handle != nullptr; }
+	/** Raw handle for read-only links of other domains (F-21). */
+	KodMarket* GetHandle() const { return Handle; }
 
 	/** Snapshot of a polity (Market 0) or one market. */
 	FKodMarketView View(uint32 Polity, uint32 Market = 0) const;
