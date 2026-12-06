@@ -13,6 +13,7 @@
 #include "KodPolityRegistry.h"
 #include "KodPopulationRegistry.h"
 #include "KodMarketRegistry.h"
+#include "KodSettlementRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
 #include "kod_ffi.h"
@@ -300,6 +301,10 @@ FKodAtlasViewModel::~FKodAtlasViewModel()
 	{
 		MarketRegistry->OnChanged().Remove(MarketChangedHandle);
 	}
+	if (SettlementRegistry)
+	{
+		SettlementRegistry->OnChanged().Remove(SettlementChangedHandle);
+	}
 }
 
 void FKodAtlasViewModel::SetMarketRegistry(TSharedPtr<FKodMarketRegistry> Registry)
@@ -348,6 +353,40 @@ void FKodAtlasViewModel::SetPopulationRegistry(TSharedPtr<FKodPopulationRegistry
 		PopulationChangedHandle = PopulationRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
 	}
 	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SetSettlementRegistry(TSharedPtr<FKodSettlementRegistry> Registry)
+{
+	if (SettlementRegistry)
+	{
+		SettlementRegistry->OnChanged().Remove(SettlementChangedHandle);
+	}
+	SettlementRegistry = MoveTemp(Registry);
+	if (SettlementRegistry)
+	{
+		SettlementChangedHandle = SettlementRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+TArray<FKodSettlementSeed> FKodAtlasViewModel::SettlementSeeds(uint32 Polity) const
+{
+	TArray<FKodSettlementSeed> Out;
+	if (PopulationRegistry)
+	{
+		for (const FKodPopRegionInfo& R : PopulationRegistry->View(Polity).Regions)
+		{
+			Out.Add(FKodSettlementSeed{R.Id, R.Name, R.Population});
+		}
+	}
+	if (Out.IsEmpty())
+	{
+		for (const FKodPopRegionSeed& S : PopulationSeeds(Polity))
+		{
+			Out.Add(FKodSettlementSeed{S.Id, S.Name, S.Population});
+		}
+	}
+	return Out;
 }
 
 TArray<FKodPopRegionSeed> FKodAtlasViewModel::PopulationSeeds(uint32 Polity) const

@@ -16,6 +16,7 @@
 #include "KodBudgetRegistry.h"
 #include "KodPopulationRegistry.h"
 #include "KodMarketRegistry.h"
+#include "KodSettlementRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -452,6 +453,49 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						}
 					}
 				}
+				TSharedPtr<FKodSettlementRegistry> Settlements = MakeShared<FKodSettlementRegistry>();
+				if (Settlements->Create())
+				{
+					ViewModel->SetSettlementRegistry(Settlements);
+					// Packaged-game check of F-21: -KodSettlementCheck founds an exile polity (if none) and settlements on
+					// its population regions or provinces (else a check town and a check village), takes inhabitants
+					// from F-19 where population data exist, sets check funds and building materials, orders housing,
+					// a school, a market square and a factory, and builds seven months (check data, not history).
+					if (FParse::Param(FCommandLine::Get(), TEXT("KodSettlementCheck")))
+					{
+						if (!Polities->Find(Polities->GetActive()))
+						{
+							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+						}
+						const uint32 State = Polities->GetActive();
+						TArray<FKodSettlementSeed> Seeds = ViewModel->SettlementSeeds(State);
+						if (Seeds.Num() < 2)
+						{
+							Seeds = {FKodSettlementSeed{900001, TEXT("Prüfstadt"), 12000}, FKodSettlementSeed{900002, TEXT("Prüfdorf"), 900}};
+						}
+						Settlements->FoundSettlements(State, Seeds, Year);
+						if (Population.IsValid())
+						{
+							Settlements->SyncPopulation(State, *Population);
+						}
+						Settlements->SetFunds(State, 200000);
+						Settlements->SetGoods(State, 5, 6000);
+						Settlements->SetGoods(State, 2, 500);
+						const uint32 Town = Seeds[0].Id, Village = Seeds[1].Id;
+						Settlements->BuildOnPalette(State, Town, 1);
+						Settlements->BuildOnPalette(State, Town, 1);
+						Settlements->BuildOnPalette(State, Town, 3);
+						Settlements->BuildOnPalette(State, Village, 1);
+						Settlements->BuildOnPalette(State, Town, 7);
+						Settlements->BuildOnPalette(State, Town, 2);
+						for (int32 Month = 0; Month < 7; ++Month)
+						{
+							Settlements->AdvanceMonth();
+						}
+						Settlements->SetSettlement(Town);
+						Settlements->SetBuilding(2);
+					}
+				}
 			}
 		}
 	}
@@ -521,6 +565,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (FParse::Param(FCommandLine::Get(), TEXT("KodMarketCheck")))
 	{
 		Panel->SetMarketOpen(true);
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("KodSettlementCheck")))
+	{
+		Panel->SetSettlementOpen(true);
 	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);

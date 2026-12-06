@@ -185,13 +185,14 @@ public:
 	bool Reverse(uint32 Entry, const FString& Memo);
 	bool SetSandbox(bool bOn, const FString& Reason);
 
+	/** Currency of the polity's first treasury, else the default. */
+	FString CurrencyOf(uint32 Polity) const;
+
 	DECLARE_MULTICAST_DELEGATE(FOnChanged);
 	FOnChanged& OnChanged() { return ChangedDelegate; }
 
 private:
 	bool Finish(EKodStatus Status, uint32 Code);
-	/** Currency of the polity's first treasury, else the default. */
-	FString CurrencyOf(uint32 Polity) const;
 
 	KodBudget* Handle = nullptr;
 	int32 Year = 1936;

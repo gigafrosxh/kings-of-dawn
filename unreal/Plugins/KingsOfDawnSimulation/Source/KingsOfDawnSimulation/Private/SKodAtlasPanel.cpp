@@ -8,6 +8,7 @@
 #include "KodBudgetRegistry.h"
 #include "KodPopulationRegistry.h"
 #include "KodMarketRegistry.h"
+#include "KodSettlementRegistry.h"
 #include "Widgets/Input/SSlider.h"
 #include "KodGeoEditor.h"
 #include "KodHistoricalPolityNames.h"
@@ -691,6 +692,12 @@ void SKodAtlasPanel::Rebuild()
 		Side->AddSlot().AutoHeight()[BuildPersonPanel()];
 		return;
 	}
+	// F-21: the city building panel likewise replaces the side panel (mockup F-21).
+	if (bSettlement && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetSettlementRegistry() && VM.GetPolityRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildSettlementPanel()];
+		return;
+	}
 	// F-16: the market panel likewise replaces the side panel (mockup F-16).
 	if (bMarket && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetMarketRegistry() && VM.GetPolityRegistry())
 	{
@@ -1273,6 +1280,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		{
 			Actions->AddSlot(0, 5)[MakeButton(LOCTEXT("POpenMarket", "Waren & Märkte"), [Self]() { Self->SetMarketOpen(true); })];
 		}
+		if (VM.GetSettlementRegistry() && Active)
+		{
+			Actions->AddSlot(1, 5)[MakeButton(LOCTEXT("POpenSettlement", "Städtebau"), [Self]() { Self->SetSettlementOpen(true); })];
+		}
 		break;
 	case EKodPolityTab::Identity:
 		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
@@ -1616,6 +1627,7 @@ void SKodAtlasPanel::SetPersonEditorOpen(bool bOpen)
 	bBudget = bBudget && !bOpen;
 	bPopulation = bPopulation && !bOpen;
 	bMarket = bMarket && !bOpen;
+	bSettlement = bSettlement && !bOpen;
 	PersonMessage.Reset();
 	Rebuild();
 }
@@ -1925,6 +1937,7 @@ void SKodAtlasPanel::SetConstitutionOpen(bool bOpen)
 	bBudget = bBudget && !bOpen;
 	bPopulation = bPopulation && !bOpen;
 	bMarket = bMarket && !bOpen;
+	bSettlement = bSettlement && !bOpen;
 	Rebuild();
 }
 
@@ -2257,6 +2270,7 @@ void SKodAtlasPanel::SetAdministrationOpen(bool bOpen)
 	bBudget = bBudget && !bOpen;
 	bPopulation = bPopulation && !bOpen;
 	bMarket = bMarket && !bOpen;
+	bSettlement = bSettlement && !bOpen;
 	Rebuild();
 }
 
@@ -2583,6 +2597,7 @@ void SKodAtlasPanel::SetLegislationOpen(bool bOpen)
 	bBudget = bBudget && !bOpen;
 	bPopulation = bPopulation && !bOpen;
 	bMarket = bMarket && !bOpen;
+	bSettlement = bSettlement && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3018,6 +3033,7 @@ void SKodAtlasPanel::SetBudgetOpen(bool bOpen)
 	bBudget = bOpen;
 	bPopulation = bPopulation && !bOpen;
 	bMarket = bMarket && !bOpen;
+	bSettlement = bSettlement && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3397,6 +3413,7 @@ void SKodAtlasPanel::SetPopulationOpen(bool bOpen)
 {
 	bPopulation = bOpen;
 	bMarket = bMarket && !bOpen;
+	bSettlement = bSettlement && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3740,6 +3757,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPopulationPanel() const
 void SKodAtlasPanel::SetMarketOpen(bool bOpen)
 {
 	bMarket = bOpen;
+	bSettlement = bSettlement && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -4025,6 +4043,325 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildMarketPanel() const
 	}
 	Box->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
 	[MakeButton(LOCTEXT("MktAnalyse", "Markt analysieren"), [Self, Redraw]() { Self->bMktAnalysis = !Self->bMktAnalysis; Redraw(); }, bMktAnalysis)];
+	return Box;
+}
+
+// ---------------------------------------------------------------- F-21 city building panel
+
+void SKodAtlasPanel::SetSettlementOpen(bool bOpen)
+{
+	bSettlement = bOpen;
+	bMarket = bMarket && !bOpen;
+	bPersonEditor = bPersonEditor && !bOpen;
+	bConstitution = bConstitution && !bOpen;
+	bAdministration = bAdministration && !bOpen;
+	bLegislation = bLegislation && !bOpen;
+	bBudget = bBudget && !bOpen;
+	bPopulation = bPopulation && !bOpen;
+	Rebuild();
+}
+
+namespace
+{
+	/** View of the polity with a valid selection (the panel's choice, else the first settlement). */
+	FKodSettlementView KodSettlementPanelView(const FKodSettlementRegistry& Reg, uint32 Polity)
+	{
+		FKodSettlementView V = Reg.View(Polity);
+		if (!V.Selected.bValid && !V.Settlements.IsEmpty())
+		{
+			V = Reg.View(Polity, V.Settlements[0].Id);
+		}
+		return V;
+	}
+
+	/** Building type picked for the next order (the panel's choice, else the first). */
+	const FKodBuildingTypeInfo* KodSettlementPick(const FKodSettlementRegistry& Reg, const FKodSettlementView& V)
+	{
+		const FKodBuildingTypeInfo* T = Reg.GetBuilding() ? V.FindType(Reg.GetBuilding()) : nullptr;
+		return T ? T : (V.Types.IsEmpty() ? nullptr : &V.Types[0]);
+	}
+
+	FText KodHousingLoad(const FKodSettlementDetail& D)
+	{
+		if (D.HousingCapacity == 0)
+		{
+			return D.Population > 0 ? LOCTEXT("SetNoHousing", "kein Wohnraum") : FText::FromString(TEXT("–"));
+		}
+		FNumberFormattingOptions O;
+		O.SetMaximumFractionalDigits(0);
+		return FText::Format(LOCTEXT("SetLoad", "{0} %"), FText::AsNumber(static_cast<double>(D.Population) * 100.0 / static_cast<double>(D.HousingCapacity), &O));
+	}
+
+	FText KodBuildSlots(const FKodSettlementDetail& D)
+	{
+		int32 Active = 0;
+		for (const FKodConstructionInfo& Q : D.Queue)
+		{
+			Active += Q.bActive ? 1 : 0;
+		}
+		return FText::Format(LOCTEXT("SetSlots", "{0} von {1} Bauplätzen belegt"), FText::AsNumber(Active), FText::AsNumber(D.Slots));
+	}
+}
+
+TArray<FText> SKodAtlasPanel::GetSettlementTexts() const
+{
+	TArray<FText> Out;
+	const FKodSettlementRegistry* Reg = ViewModel.IsValid() ? ViewModel->GetSettlementRegistry() : nullptr;
+	const FKodPolityRegistry* Polities = ViewModel.IsValid() ? ViewModel->GetPolityRegistry() : nullptr;
+	if (!Reg || !Polities)
+	{
+		return Out;
+	}
+	const FKodSettlementView V = KodSettlementPanelView(*Reg, Polities->GetActive());
+	if (!V.Selected.bValid)
+	{
+		return Out;
+	}
+	const FKodSettlementDetail& D = V.Selected;
+	const FKodBuildingTypeInfo* Pick = KodSettlementPick(*Reg, V);
+	Out.Add(FText::FromString(D.Name));
+	Out.Add(FText::AsNumber(D.Population));
+	Out.Add(KodHousingLoad(D));
+	Out.Add(KodBuildSlots(D));
+	Out.Add(Pick ? FKodSettlementRegistry::MonthsText(Pick->Months) : FText::GetEmpty());
+	return Out;
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildSettlementPanel() const
+{
+	using R = FKodSettlementRegistry;
+	FKodAtlasViewModel& VM = *ViewModel;
+	FKodSettlementRegistry& Reg = *VM.GetSettlementRegistry();
+	const FKodPolityRegistry& Polities = *VM.GetPolityRegistry();
+	const FKodPolityInfo* Polity = Polities.Find(Polities.GetActive());
+	const uint32 PolityId = Polity ? Polity->Id : 0;
+	const FKodSettlementView V = KodSettlementPanelView(Reg, PolityId);
+	const FKodSettlementDetail& D = V.Selected;
+	const FKodBuildingTypeInfo* Pick = KodSettlementPick(Reg, V);
+	const uint32 PickId = Pick ? Pick->Id : 0;
+	SKodAtlasPanel* Self = const_cast<SKodAtlasPanel*>(this);
+	TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	auto WithReg = [Weak](TFunction<void(FKodSettlementRegistry&)> Body)
+	{
+		return [Weak, Body]() { if (auto P = Weak.Pin()) if (FKodSettlementRegistry* X = P->GetSettlementRegistry()) Body(*X); };
+	};
+	auto SubHeader = [](const FText& T)
+	{
+		return SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 5.f))
+			[SNew(STextBlock).Text(T).Font(KodStyle::Font(11, true)).ColorAndOpacity(KodStyle::Brass)];
+	};
+	auto Note = [](const FText& T, bool bWarn = false)
+	{
+		return SNew(STextBlock).Text(T).Font(KodStyle::Font(9)).ColorAndOpacity(bWarn ? KodStyle::Warning : KodStyle::TextDim).AutoWrapText(true);
+	};
+	auto TypeName = [&V](uint32 Id) { const FKodBuildingTypeInfo* T = V.FindType(Id); return T ? FText::FromString(T->Name) : FText::AsNumber(Id); };
+	auto SettlementName = [&V](uint32 Id) { const FKodSettlementSummary* S = V.FindSettlement(Id); return S ? FText::FromString(S->Name) : FText::AsNumber(Id); };
+
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+	[
+		SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[SNew(STextBlock).Text(LOCTEXT("SetTitle", "Städtebau")).Font(KodStyle::Font(13, true)).ColorAndOpacity(KodStyle::Brass)]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[MakeCloseButton([Self]() { Self->SetSettlementOpen(false); })]
+		]
+	];
+	TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(2.f);
+	const FText TabNames[] = {LOCTEXT("SetTabCities", "Städte"), LOCTEXT("SetTabPalette", "Baupalette"), LOCTEXT("SetTabHousing", "Wohnraum")};
+	for (uint8 T = 0; T < 3; ++T)
+	{
+		Tabs->AddSlot(T, 0)[MakeButton(TabNames[T], WithReg([T](FKodSettlementRegistry& X) { X.SetTab(static_cast<EKodSettlementTab>(T)); }), Reg.GetTab() == static_cast<EKodSettlementTab>(T))];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)[Tabs];
+
+	if (!Polity || V.Settlements.IsEmpty() || !D.bValid)
+	{
+		// Empty state: found settlements on the population regions or provinces with the game's building catalogue.
+		const TArray<FKodSettlementSeed> Seeds = Polity ? VM.SettlementSeeds(PolityId) : TArray<FKodSettlementSeed>();
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetNone", "Keine Siedlungen"))];
+		Box->AddSlot().AutoHeight().Padding(2.f, 6.f)[Note(!Polity ? LOCTEXT("SetNoPolity", "Zuerst einen Staat wählen.")
+			: Seeds.IsEmpty() ? FText::Format(LOCTEXT("SetNoRegions", "{0} hat keine Provinzen und keine Bevölkerungsregionen. Siedlungen gibt es erst mit Staatsgebiet."), FText::FromString(Polity->Name))
+			: FText::Format(LOCTEXT("SetFoundNote", "Gründet {1} Siedlungen für {0} mit dem Gebäudekatalog des Spiels (Spielwerte in KDS, keine historischen Angaben). Jede Siedlung erhält 300 ha Ebene, 100 ha Hügel und 100 ha Wald."),
+				FText::FromString(Polity->Name), FText::AsNumber(Seeds.Num())))];
+		if (Polity && !Seeds.IsEmpty())
+		{
+			const int32 MapYear = VM.GetYear();
+			Box->AddSlot().AutoHeight().Padding(0.f, 4.f)
+			[MakeButton(FText::Format(LOCTEXT("SetFound", "Siedlungen gründen ({0})"), FText::AsNumber(Seeds.Num())),
+				WithReg([PolityId, Seeds, MapYear](FKodSettlementRegistry& X) { X.FoundSettlements(PolityId, Seeds, MapYear); }), true)];
+		}
+		if (!Reg.GetMessage().IsEmpty())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];
+		}
+		return Box;
+	}
+
+	const uint32 SettlementId = D.Id;
+	Box->AddSlot().AutoHeight().Padding(2.f, 0.f, 2.f, 4.f)
+	[Note(FText::Format(LOCTEXT("SetScope", "{0} · {1} · {2} · Baumittel {3}"), FText::FromString(D.Name), R::KindName(D.Kind),
+		FKodMarketRegistry::PeriodText(V.Year, V.Month), R::MoneyText(V.Funds)))];
+
+	if (Reg.GetTab() == EKodSettlementTab::Cities)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetOrders", "Auftragsübersicht"))];
+		TSharedRef<SUniformGridPanel> Tiles = SNew(SUniformGridPanel).SlotPadding(2.f);
+		for (int32 i = 0; i < V.Types.Num() && i < 3; ++i)
+		{
+			const uint32 Id = V.Types[i].Id;
+			Tiles->AddSlot(i, 0)[MakeButton(FText::FromString(V.Types[i].Name), WithReg([Id](FKodSettlementRegistry& X) { X.SetBuilding(Id); }), Id == PickId)];
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[Tiles];
+		if (Pick)
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)
+			[Note(FText::Format(LOCTEXT("SetOrderLine", "Auftrag {0} · Kapazität {1} · Fertigstellung in {2}"), R::MoneyText(Pick->Cost), R::CapacityText(Pick->Category, Pick->Capacity), R::MonthsText(Pick->Months)))];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetDetails", "Details"))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("SetCity", "Stadt"), FText::FromString(D.Name))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("SetPeople", "Einwohner"), FText::AsNumber(D.Population))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("SetHousingLoad", "Wohnraumauslastung"), KodHousingLoad(D), D.Homeless > 0)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("SetBuildCapacity", "Baukapazität"), KodBuildSlots(D))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("SetBuildTime", "Bauzeit"), Pick ? R::MonthsText(Pick->Months) : FText::GetEmpty())];
+		Box->AddSlot().AutoHeight()[SubHeader(FText::Format(LOCTEXT("SetQueue", "Bauwarteschlange ({0})"), FText::AsNumber(D.Queue.Num())))];
+		if (D.Queue.IsEmpty())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("SetQueueEmpty", "Keine Bauaufträge."))];
+		}
+		for (const FKodConstructionInfo& Q : D.Queue)
+		{
+			const uint32 Order = Q.Order;
+			Box->AddSlot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f)[Row(TypeName(Q.Type), FText::Format(LOCTEXT("SetQueueRow", "{0} von {1} · {2}"), R::MonthsText(Q.Months - Q.MonthsLeft),
+					R::MonthsText(Q.Months), Q.bActive ? LOCTEXT("SetActive", "im Bau") : LOCTEXT("SetWaiting", "wartet")))]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(2.f, 1.f)[MakeButton(LOCTEXT("SetUp", "Vor"), WithReg([Order](FKodSettlementRegistry& X) { X.Prioritise(Order); }))]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(2.f, 1.f)[MakeButton(LOCTEXT("SetCancel", "Abbruch"), WithReg([Order](FKodSettlementRegistry& X) { X.Cancel(Order); }))]
+			];
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetCities", "Siedlungen"))];
+		for (const FKodSettlementSummary& S : V.Settlements)
+		{
+			const uint32 Id = S.Id;
+			Box->AddSlot().AutoHeight().Padding(0.f, 1.f)
+			[MakeButton(FText::Format(LOCTEXT("SetCityRow", "{0} · {1} · {2} Einwohner"), FText::FromString(S.Name), R::KindName(S.Kind), FText::AsNumber(S.Population)),
+				WithReg([Id](FKodSettlementRegistry& X) { X.SetSettlement(Id); }), Id == SettlementId)];
+		}
+	}
+	else if (Reg.GetTab() == EKodSettlementTab::Palette)
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(FText::Format(LOCTEXT("SetPaletteHead", "Baupalette {0}"), FText::FromString(D.Name)))];
+		for (const FKodBuildingTypeInfo& T : V.Types)
+		{
+			const FKodPaletteInfo* P = D.FindPalette(T.Id);
+			const uint8 A = P ? P->Availability : 1;
+			FString Goods;
+			for (const TPair<uint32, uint64>& I : T.Inputs)
+			{
+				Goods += FString::Printf(TEXT(" + %s × %s"), *FText::AsNumber(I.Value).ToString(), *(I.Key == 2 ? FString(TEXT("Stahl")) : I.Key == 5 ? FString(TEXT("Holz")) : FString::Printf(TEXT("Ware %u"), I.Key)));
+			}
+			const uint32 Id = T.Id;
+			Box->AddSlot().AutoHeight().Padding(0.f, 1.f)
+			[MakeButton(FText::Format(LOCTEXT("SetPaletteRow", "{0} · {1}{2} · {3} · {4}"), FText::FromString(T.Name), R::MoneyText(T.Cost), FText::FromString(Goods), R::MonthsText(T.Months), R::AvailabilityText(A)),
+				WithReg([Id](FKodSettlementRegistry& X) { X.SetBuilding(Id); }), Id == PickId)];
+		}
+		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("SetPaletteRule", "Bauen zahlt Geld und Baustoffe sofort; die Kapazität entsteht erst mit der Fertigstellung. Kein Gebäude auf Meer, Eis oder ungeeignetem Terrain."))];
+		if (V.Goods.Num() > 0)
+		{
+			FString Stock;
+			for (const TPair<uint32, uint64>& G : V.Goods)
+			{
+				Stock += FString::Printf(TEXT("%s%s %s"), Stock.IsEmpty() ? TEXT("") : TEXT(" · "), *FText::AsNumber(G.Value).ToString(),
+					G.Key == 2 ? TEXT("Stahl") : G.Key == 5 ? TEXT("Holz") : *FString::Printf(TEXT("Ware %u"), G.Key));
+			}
+			Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(FText::Format(LOCTEXT("SetStock", "Baustoffe: {0}"), FText::FromString(Stock)))];
+		}
+	}
+	else
+	{
+		Box->AddSlot().AutoHeight()[SubHeader(FText::Format(LOCTEXT("SetHousingHead", "Wohnraum {0}"), FText::FromString(D.Name)))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("SetCapacity", "Wohnplätze"), FText::AsNumber(D.HousingCapacity))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("SetHoused", "Mit Wohnung"), FText::AsNumber(D.Housed))];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("SetHomeless", "Ohne Wohnung"), FText::AsNumber(D.Homeless), D.Homeless > 0)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("SetVacant", "Frei"), FText::AsNumber(D.Vacant))];
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetCapacityHead", "Kapazitäten fertiger Gebäude"))];
+		for (uint8 C = 0; C < KodSet::Categories; ++C)
+		{
+			if (D.Capacity[C] > 0)
+			{
+				Box->AddSlot().AutoHeight()[Row(R::CategoryName(C), R::CapacityText(C, D.Capacity[C]))];
+			}
+		}
+		Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetLandHead", "Landnutzung"))];
+		for (const FKodLandInfo& L : D.Land)
+		{
+			Box->AddSlot().AutoHeight()[Row(R::TerrainName(L.Terrain), FText::Format(LOCTEXT("SetLandRow", "{0} von {1} ha belegt"), FText::AsNumber(L.UsedHa), FText::AsNumber(L.TotalHa)), L.FreeHa == 0)];
+		}
+		if (!V.Movements.IsEmpty())
+		{
+			Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetMovesHead", "Bevölkerungsbewegung"))];
+			for (const FKodSettlementMove& M : V.Movements)
+			{
+				Box->AddSlot().AutoHeight().Padding(2.f, 1.f)[Note(FText::Format(LOCTEXT("SetMoveRow", "{0}: {1} Personen von {2} nach {3}"), FKodMarketRegistry::PeriodText(M.Year, M.Month),
+					FText::AsNumber(M.People), SettlementName(M.From), SettlementName(M.To)))];
+			}
+		}
+		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(LOCTEXT("SetMoveRule", "Wer keine Wohnung hat, zieht monatlich zu 10 % in Siedlungen desselben Staats mit freiem Wohnraum."))];
+	}
+
+	Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("SetActions", "Aktionen"))];
+	TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(2.f);
+	int32 Slot = 0;
+	for (const FKodBuildingTypeInfo& T : V.Types)
+	{
+		if (Slot >= 6)
+		{
+			break;
+		}
+		const uint32 Id = T.Id;
+		Actions->AddSlot(Slot % 2, Slot / 2)[MakeButton(FText::FromString(T.Name), WithReg([Id](FKodSettlementRegistry& X) { X.SetBuilding(Id); }), Id == PickId)];
+		++Slot;
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Actions];
+	TSharedRef<SUniformGridPanel> Links = SNew(SUniformGridPanel).SlotPadding(2.f);
+	Links->AddSlot(0, 0)[MakeButton(FText::Format(LOCTEXT("SetMonth", "{0} abrechnen"), FKodMarketRegistry::PeriodText(V.Year, V.Month)), WithReg([](FKodSettlementRegistry& X) { X.AdvanceMonth(); }))];
+	int32 Link = 1;
+	if (FKodPopulationRegistry* Pop = VM.GetPopulationRegistry())
+	{
+		Links->AddSlot(Link % 2, Link / 2)[MakeButton(LOCTEXT("SetSyncPop", "Einwohner (F-19)"), WithReg([PolityId, Pop](FKodSettlementRegistry& X) { X.SyncPopulation(PolityId, *Pop); }))];
+		++Link;
+	}
+	if (FKodBudgetRegistry* Budget = VM.GetBudgetRegistry())
+	{
+		Links->AddSlot(Link % 2, Link / 2)[MakeButton(LOCTEXT("SetSyncBudget", "Baumittel (F-15)"), WithReg([PolityId, Budget](FKodSettlementRegistry& X) { X.SyncBudget(PolityId, *Budget); }))];
+		++Link;
+	}
+	if (FKodMarketRegistry* Markets = VM.GetMarketRegistry())
+	{
+		Links->AddSlot(Link % 2, Link / 2)[MakeButton(LOCTEXT("SetSyncMarket", "Baustoffe (F-16)"), WithReg([PolityId, Markets](FKodSettlementRegistry& X) { X.SyncMarket(PolityId, *Markets); }))];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 2.f)[Links];
+	if (!Reg.GetMessage().IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];
+	}
+	if (V.Errors > 0)
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 1.f)[Note(FText::Format(LOCTEXT("SetErrors", "{0} Invariantenfehler"), FText::AsNumber(V.Errors)), true)];
+	}
+	const FKodPaletteInfo* PickState = Pick ? D.FindPalette(PickId) : nullptr;
+	const bool bCanBuild = PickState && PickState->Availability == KodSet::Available;
+	Box->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
+	[MakeButton(Pick ? FText::Format(LOCTEXT("SetCommission", "Bau in Auftrag geben: {0}"), FText::FromString(Pick->Name)) : LOCTEXT("SetCommissionNone", "Bau in Auftrag geben"),
+		WithReg([PolityId, SettlementId, PickId](FKodSettlementRegistry& X) { X.BuildOnPalette(PolityId, SettlementId, PickId); }), bCanBuild)];
+	if (PickState && !bCanBuild)
+	{
+		Box->AddSlot().AutoHeight().Padding(2.f, 2.f)[Note(FText::Format(LOCTEXT("SetWhyNot", "Nicht baubar: {0}"), R::AvailabilityText(PickState->Availability)), true)];
+	}
 	return Box;
 }
 

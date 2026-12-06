@@ -127,6 +127,11 @@ public:
 	bool IsMarketOpen() const { return bMarket; }
 	/** Visible detail lines of the market panel, for tests: Getreide, Stahl, Kohle (prices), Nachfrage, Lagerbestand of the selected commodity. */
 	TArray<FText> GetMarketTexts() const;
+	/** F-21 city building panel (replaces the side panel in states mode while open). */
+	void SetSettlementOpen(bool bOpen);
+	bool IsSettlementOpen() const { return bSettlement; }
+	/** Visible detail lines of the city building panel, for tests: Stadt, Einwohner, Wohnraumauslastung, Baukapazität, Bauzeit. */
+	TArray<FText> GetSettlementTexts() const;
 	/** Square close button of the editors ("X"); sized to its label (#119). */
 	TSharedRef<SWidget> MakeCloseButton(TFunction<void()> OnClick) const;
 	SLATE_BEGIN_ARGS(SKodAtlasPanel) {}
@@ -227,6 +232,9 @@ private:
 	bool bMarket = false;
 	bool bMktAnalysis = false;
 	int64 MktAmount = 1000;
+	/** F-21 city building panel: open state. */
+	TSharedRef<SWidget> BuildSettlementPanel() const;
+	bool bSettlement = false;
 	bool bPopDetails = false;
 	bool bPopRegions = false;
 	uint32 PopTarget = 0;
