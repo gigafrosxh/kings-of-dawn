@@ -524,8 +524,9 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						// Packaged-game check of F-17: -KodFirmCheck founds an exile polity (if none) and settlements (if none),
 						// takes labour and industry jobs from F-21/F-19 and prices from F-16 where the polity has markets,
 						// founds a state coal mine and a workers' sawmill, builds and staffs facilities, borrows from a bank,
-						// and runs three months (check data, not history). Without industry jobs in the town (no factory),
-						// the town gets 1200 check jobs so the facilities can work.
+						// and runs three months (check data, not history). A town with fewer than 1200 industry jobs or
+						// workers (no factory, small first settlement) gets 1200 of each as check data so the facilities
+						// can work (#199); a month without coal is logged as a warning.
 						if (FParse::Param(FCommandLine::Get(), TEXT("KodFirmCheck")))
 						{
 							if (!Polities->Find(Polities->GetActive()))
@@ -555,9 +556,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 							const FKodSettlementView Places = Settlements->View(State);
 							const uint32 Town = Places.Settlements.IsEmpty() ? 0 : Places.Settlements[0].Id;
 							const FKodFirmView Before = Firms->View(State);
-							if (const FKodSiteInfo* Site = Before.FindSite(Town); Site && Site->Jobs == 0)
+							constexpr uint64 CheckPeople = 1200;
+							if (const FKodSiteInfo* Site = Before.FindSite(Town); Site && (Site->Jobs < CheckPeople || Site->Labour < CheckPeople))
 							{
-								Firms->SetSite(Town, Site->Labour, 1200);
+								Firms->SetSite(Town, FMath::Max(Site->Labour, CheckPeople), FMath::Max(Site->Jobs, CheckPeople));
 							}
 							const uint32 Mine = Firms->FoundFirm(TEXT("Staatliche Kohlezeche"), State, {{FKodParty{KodFirmTag::Polity, State}, 20000}}, 3, Year);
 							const uint32 Mill = Firms->FoundFirm(TEXT("Sägewerk der Belegschaft"), State, {{FKodParty{KodFirmTag::Workers, 0}, 6000}}, 2, Year);
@@ -584,6 +586,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 								Batches += F.Batches;
 							}
 							UE_LOG(LogKodSimulation, Display, TEXT("KodFirmCheck: %d firms, coal mine %llu batches last month, %d invariant errors"), After.Firms.Num(), Batches, After.Errors);
+							if (Batches == 0)
+							{
+								UE_LOG(LogKodSimulation, Warning, TEXT("KodFirmCheck: the coal mine produced nothing last month"));
+							}
 						}
 					}
 				}

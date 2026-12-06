@@ -69,6 +69,8 @@ struct KINGSOFDAWNSIMULATION_API FKodFacilityInfo
 	uint64 Hired = 0;
 	uint64 Workers = 0;
 	uint64 Batches = 0;
+	/** Machine capacity of the last month (#200); Capacity is the current one. */
+	uint64 MonthCapacity = 0;
 	/** -1 before the first month; else capacity, labour, inputs, funds. */
 	int32 Limit = -1;
 };

@@ -146,7 +146,8 @@ int32 FKodFirmDetail::Utilisation() const
 	for (const FKodFacilityInfo& F : Facilities)
 	{
 		Batches += F.Batches;
-		Capacity += F.Capacity;
+		// #200: batches of the last month against that month's capacity.
+		Capacity += F.MonthCapacity;
 	}
 	return Capacity == 0 ? 0 : static_cast<int32>(Batches * 100 / Capacity);
 }
@@ -279,6 +280,7 @@ FKodFirmView FKodFirmRegistry::View(uint32 Polity, uint32 Firm) const
 			F.Hired = static_cast<uint64>(FirmInt(X, TEXT("hired")));
 			F.Workers = static_cast<uint64>(FirmInt(X, TEXT("workers")));
 			F.Batches = static_cast<uint64>(FirmInt(X, TEXT("batches")));
+			F.MonthCapacity = static_cast<uint64>(FirmInt(X, TEXT("month_capacity")));
 			F.Limit = static_cast<int32>(FirmInt(X, TEXT("limit"), -1));
 			D.Facilities.Add(F);
 		});

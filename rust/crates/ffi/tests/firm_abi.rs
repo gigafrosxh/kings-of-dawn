@@ -114,7 +114,10 @@ fn produce_trade_and_save() {
     assert_eq!(code_of(|c| unsafe { kod_firm_advance_month(h, c) }), 0);
     let v = view(h, 7, 0);
     // 800 workers → 16 batches (labour), 160 coal sold at 32.
-    assert!(v.contains("\"batches\":16,\"limit\":1"), "{v}");
+    assert!(
+        v.contains("\"batches\":16,\"month_capacity\":20,\"limit\":1"),
+        "{v}"
+    );
     assert!(v.contains("\"revenue\":5120"), "{v}");
     assert!(v.contains("\"kind\":3"), "mixed: {v}");
     assert!(

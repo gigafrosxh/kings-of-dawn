@@ -387,6 +387,9 @@ pub struct Facility {
     pub built: Period,
     /// Batches of the last month.
     pub batches: u64,
+    /// Machine capacity of the last month in batches (#200: utilisation stays
+    /// that of the month when machines are added later).
+    pub capacity: u64,
     /// Limit of the last month (`None` before the first month).
     pub limit: Option<Limit>,
 }
@@ -1421,6 +1424,7 @@ impl FirmState {
                         workers: 0,
                         built: self.period,
                         batches: 0,
+                        capacity: 0,
                         limit: None,
                     },
                 );
@@ -1831,6 +1835,7 @@ impl FirmState {
                     }
                 }
                 let f = self.facilities.get_mut(&id).expect("facility");
+                f.capacity = u64::from(f.machines) * self.recipes[&f.recipe].batches_per_machine;
                 f.batches = batches;
                 f.limit = Some(limit);
                 ev.push(FirmEvent::Produced(id, batches, limit));
@@ -2098,6 +2103,10 @@ impl FirmState {
             if x.machines == 0 || x.machines > MAX_MACHINES {
                 e.push(format!("facility {id}: machines out of range"));
             }
+            // #200: a month never produces more than its machine capacity.
+            if x.batches > x.capacity {
+                e.push(format!("facility {id}: batches above the month's capacity"));
+            }
         }
         let mut per_firm: BTreeMap<FirmId, usize> = BTreeMap::new();
         for l in self.loans.values() {
@@ -2322,7 +2331,9 @@ pub struct FirmDomain;
 impl Domain for FirmDomain {
     const SCHEMA_ID: &'static str = "kod.firm";
     /// 2: sites carry their polity (#194); schema 1 migrates with owner 0.
-    const SCHEMA_VERSION: u32 = 2;
+    /// 3: facilities keep the capacity of the last month (#200); older
+    /// schemas migrate with the current machine capacity.
+    const SCHEMA_VERSION: u32 = 3;
     type State = FirmState;
     type Command = FirmCommand;
     type Event = FirmEvent;
@@ -2345,26 +2356,19 @@ impl Domain for FirmDomain {
         state.answer(q)
     }
     fn migrate(from_version: u32, payload: &[u8]) -> Result<FirmState, DecodeError> {
-        if from_version != 1 {
+        if from_version != 1 && from_version != 2 {
             return Err(DecodeError::Invalid("no migration path for schema version"));
         }
         let mut dec = Decoder::new(payload);
         let period = dec.get()?;
         let mode = dec.get()?;
-        let recipes = dec.get()?;
+        let recipes: BTreeMap<RecipeId, Recipe> = dec.get()?;
         let firms = dec.get()?;
-        let facilities = dec.get()?;
+        let old: BTreeMap<FacilityId, FacilityV2> = dec.get()?;
         let loans = dec.get()?;
-        let sites: BTreeMap<SettlementRef, SiteV1> = dec.get()?;
-        let state = FirmState {
-            period,
-            mode,
-            recipes,
-            firms,
-            facilities,
-            loans,
-            sites: sites
-                .into_iter()
+        let sites: BTreeMap<SettlementRef, Site> = if from_version == 1 {
+            let v1: BTreeMap<SettlementRef, SiteV1> = dec.get()?;
+            v1.into_iter()
                 .map(|(k, v)| {
                     let site = Site {
                         labour: v.labour,
@@ -2373,7 +2377,44 @@ impl Domain for FirmDomain {
                     };
                     (k, site)
                 })
-                .collect(),
+                .collect()
+        } else {
+            dec.get()?
+        };
+        let facilities = old
+            .into_iter()
+            .map(|(k, v)| {
+                // Facilities without a month yet have no month capacity.
+                let capacity = match v.limit {
+                    None => 0,
+                    Some(_) => recipes
+                        .get(&v.recipe)
+                        .map_or(0, |r| u64::from(v.machines) * r.batches_per_machine),
+                };
+                let x = Facility {
+                    id: v.id,
+                    firm: v.firm,
+                    settlement: v.settlement,
+                    recipe: v.recipe,
+                    machines: v.machines,
+                    hired: v.hired,
+                    workers: v.workers,
+                    built: v.built,
+                    batches: v.batches,
+                    capacity,
+                    limit: v.limit,
+                };
+                (k, x)
+            })
+            .collect();
+        let state = FirmState {
+            period,
+            mode,
+            recipes,
+            firms,
+            facilities,
+            loans,
+            sites,
             prices: dec.get()?,
             ledger: dec.get()?,
             ownership_log: dec.get()?,
@@ -2420,6 +2461,33 @@ struct_codec!(Firm {
     wage
 });
 struct_codec!(Facility {
+    id,
+    firm,
+    settlement,
+    recipe,
+    machines,
+    hired,
+    workers,
+    built,
+    batches,
+    capacity,
+    limit
+});
+
+/// Facility of schemas 1 and 2 (without the capacity of the last month).
+struct FacilityV2 {
+    id: FacilityId,
+    firm: FirmId,
+    settlement: SettlementRef,
+    recipe: RecipeId,
+    machines: u32,
+    hired: u64,
+    workers: u64,
+    built: Period,
+    batches: u64,
+    limit: Option<Limit>,
+}
+struct_codec!(FacilityV2 {
     id,
     firm,
     settlement,

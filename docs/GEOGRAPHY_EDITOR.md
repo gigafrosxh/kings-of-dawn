@@ -281,7 +281,7 @@ Im Staatenmodus öffnet **Unternehmen** in den Aktionen eines Staats das Panel n
 
 - **Gründen:** **Betrieb gründen** gründet einen Staatsbetrieb mit 5.000 KDS Gründungskapital (Spielwert). Die Staatskasse (F-15) zahlt es aus der Haushaltslinie Sonstiges. Ohne offene Staatskasse oder ohne freigegebene Mittel wird nichts gegründet; scheitert die Gründung im Kern, wird die Zahlung storniert.
 - **Reiter:**
-  - **Unternehmen:** Prozesskette (**Betrieb gründen**, **Erweitern** = +1 Maschine in der ersten Anlage, **Verstaatlichen** zum Buchwert der nicht staatlichen Anteile aus der Staatskasse), Details (Unternehmen, Rechtsform, Eigentümer, Beschäftigte, Kapazitätsauslastung, Gewinn, Kasse, Eigenkapital, Schulden, Status), die Unternehmen des Staats und die Eigentümerwechsel.
+  - **Unternehmen:** Prozesskette (**Betrieb gründen**, **Erweitern** = +1 Maschine in der ersten Anlage, **Verstaatlichen** zum Buchwert der nicht staatlichen Anteile aus der Staatskasse), Details (Unternehmen, Rechtsform, Eigentümer, Beschäftigte, Kapazitätsauslastung (Chargen des letzten Monats gegen dessen Kapazität), Gewinn, Kasse, Eigenkapital, Schulden, Status), die Unternehmen des Staats und die Eigentümerwechsel.
   - **Produktion:** Anlagen mit Maschinen, Arbeitern, Chargen und dem engsten Faktor (Maschinen, Arbeitskräfte, Vorprodukte, Kasse) und den Knöpfen **+1 Maschine**, **+10 Arbeiter**, **Schließen**; Produktionsrezepte mit Verfügbarkeit; Standorte mit Arbeitskräften und Industrieplätzen.
   - **Lieferketten:** Input und Output der genutzten Rezepte, Lager, Marktpreise des Staats, Erfolgsrechnung des letzten Monats, Kredite und Buchungen.
 - **Aktionen:** **Monat … abrechnen**, **Orte (F-21)** (Arbeitskräfte = 40 % der Einwohner, Spielregel; Arbeitsplätze = Industriekapazität fertiger Gebäude), **Preise (F-16)** (Preise der Märkte des Staats; Waren ohne Marktpreis verlieren ihren Preis), **Kredit 1.000 KDS** (Bank, 5 %), **Kredit tilgen**, **Privatisieren an Belegschaft** (Buchwert der Staatsanteile), **Liquidieren**, **Sandkasten**/**Realismus-Modus**. **Fabrik bauen: …** baut eine Anlage des gewählten Rezepts am gewählten Standort.
@@ -289,12 +289,12 @@ Im Staatenmodus öffnet **Unternehmen** in den Aktionen eines Staats das Panel n
 
 UI-Smoke-Test: `KingsOfDawn.Firm.EditorUi`. Paketprüfung `-KodFirmCheck` mit `-KodAtlasMode=states` (Prüfdaten, keine Geschichte):
 1. Bei Bedarf gründet sie einen Prüfstaat und Siedlungen (Bevölkerungsregionen, sonst Prüfstadt und Prüfdorf).
-2. Sie übernimmt Orte (F-21) und, falls der Staat Märkte hat, Preise (F-16). Hat die Stadt keine Industrieplätze, erhält sie 1.200 Prüfplätze.
-3. Sie gründet eine staatliche Kohlezeche und ein Sägewerk der Belegschaft und baut je eine Anlage; der Bau besetzt die Stellen, soweit der Standort Arbeitskräfte hat. Das Sägewerk nimmt einen Bankkredit auf. Dann rechnet sie drei Monate ab und schreibt Firmenzahl, Chargen der Kohlezeche und Invariantenfehler ins Log; gescheiterte Schritte als Warnung.
+2. Sie übernimmt Orte (F-21) und, falls der Staat Märkte hat, Preise (F-16). Hat die Stadt weniger als 1.200 Industrieplätze oder Arbeitskräfte, erhält sie je 1.200 als Prüfdaten.
+3. Sie gründet eine staatliche Kohlezeche und ein Sägewerk der Belegschaft und baut je eine Anlage; der Bau besetzt die Stellen, soweit der Standort Arbeitskräfte hat. Das Sägewerk nimmt einen Bankkredit auf. Dann rechnet sie drei Monate ab und schreibt Firmenzahl, Chargen der Kohlezeche und Invariantenfehler ins Log; gescheiterte Schritte und ein Monat ohne Kohle erscheinen als Warnung.
 4. Danach öffnet sie das Panel mit der Kohlezeche.
 
 Einschränkungen:
 - Die Erwerbsbeteiligung ist eine feste Spielregel (40 %); F-19 liefert sie noch nicht.
 - Verkaufserlöse, Privatisierungserlöse und Löhne werden nicht in Staatskasse, Märkten oder Haushalten gebucht; Märkte (F-16) liefern nur Preise. Die Entschädigung bei Verstaatlichung zahlt die Staatskasse, die Empfänger (Personen, Belegschaft) haben noch keine Konten. Banken sind externe Kreditgeber ohne eigene Bilanz.
-- Unternehmen werden noch nicht im Spielstand gespeichert (wie Siedlungen); der Rust-Kern speichert und lädt sie (`kod_firm_save`/`_load`, Schema `kod.firm` 2; Saves von v0.15.0 werden migriert).
+- Unternehmen werden noch nicht im Spielstand gespeichert (wie Siedlungen); der Rust-Kern speichert und lädt sie (`kod_firm_save`/`_load`, Schema `kod.firm` 3; Saves von v0.15.0 bis v0.15.2 werden migriert).
 - Große Beträge über 2^53 verlieren in der JSON-Ansicht an Genauigkeit.
