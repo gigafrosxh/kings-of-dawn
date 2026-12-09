@@ -1789,8 +1789,11 @@ impl FirmState {
             let polity = self.firms.get(&x.firm).map_or(0, |f| f.polity);
             let site = self.sites.get(&x.settlement).copied().unwrap_or_default();
             let free = left.entry(x.settlement).or_insert_with(|| site.workforce());
+            let epoch_locked =
+                self.mode == Mode::Realism && self.period.0 < self.recipes[&x.recipe].from_year;
             // #194: no workers from a settlement of another polity.
-            let n = if site.open_to(polity) {
+            // #221: epoch-locked facilities leave the workforce available.
+            let n = if site.open_to(polity) && !epoch_locked {
                 x.hired.min(*free)
             } else {
                 0
