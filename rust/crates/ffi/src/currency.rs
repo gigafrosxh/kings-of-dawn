@@ -3,13 +3,15 @@
 //! against the open period. The standalone handle closes months explicitly;
 //! the simulation domain's calendar rules apply when using the kernel.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use kod_core::{Fixed, SaveFile, SimDate, Simulation};
+use kod_core::{CommandError, Fixed, SaveFile, SimDate, Simulation};
 use kod_currency::{
     Currency, CurrencyCode, CurrencyCommand, CurrencyDomain, CurrencyEvent, CurrencyState,
-    Denomination, ExternalFlows, FxQuote, Mode, MonetaryRegime, NoteDesign, ReserveAsset,
+    Denomination, ExternalFlows, FxQuote, Mode, MonetaryRegime, NoteDesign, QuoteRestriction,
+    ReserveAsset,
 };
 
 use super::polity::{ids, json_str};
@@ -33,6 +35,78 @@ pub struct KodCurrencyDenomination {
     pub obverse_len: usize,
     pub reverse: *const u8,
     pub reverse_len: usize,
+}
+
+/// Stable localization keys for currency failures. Diagnostics remain available
+/// through `kod_last_error`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KodCurrencyErrorReason {
+    Unspecified = 0,
+    CurrencyCode = 1,
+    CurrencyDefinition = 2,
+    CurrencyExists = 3,
+    UnknownTarget = 4,
+    PolicyRate = 5,
+    Rate = 6,
+    Unauthorized = 7,
+    RegimeParity = 8,
+    RegimeUnavailable = 9,
+    MetalParity = 10,
+    CommodityId = 11,
+    PegPolicy = 12,
+    PegReserves = 13,
+    ReserveAmount = 14,
+    ReserveCurrency = 15,
+    OpenPeriod = 16,
+    MonetaryLimit = 17,
+    SharedCurrency = 18,
+    AccountBalance = 19,
+}
+
+use KodCurrencyErrorReason as Reason;
+
+thread_local! {
+    static CURRENCY_ERROR_REASON: Cell<Reason> = const { Cell::new(Reason::Unspecified) };
+}
+
+/// Returns the reason for the last currency operation on the calling thread.
+/// Read it before the next currency operation. Unspecified means the caller
+/// can show a generic failure with the diagnostic from `kod_last_error`.
+#[unsafe(no_mangle)]
+pub extern "C" fn kod_currency_last_error_reason() -> KodCurrencyErrorReason {
+    CURRENCY_ERROR_REASON.get()
+}
+
+fn reason_for(error: &CommandError) -> Reason {
+    match error {
+        CommandError::Unauthorized => Reason::Unauthorized,
+        CommandError::UnknownTarget(_) => Reason::UnknownTarget,
+        CommandError::InvalidArgument(what) => match what.as_str() {
+            "currency name, denominations or note design" => Reason::CurrencyDefinition,
+            "policy rate" => Reason::PolicyRate,
+            "FX quote" => Reason::Rate,
+            "metal or parity" => Reason::MetalParity,
+            "commodity ID" => Reason::CommodityId,
+            "peg anchor or parity" => Reason::PegPolicy,
+            "reserve amount" => Reason::ReserveAmount,
+            "reserve must be foreign currency" => Reason::ReserveCurrency,
+            _ => Reason::Unspecified,
+        },
+        CommandError::Conflict(what) => match what.as_str() {
+            "currency code already registered" => Reason::CurrencyExists,
+            "regime sets parity" => Reason::RegimeParity,
+            "regime unavailable in this era" => Reason::RegimeUnavailable,
+            "peg requires anchor-currency reserves" => Reason::PegReserves,
+            "month is not the open accounting period" => Reason::OpenPeriod,
+            "monetary limit" => Reason::MonetaryLimit,
+            "use currency union or reform for shared currencies"
+            | "existing currency requires reform"
+            | "use FormUnion to share a currency" => Reason::SharedCurrency,
+            detail if detail.starts_with("account balance: ") => Reason::AccountBalance,
+            _ => Reason::Unspecified,
+        },
+    }
 }
 
 fn bad(msg: &str) -> KodStatus {
@@ -63,13 +137,19 @@ unsafe fn read_str<'a>(p: *const u8, len: usize) -> Result<&'a str, KodStatus> {
 }
 
 fn code(s: &str) -> Result<CurrencyCode, KodStatus> {
-    let invalid = || bad("invalid argument: currency code");
+    let invalid = || {
+        CURRENCY_ERROR_REASON.set(Reason::CurrencyCode);
+        bad("invalid argument: currency code")
+    };
     let bytes = s.as_bytes().try_into().map_err(|_| invalid())?;
     CurrencyCode::new(bytes).map_err(|_| invalid())
 }
 
 fn rate(s: &str) -> Result<Fixed, KodStatus> {
-    Fixed::parse(s).map_err(|_| bad("invalid argument: rate"))
+    Fixed::parse(s).map_err(|_| {
+        CURRENCY_ERROR_REASON.set(Reason::Rate);
+        bad("invalid argument: rate")
+    })
 }
 
 fn asset(kind: u8) -> Result<ReserveAsset, KodStatus> {
@@ -250,8 +330,44 @@ fn view_json(handle: &KodCurrency, polity: u32) -> String {
         Mode::Realism => 0,
         Mode::Sandbox => 1,
     };
-    let mut o =
-        format!(r#"{{"period":[{year},{month}],"mode":{mode},"polity":{polity},"currencies":["#);
+    let mut o = format!(
+        r#"{{"period":[{year},{month}],"mode":{mode},"polity":{polity},"available_bank_regimes":["#
+    );
+    // Parameters are illustrative here. The command still validates the
+    // actual backing, anchor and membership of the selected bank.
+    use MonetaryRegime as R;
+    let choices = [
+        (
+            0,
+            R::Metal {
+                asset: ReserveAsset::Gold,
+                units_per_reserve: 1,
+            },
+        ),
+        (
+            1,
+            R::GoldStandard {
+                units_per_reserve: 1,
+            },
+        ),
+        (2, R::Commodity { commodity: 1 }),
+        (3, R::Flexible),
+        (
+            4,
+            R::Peg {
+                anchor: CurrencyCode::new(*b"REF").unwrap(),
+                anchor_per_unit: Fixed::ONE,
+            },
+        ),
+    ];
+    let mut separator = "";
+    for (tag, regime) in choices {
+        if regime.available(state.mode(), year) {
+            let _ = write!(o, "{separator}{tag}");
+            separator = ",";
+        }
+    }
+    o.push_str(r#"],"currencies":["#);
     for (i, currency) in state.currencies().enumerate() {
         if i > 0 {
             o.push(',');
@@ -307,6 +423,17 @@ fn view_json(handle: &KodCurrency, polity: u32) -> String {
         }
         o.push_str(r#"],"quote":"#);
         quote_json(&mut o, bank.quote);
+        let permission = state.quote_permission(bank.currency).expect("known bank");
+        let reason = match permission {
+            Ok(()) => "null",
+            Err(QuoteRestriction::Realism) => r#""realism""#,
+            Err(QuoteRestriction::RegimeParity) => r#""regime_parity""#,
+        };
+        let _ = write!(
+            o,
+            r#","can_set_quote":{},"set_quote_reason":{reason}"#,
+            permission.is_ok()
+        );
         o.push('}');
     }
     o.push_str(r#"],"selected":"#);
@@ -362,6 +489,7 @@ unsafe fn with_handle(
     h: *mut KodCurrency,
     body: impl FnOnce(&mut KodCurrency) -> KodStatus,
 ) -> KodStatus {
+    CURRENCY_ERROR_REASON.set(Reason::Unspecified);
     if h.is_null() {
         set_error("null handle");
         return KodStatus::NullPointer;
@@ -392,6 +520,7 @@ fn create(
     out: *mut *mut KodCurrency,
     state: impl FnOnce() -> Result<CurrencyState, String>,
 ) -> KodStatus {
+    CURRENCY_ERROR_REASON.set(Reason::Unspecified);
     guard(|| {
         if let Err(status) = check_abi(abi_version) {
             return status;
@@ -484,6 +613,7 @@ unsafe fn run(
                 }
                 Err(error) => {
                     handle.events.clear();
+                    CURRENCY_ERROR_REASON.set(reason_for(&error));
                     set_error(error.to_string());
                     error.code()
                 }
@@ -499,6 +629,7 @@ unsafe fn run(
 
 /// Registers a currency with zero money and reserves. The currency code is
 /// three uppercase ASCII letters. See `kod_currency_set_regime` for tags.
+/// Realism derives an initial metallic parity from the starting quote of one.
 /// For all currency commands, `out_code` receives 0 if applied or the
 /// domain rejection code (1 unauthorized, 2 unknown target, 3 invalid
 /// argument, 4 conflict) when the ABI status is OK.
@@ -609,6 +740,7 @@ pub unsafe extern "C" fn kod_currency_adopt_barter(
 /// gold or 1 for silver and applies only to tag 0. The anchor and
 /// anchor-rate strings apply only to tag 4; unused arguments may be zero.
 /// Rates are UTF-8 decimals with up to nine fractional digits.
+/// In Realism, the core derives metallic and peg parities from market quotes.
 ///
 /// # Safety
 /// `h` live handle; strings valid for their lengths when non-null; `out_code` null or valid.
@@ -911,7 +1043,9 @@ pub unsafe extern "C" fn kod_currency_advance_month(
 }
 
 /// Copies the read-only JSON view (two-call pattern). Includes all currencies
-/// and central banks with their reference quotes, the selected polity's
+/// and central banks with their reference quotes and manual quote permissions
+/// (`can_set_quote` and `set_quote_reason`), bank regime tags available
+/// in the current mode and era (excluding union and barter), the selected polity's
 /// currency and latest balance of payments, and the most recent typed
 /// command's events. Events are empty after create, load or domain rejection.
 ///
@@ -967,6 +1101,7 @@ pub unsafe extern "C" fn kod_currency_load(
     len: usize,
     out: *mut *mut KodCurrency,
 ) -> KodStatus {
+    CURRENCY_ERROR_REASON.set(Reason::Unspecified);
     guard(|| {
         if let Err(status) = check_abi(abi_version) {
             return status;

@@ -501,12 +501,64 @@ fn payments_and_every_journal_entry_balance_over_twenty_four_months() {
 }
 
 #[test]
+fn realism_derives_metal_and_gold_parity_even_without_reserves() {
+    for (requested, derived) in [
+        (
+            R::Metal {
+                asset: ReserveAsset::Silver,
+                units_per_reserve: 9999,
+            },
+            R::Metal {
+                asset: ReserveAsset::Silver,
+                units_per_reserve: 2,
+            },
+        ),
+        (
+            R::GoldStandard {
+                units_per_reserve: 9999,
+            },
+            R::GoldStandard {
+                units_per_reserve: 2,
+            },
+        ),
+    ] {
+        let mut state = CurrencyState::new(Mode::Realism, (1936, 1)).unwrap();
+        ok(&mut state, definition(slr(), requested));
+        assert_eq!(price(&state, slr()), Fixed::ONE);
+        ok(&mut state, definition(ikr(), R::Flexible));
+        ok(
+            &mut state,
+            C::Adopt {
+                polity: 1,
+                currency: ikr(),
+            },
+        );
+        for _ in 0..4 {
+            month(&mut state, &[(1, -100, 0)]);
+        }
+        assert_eq!(price(&state, ikr()), rate(6561, 10_000));
+        ok(
+            &mut state,
+            C::SetRegime {
+                currency: ikr(),
+                regime: requested,
+            },
+        );
+        let bank = state.bank(ikr()).unwrap();
+        assert!(bank.reserves.is_empty());
+        assert_eq!(bank.money_supply, 0);
+        assert_eq!(bank.regime, derived);
+        assert_eq!(bank.quote.reference_per_unit, rate(1, 2));
+    }
+}
+
+#[test]
 fn metal_money_supply_is_backed_and_retirement_requires_inventory() {
     let regime = R::Metal {
         asset: ReserveAsset::Silver,
         units_per_reserve: 4,
     };
-    let mut state = CurrencyState::new(Mode::Realism, (1200, 1)).unwrap();
+    let mut state = CurrencyState::new(Mode::Sandbox, (1200, 1)).unwrap();
     ok(&mut state, definition(slr(), regime));
     ok(
         &mut state,

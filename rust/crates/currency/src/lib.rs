@@ -50,6 +50,15 @@ pub type Money = i64;
 /// Calendar year and month (1–12).
 pub type Period = (i32, u8);
 
+/// Why an existing bank cannot accept a manually set quote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuoteRestriction {
+    /// The simulation determines quotes in Realism.
+    Realism,
+    /// The bank's monetary regime fixes its parity.
+    RegimeParity,
+}
+
 /// Internal ISO-like currency code, exactly three uppercase ASCII letters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CurrencyCode([u8; 3]);

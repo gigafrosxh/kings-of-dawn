@@ -126,6 +126,33 @@ typedef enum KodStatus {
 } KodStatus;
 
 /**
+ * Stable localization keys for currency failures. Diagnostics remain available
+ * through `kod_last_error`.
+ */
+typedef enum KodCurrencyErrorReason {
+  KOD_CURRENCY_ERROR_REASON_UNSPECIFIED = 0,
+  KOD_CURRENCY_ERROR_REASON_CURRENCY_CODE = 1,
+  KOD_CURRENCY_ERROR_REASON_CURRENCY_DEFINITION = 2,
+  KOD_CURRENCY_ERROR_REASON_CURRENCY_EXISTS = 3,
+  KOD_CURRENCY_ERROR_REASON_UNKNOWN_TARGET = 4,
+  KOD_CURRENCY_ERROR_REASON_POLICY_RATE = 5,
+  KOD_CURRENCY_ERROR_REASON_RATE = 6,
+  KOD_CURRENCY_ERROR_REASON_UNAUTHORIZED = 7,
+  KOD_CURRENCY_ERROR_REASON_REGIME_PARITY = 8,
+  KOD_CURRENCY_ERROR_REASON_REGIME_UNAVAILABLE = 9,
+  KOD_CURRENCY_ERROR_REASON_METAL_PARITY = 10,
+  KOD_CURRENCY_ERROR_REASON_COMMODITY_ID = 11,
+  KOD_CURRENCY_ERROR_REASON_PEG_POLICY = 12,
+  KOD_CURRENCY_ERROR_REASON_PEG_RESERVES = 13,
+  KOD_CURRENCY_ERROR_REASON_RESERVE_AMOUNT = 14,
+  KOD_CURRENCY_ERROR_REASON_RESERVE_CURRENCY = 15,
+  KOD_CURRENCY_ERROR_REASON_OPEN_PERIOD = 16,
+  KOD_CURRENCY_ERROR_REASON_MONETARY_LIMIT = 17,
+  KOD_CURRENCY_ERROR_REASON_SHARED_CURRENCY = 18,
+  KOD_CURRENCY_ERROR_REASON_ACCOUNT_BALANCE = 19,
+} KodCurrencyErrorReason;
+
+/**
  * Opaque administration registry handle.
  */
 typedef struct KodAdministration KodAdministration;
@@ -1590,6 +1617,13 @@ enum KodStatus kod_constitution_load(uint32_t abi_version,
                                      struct KodConstitution **out);
 
 /**
+ * Returns the reason for the last currency operation on the calling thread.
+ * Read it before the next currency operation. Unspecified means the caller
+ * can show a generic failure with the diagnostic from `kod_last_error`.
+ */
+enum KodCurrencyErrorReason kod_currency_last_error_reason(void);
+
+/**
  * Creates an empty registry with the given first period and mode
  * (0 realism, 1 sandbox).
  *
@@ -1622,6 +1656,7 @@ void kod_currency_destroy(struct KodCurrency *h);
 /**
  * Registers a currency with zero money and reserves. The currency code is
  * three uppercase ASCII letters. See `kod_currency_set_regime` for tags.
+ * Realism derives an initial metallic parity from the starting quote of one.
  * For all currency commands, `out_code` receives 0 if applied or the
  * domain rejection code (1 unauthorized, 2 unknown target, 3 invalid
  * argument, 4 conflict) when the ABI status is OK.
@@ -1675,6 +1710,7 @@ enum KodStatus kod_currency_adopt_barter(struct KodCurrency *h,
  * gold or 1 for silver and applies only to tag 0. The anchor and
  * anchor-rate strings apply only to tag 4; unused arguments may be zero.
  * Rates are UTF-8 decimals with up to nine fractional digits.
+ * In Realism, the core derives metallic and peg parities from market quotes.
  *
  * # Safety
  * `h` live handle; strings valid for their lengths when non-null; `out_code` null or valid.
@@ -1819,7 +1855,9 @@ enum KodStatus kod_currency_advance_month(struct KodCurrency *h,
 
 /**
  * Copies the read-only JSON view (two-call pattern). Includes all currencies
- * and central banks with their reference quotes, the selected polity's
+ * and central banks with their reference quotes and manual quote permissions
+ * (`can_set_quote` and `set_quote_reason`), bank regime tags available
+ * in the current mode and era (excluding union and barter), the selected polity's
  * currency and latest balance of payments, and the most recent typed
  * command's events. Events are empty after create, load or domain rejection.
  *

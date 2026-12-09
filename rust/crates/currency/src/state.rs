@@ -150,6 +150,12 @@ impl CurrencyState {
         })
     }
 
+    /// Quote permission for a registered currency, or `None` if it is unknown.
+    pub fn quote_permission(&self, currency: CurrencyCode) -> Option<Result<(), QuoteRestriction>> {
+        let bank = self.economy.banks.get(&currency)?;
+        Some(quote_permission(self.mode(), bank.regime))
+    }
+
     /// Wallet balance in the given currency.
     pub fn balance(&self, polity: PolityRef, currency: CurrencyCode) -> Money {
         self.economy.money(currency, Account::Wallet { polity })
@@ -481,6 +487,33 @@ fn metallic(regime: MonetaryRegime) -> Option<(ReserveAsset, u32)> {
     }
 }
 
+fn quote_permission(mode: Mode, regime: MonetaryRegime) -> Result<(), QuoteRestriction> {
+    if mode == Mode::Realism {
+        return Err(QuoteRestriction::Realism);
+    }
+    if metallic(regime).is_some() || matches!(regime, MonetaryRegime::Peg { .. }) {
+        return Err(QuoteRestriction::RegimeParity);
+    }
+    Ok(())
+}
+
+fn metallic_policy(mode: Mode, requested: MonetaryRegime, market: Fixed) -> MonetaryRegime {
+    if mode != Mode::Realism || metallic(requested).is_none() {
+        return requested;
+    }
+    // The integer parity is the rounded reciprocal of the independent quote,
+    // within the range supported by the reserve accounting.
+    let units_per_reserve = ((ONE + market.raw() / 2) / market.raw()).clamp(1, 10_000) as u32;
+    match requested {
+        MonetaryRegime::Metal { asset, .. } => MonetaryRegime::Metal {
+            asset,
+            units_per_reserve,
+        },
+        MonetaryRegime::GoldStandard { .. } => MonetaryRegime::GoldStandard { units_per_reserve },
+        _ => requested,
+    }
+}
+
 impl Economy {
     fn lookup(&self, code: CurrencyCode) -> Result<&Bank, CommandError> {
         self.banks.get(&code).ok_or_else(|| unknown(code.as_str()))
@@ -649,8 +682,9 @@ impl Transaction {
             }
             C::AdoptBarter { polity } => self.assign(*polity, None)?,
             C::SetRegime { currency, regime } => {
-                let old_regime = self.economy.lookup(*currency)?.regime;
-                let mut regime = *regime;
+                let bank = self.economy.lookup(*currency)?;
+                let old_regime = bank.regime;
+                let mut regime = metallic_policy(self.economy.mode, *regime, bank.market_quote);
                 if !valid_membership(regime, self.economy.members(*currency).count()) {
                     return Err(conflict(
                         "use currency union or reform for shared currencies",
@@ -662,7 +696,7 @@ impl Transaction {
                     if peg_anchor(old_regime) == Some(anchor) {
                         return Ok(());
                     }
-                    let domestic = self.economy.banks[currency].market_quote;
+                    let domestic = bank.market_quote;
                     let reference = self.economy.price(anchor)?;
                     regime = MonetaryRegime::Peg {
                         anchor,
@@ -705,17 +739,16 @@ impl Transaction {
                 self.bank_changed(currency);
             }
             C::SetQuote { quote } => {
-                if self.economy.mode != Mode::Sandbox {
-                    return Err(CommandError::Unauthorized);
+                let bank = self.economy.lookup(quote.currency)?;
+                match quote_permission(self.economy.mode, bank.regime) {
+                    Ok(()) => {}
+                    Err(QuoteRestriction::Realism) => return Err(CommandError::Unauthorized),
+                    Err(QuoteRestriction::RegimeParity) => {
+                        return Err(conflict("regime sets parity"));
+                    }
                 }
                 if !market_quote(quote.reference_per_unit) {
                     return Err(invalid("FX quote"));
-                }
-                let bank = self.economy.lookup(quote.currency)?;
-                if metallic(bank.regime).is_some()
-                    || matches!(bank.regime, MonetaryRegime::Peg { .. })
-                {
-                    return Err(conflict("regime sets parity"));
                 }
                 self.economy
                     .banks
@@ -782,6 +815,7 @@ impl Transaction {
         if !valid_membership(regime, 0) {
             return Err(conflict("a union requires at least two member states"));
         }
+        let regime = metallic_policy(self.economy.mode, regime, Fixed::ONE);
         self.economy
             .check_regime(&self.economy.balances, currency.code, regime)?;
         self.economy.banks.insert(

@@ -19,6 +19,7 @@ class FKodMarketRegistry;
 struct FKodMarketSeed;
 class FKodSettlementRegistry;
 class FKodFirmRegistry;
+class FKodCurrencyRegistry;
 struct FKodSettlementSeed;
 
 /** Which territory layer the map colours. */
@@ -183,6 +184,9 @@ public:
 	/** F-17 firms, production and supply chains (#27). */
 	void SetFirmRegistry(TSharedPtr<FKodFirmRegistry> Registry);
 	FKodFirmRegistry* GetFirmRegistry() const { return FirmRegistry.Get(); }
+
+	void SetCurrencyRegistry(TSharedPtr<FKodCurrencyRegistry> Registry);
+	FKodCurrencyRegistry* GetCurrencyRegistry() const { return CurrencyRegistry.Get(); }
 	/** Settlements to found for a polity: its population regions, else its provinces. */
 	TArray<FKodSettlementSeed> SettlementSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
@@ -301,6 +305,8 @@ private:
 	FDelegateHandle SettlementChangedHandle;
 	TSharedPtr<FKodFirmRegistry> FirmRegistry;
 	FDelegateHandle FirmChangedHandle;
+	TSharedPtr<FKodCurrencyRegistry> CurrencyRegistry;
+	FDelegateHandle CurrencyChangedHandle;
 	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;

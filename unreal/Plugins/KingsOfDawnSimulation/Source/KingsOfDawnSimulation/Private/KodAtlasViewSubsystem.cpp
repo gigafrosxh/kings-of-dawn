@@ -18,6 +18,7 @@
 #include "KodMarketRegistry.h"
 #include "KodSettlementRegistry.h"
 #include "KodFirmRegistry.h"
+#include "KodCurrencyRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -596,6 +597,110 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 			}
 		}
 	}
+	const bool bCurrencyCheck = FParse::Param(FCommandLine::Get(), TEXT("KodCurrencyCheck"));
+	bool bCurrencyCheckReady = false;
+	if (FKodPolityRegistry* Polities = ViewModel->GetPolityRegistry())
+	{
+		const TSharedRef<FKodCurrencyRegistry> Currencies = MakeShared<FKodCurrencyRegistry>();
+		const bool bSandbox = FParse::Param(FCommandLine::Get(), TEXT("KodCurrencySandbox"));
+		if (Currencies->Create(ViewModel->GetYear(), bSandbox))
+		{
+			ViewModel->SetCurrencyRegistry(Currencies);
+			if (bCurrencyCheck)
+			{
+				bCurrencyCheckReady = [&]()
+				{
+					if (!Polities->Find(Polities->GetActive())
+						&& !Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {}))
+					{
+						UE_LOG(LogKodSimulation, Warning, TEXT("KodCurrencyCheck: polity founding failed: %s"),
+							*Polities->GetMessage().ToString());
+						return false;
+					}
+					const uint32 State = Polities->GetActive();
+					if (!Polities->Find(State))
+					{
+						UE_LOG(LogKodSimulation, Warning, TEXT("KodCurrencyCheck: no active polity after founding"));
+						return false;
+					}
+
+					const FString Code = TEXT("IKR");
+					constexpr int64 Trade = 2500;
+					constexpr int64 Capital = -750;
+					if (!Currencies->CreateCurrency(State, Code, TEXT("Eisenkrone"))
+						|| !Currencies->SetPolicyRate(Code, 400)
+						|| !Currencies->SetReserve(Code, EKodCurrencyReserve::Gold, FString(), 125000))
+					{
+						UE_LOG(LogKodSimulation, Warning, TEXT("KodCurrencyCheck: currency setup failed: %s"),
+							*Currencies->GetMessage().ToString());
+						return false;
+					}
+					const FKodCurrencyView Open = Currencies->View(State);
+					if (!Open.Error.IsEmpty())
+					{
+						UE_LOG(LogKodSimulation, Warning, TEXT("KodCurrencyCheck: opening snapshot failed: %s"), *Open.Error.ToString());
+						return false;
+					}
+					if (Open.Year != 1936 || Open.Month != 1)
+					{
+						UE_LOG(LogKodSimulation, Warning, TEXT("KodCurrencyCheck: expected January 1936, got %d-%02d"), Open.Year, Open.Month);
+						return false;
+					}
+					if (!Currencies->AdvanceMonth(Open, State, Trade, Capital))
+					{
+						UE_LOG(LogKodSimulation, Warning, TEXT("KodCurrencyCheck: month close failed: %s"),
+							*Currencies->GetMessage().ToString());
+						return false;
+					}
+					const FKodCurrencyView Result = Currencies->View(State);
+					if (!Result.Error.IsEmpty())
+					{
+						UE_LOG(LogKodSimulation, Warning, TEXT("KodCurrencyCheck: closing snapshot failed: %s"), *Result.Error.ToString());
+						return false;
+					}
+					// January's flow, interest and backing contribute 1000, 20 and 100 bp.
+					constexpr double ExpectedQuote = 1.112;
+					const bool bExpectedBank = Result.Code == Code && Result.Year == 1936 && Result.Month == 2
+						&& FMath::IsNearlyEqual(Result.Quote, ExpectedQuote, 0.0000000005)
+						&& Result.PolicyRateBp == 400 && Result.MoneySupply == 0
+						&& Result.Reserves.Num() == 1 && Result.Reserves[0].Asset == EKodCurrencyReserve::Gold
+						&& Result.Reserves[0].Amount == 125000;
+					const FKodCurrencyPayments* Payments = Result.Payments.IsSet() ? &Result.Payments.GetValue() : nullptr;
+					const bool bExpectedPayments = Payments && Payments->Currency == Code
+						&& Payments->Year == 1936 && Payments->Month == 1 && Payments->Trade == Trade
+						&& Payments->ReportedCapital == Capital && Payments->SettlementCapital == -1750
+						&& Payments->CapitalAccount == -2500 && Payments->ReserveChange == 0 && Payments->Total == 0;
+					if (!bExpectedBank || !bExpectedPayments)
+					{
+						UE_LOG(LogKodSimulation, Warning,
+							TEXT("KodCurrencyCheck: bank or payments mismatch (bank=%d, payments=%d): %s, %d-%02d, quote %.9f (expected %.9f), policy rate %u bp"),
+							static_cast<int32>(bExpectedBank), static_cast<int32>(bExpectedPayments),
+							*Result.Code, Result.Year, Result.Month, Result.Quote,
+							ExpectedQuote, static_cast<uint32>(Result.PolicyRateBp));
+						if (Payments)
+						{
+							UE_LOG(LogKodSimulation, Warning,
+								TEXT("KodCurrencyCheck: payments %s %d-%02d, trade %lld, reported capital %lld, settlement %lld, capital account %lld, reserves %lld, total %lld"),
+								*Payments->Currency, Payments->Year, Payments->Month, Payments->Trade, Payments->ReportedCapital,
+								Payments->SettlementCapital, Payments->CapitalAccount, Payments->ReserveChange, Payments->Total);
+						}
+						return false;
+					}
+					UE_LOG(LogKodSimulation, Display, TEXT("KodCurrencyCheck: %s, open period %d-%02d, quote %.9f, policy rate %u bp"),
+						*Result.Code, Result.Year, Result.Month, Result.Quote, static_cast<uint32>(Result.PolicyRateBp));
+					return true;
+				}();
+			}
+		}
+		else
+		{
+			UE_LOG(LogKodSimulation, Warning, TEXT("Currency registry could not be created: %s"), *Currencies->GetMessage().ToString());
+		}
+	}
+	else if (bCurrencyCheck)
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("KodCurrencyCheck: polity registry unavailable"));
+	}
 	ViewModel->SetHighlightPolity(HighlightPolity);
 	UpdateTexture();
 	ChangedHandle = ViewModel->OnChanged().AddUObject(this, &UKodAtlasViewSubsystem::UpdateTexture);
@@ -623,7 +728,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	{
 		ViewModel->SetMapMode(EKodAtlasMapMode::Admin);
 	}
-	else if (MapModeArg.Equals(TEXT("states"), ESearchCase::IgnoreCase) || (MapModeArg.IsEmpty() && bSymbolCheckReady))
+	else if (MapModeArg.Equals(TEXT("states"), ESearchCase::IgnoreCase) || (MapModeArg.IsEmpty() && (bSymbolCheckReady || bCurrencyCheckReady)))
 	{
 		ViewModel->SetMapMode(EKodAtlasMapMode::States);
 	}
@@ -670,6 +775,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (FParse::Param(FCommandLine::Get(), TEXT("KodFirmCheck")))
 	{
 		Panel->SetFirmOpen(true);
+	}
+	if (bCurrencyCheckReady)
+	{
+		Panel->SetCurrencyOpen(true);
 	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);
