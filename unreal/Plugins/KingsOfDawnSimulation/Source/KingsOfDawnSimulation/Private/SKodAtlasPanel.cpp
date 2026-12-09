@@ -4463,14 +4463,19 @@ namespace
 	constexpr int64 KodFirmCapital = 5000;
 	constexpr int64 KodFirmWage = 3;
 
+	FText KodFirmPartyText(const FKodParty& Party, const FKodPolityRegistry* Polities)
+	{
+		const FKodPolityInfo* P = Party.Kind == KodFirmTag::Polity && Polities ? Polities->Find(Party.Id) : nullptr;
+		return P ? FText::Format(LOCTEXT("FirmPolityOwner", "Staat {0}"), FText::FromString(P->Name)) : FKodFirmRegistry::PartyText(Party);
+	}
+
 	/** Owners as "Staat Preußen 60 % · Belegschaft 40 %", polities by name. */
 	FText KodFirmOwners(const FKodFirmDetail& D, const FKodPolityRegistry* Polities)
 	{
 		FString Out;
 		for (const FKodFirmOwner& O : D.Owners)
 		{
-			const FKodPolityInfo* P = O.Party.Kind == KodFirmTag::Polity && Polities ? Polities->Find(O.Party.Id) : nullptr;
-			const FText Who = P ? FText::Format(LOCTEXT("FirmPolityOwner", "Staat {0}"), FText::FromString(P->Name)) : FKodFirmRegistry::PartyText(O.Party);
+			const FText Who = KodFirmPartyText(O.Party, Polities);
 			Out += FString::Printf(TEXT("%s%s %s"), Out.IsEmpty() ? TEXT("") : TEXT(" · "), *Who.ToString(), *FKodFirmRegistry::ShareText(O.ShareBp).ToString());
 		}
 		return Out.IsEmpty() ? FText::FromString(TEXT("–")) : FText::FromString(Out);
@@ -4690,8 +4695,23 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildFirmPanel() const
 			Box->AddSlot().AutoHeight()[SubHeader(LOCTEXT("FirmOwnership", "Eigentümerwechsel"))];
 			for (const FKodOwnershipChange& C : D.Ownership)
 			{
-				Box->AddSlot().AutoHeight().Padding(2.f, 1.f)[Note(FText::Format(LOCTEXT("FirmOwnershipRow", "{0}: {1} von {2} an {3} für {4}"),
-					FKodMarketRegistry::PeriodText(C.Year, C.Month), R::ShareText(C.ShareBp), R::PartyText(C.From), R::PartyText(C.To), R::MoneyText(C.Price)))];
+				const FText Period = FKodMarketRegistry::PeriodText(C.Year, C.Month);
+				const FText Share = R::ShareText(C.ShareBp);
+				const FText Buyer = KodFirmPartyText(C.To, &Polities);
+				const FText Price = R::MoneyText(C.Price);
+				// The core records founding allocations with Market as the seller.
+				if (C.From.Kind == KodFirmTag::Market)
+				{
+					const TSharedRef<STextBlock> Founding = Note(FText::Format(LOCTEXT("FirmOwnershipFounding", "Gründung: {0} an {1} für {2}"), Share, Buyer, Price));
+					Founding->SetToolTipText(Period);
+					Box->AddSlot().AutoHeight().Padding(2.f, 1.f)[Founding];
+				}
+				else
+				{
+					Box->AddSlot().AutoHeight().Padding(2.f, 1.f)
+					[Note(FText::Format(LOCTEXT("FirmOwnershipRow", "{0}: {1} von {2} an {3} für {4}"), Period,
+						Share, KodFirmPartyText(C.From, &Polities), Buyer, Price))];
+				}
 			}
 		}
 	}
@@ -4836,12 +4856,6 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildFirmPanel() const
 		const int64 Amount = D.Loans[0].Principal;
 		AddLink(LOCTEXT("FirmRepay", "Kredit tilgen"), WithReg([Loan, Amount](FKodFirmRegistry& X) { X.Repay(Loan, Amount); }));
 	}
-	if (StateBp > 0)
-	{
-		const int64 Price = KodFirmBookValue(D, StateBp);
-		AddLink(FText::Format(LOCTEXT("FirmPrivatise", "Privatisieren an Belegschaft ({0})"), R::MoneyText(Price)),
-			WithReg([FirmId, Price](FKodFirmRegistry& X) { X.Privatise(FirmId, FKodParty{KodFirmTag::Workers, 0}, Price); }));
-	}
 	AddLink(LOCTEXT("FirmLiquidate", "Liquidieren"), WithReg([FirmId](FKodFirmRegistry& X) { X.Liquidate(FirmId); }));
 	const bool bSandbox = V.bSandbox;
 	AddLink(bSandbox ? LOCTEXT("FirmRealism", "Realismus-Modus") : LOCTEXT("FirmSandbox", "Sandkasten"),
@@ -4851,6 +4865,13 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildFirmPanel() const
 		AddLink(FoundLabel, FoundAction);
 	}
 	Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Links];
+	if (StateBp > 0)
+	{
+		const int64 Price = KodFirmBookValue(D, StateBp);
+		Box->AddSlot().AutoHeight().Padding(2.f, 0.f, 2.f, 4.f)
+		[MakeButton(FText::Format(LOCTEXT("FirmPrivatiseTwoLines", "Privatisieren an Belegschaft\n({0})"), R::MoneyText(Price)),
+			WithReg([FirmId, Price](FKodFirmRegistry& X) { X.Privatise(FirmId, FKodParty{KodFirmTag::Workers, 0}, Price); }))];
+	}
 	if (!Reg.GetMessage().IsEmpty())
 	{
 		Box->AddSlot().AutoHeight().Padding(2.f, 4.f)[Note(Reg.GetMessage(), true)];

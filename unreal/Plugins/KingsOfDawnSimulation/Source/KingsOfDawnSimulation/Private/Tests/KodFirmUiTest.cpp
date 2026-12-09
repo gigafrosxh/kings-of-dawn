@@ -3,6 +3,7 @@
 #include "KodBudgetRegistry.h"
 #include "KodFirmRegistry.h"
 #include "KodGeoEditor.h"
+#include "KodMarketRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSettlementRegistry.h"
 #include "Misc/AutomationTest.h"
@@ -180,6 +181,27 @@ bool FKodFirmUiTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("process chain"), KodSlateTest::HasText(Panel, TEXT("Prozesskette")));
 	TestTrue(TEXT("nationalise button"), KodSlateTest::HasText(Panel, TEXT("Verstaatlichen")));
+
+	const FString FullShare = FKodFirmRegistry::ShareText(10000).ToString();
+	const FString FoundingPrice = FKodFirmRegistry::MoneyText(5000).ToString();
+	TestTrue(TEXT("state founding row"), KodSlateTest::HasText(Panel,
+		FString::Printf(TEXT("Gründung: %s an Staat Rotweißland für %s"), *FullShare, *FoundingPrice)));
+
+	const FString BookValue = FKodFirmRegistry::MoneyText(FMath::Max<int64>(0, Detail.Equity)).ToString();
+	TestTrue(TEXT("privatisation price on its own line"), KodFirmButton(Panel,
+		FString::Printf(TEXT("Privatisieren an Belegschaft\n(%s)"), *BookValue)).IsValid());
+
+	if (V.Selected.Ownership.Num() == 2)
+	{
+		Firms->SetFirm(Mill);
+		const FKodOwnershipChange& Change = V.Selected.Ownership.Last();
+		const FString Period = FKodMarketRegistry::PeriodText(Change.Year, Change.Month).ToString();
+		const FString Seller = FKodFirmRegistry::PartyText(FKodParty{KodFirmTag::Person, 7}).ToString();
+		const FString Price = FKodFirmRegistry::MoneyText(800).ToString();
+		TestTrue(TEXT("nationalisation row names the state"), KodSlateTest::HasText(Panel,
+			FString::Printf(TEXT("%s: %s von %s an Staat Rotweißland für %s"), *Period, *FullShare, *Seller, *Price)));
+		Firms->SetFirm(Mine);
+	}
 
 	// "Fabrik bauen": a second coal mine in the capital.
 	Firms->SetRecipe(1);
