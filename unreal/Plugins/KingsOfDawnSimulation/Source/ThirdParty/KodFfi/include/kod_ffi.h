@@ -1721,7 +1721,8 @@ enum KodStatus kod_currency_adopt_barter(struct KodCurrency *h,
  * anchor-rate strings apply only to tag 4; unused arguments may be zero.
  * Rates are UTF-8 decimals with up to nine fractional digits.
  * In Realism, the core derives metallic and peg parities from market quotes.
- * Commodity IDs must be in the catalog supplied by `kod_currency_sync_market`.
+ * A change to a commodity regime requires an ID in the catalog supplied by
+ * `kod_currency_sync_market`.
  *
  * # Safety
  * `h` live handle; strings valid for their lengths when non-null; `out_code` null or valid.

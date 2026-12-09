@@ -296,7 +296,7 @@ UI-Smoke-Test: `KingsOfDawn.Firm.EditorUi`. Paketprüfung `-KodFirmCheck` mit `-
 Einschränkungen:
 - Die Erwerbsbeteiligung ist eine feste Spielregel (40 %); F-19 liefert sie noch nicht.
 - Verkaufserlöse, Privatisierungserlöse und Löhne werden nicht in Staatskasse, Märkten oder Haushalten gebucht; Märkte (F-16) liefern nur Preise. Die Entschädigung bei Verstaatlichung zahlt die Staatskasse, die Empfänger (Personen, Belegschaft) haben noch keine Konten. Banken sind externe Kreditgeber ohne eigene Bilanz.
-- Unternehmen werden noch nicht im Spielstand gespeichert (wie Siedlungen); der Rust-Kern speichert und lädt sie (`kod_firm_save`/`_load`, Schema `kod.firm` 3; Saves von v0.15.0 bis v0.15.2 werden migriert).
+- Unternehmen werden noch nicht im Spielstand gespeichert (wie Siedlungen). Der Rust-Kern schreibt mit `kod_firm_save` ab v0.16.3 das Schema `kod.firm` 4. `kod_firm_load` lädt weiterhin die Schemata 1–3, einschließlich des Epoch-Tags aus v0.16.1 und v0.16.2.
 - Große Beträge über 2^53 verlieren in der JSON-Ansicht an Genauigkeit.
 
 ## Währungen und Zentralbank (F-14)
