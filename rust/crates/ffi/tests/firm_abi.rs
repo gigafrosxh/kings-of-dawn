@@ -356,17 +356,18 @@ fn open_site_goes_to_the_new_owner() {
     }
 }
 
-/// Write the Firm schema-1 state layout inside the real save container.
-fn save_schema_one(state: kod_firm::FirmState) -> Vec<u8> {
+/// Write a legacy Firm state layout inside the real save container.
+fn save_legacy<const SCHEMA: u32>(state: kod_firm::FirmState) -> Vec<u8> {
     use kod_core::{
         ActorId, CommandError, Decode, DecodeError, Decoder, Domain, Encode, Encoder, SaveFile,
         SimDate, Simulation, TickContext,
     };
+    use kod_firm::Limit;
 
     #[derive(Clone, Debug)]
-    struct LegacyState(kod_firm::FirmState);
+    struct LegacyState<const SCHEMA: u32>(kod_firm::FirmState);
 
-    impl Encode for LegacyState {
+    impl<const SCHEMA: u32> Encode for LegacyState<SCHEMA> {
         fn encode(&self, enc: &mut Encoder) {
             let s = &self.0;
             enc.put(&s.period);
@@ -385,14 +386,27 @@ fn save_schema_one(state: kod_firm::FirmState) -> Vec<u8> {
                 enc.put(&x.workers);
                 enc.put(&x.built);
                 enc.put(&x.batches);
-                enc.put(&x.limit); // Schema 1 had no saved month capacity.
+                if SCHEMA == 3 {
+                    enc.put(&x.capacity);
+                }
+                // v0.15.x only wrote limit tags 0 through 3.
+                enc.put(&x.limit.map(|limit| match limit {
+                    Limit::Capacity => 0u8,
+                    Limit::Labour => 1,
+                    Limit::Inputs => 2,
+                    Limit::Funds => 3,
+                    Limit::Epoch => panic!("Epoch did not exist in this legacy layout"),
+                }));
             }
             enc.put(&s.loans);
             enc.put_len(s.sites.len());
             for (id, x) in &s.sites {
                 enc.put(id);
                 enc.put(&x.labour);
-                enc.put(&x.jobs); // Schema 1 had no site owner.
+                enc.put(&x.jobs);
+                if SCHEMA == 3 {
+                    enc.put(&x.polity);
+                }
             }
             enc.put(&s.prices);
             enc.put(&s.ledger);
@@ -404,29 +418,29 @@ fn save_schema_one(state: kod_firm::FirmState) -> Vec<u8> {
         }
     }
 
-    impl Decode for LegacyState {
+    impl<const SCHEMA: u32> Decode for LegacyState<SCHEMA> {
         fn decode(_: &mut Decoder<'_>) -> Result<Self, DecodeError> {
             unreachable!("legacy fixture only writes saves")
         }
     }
 
-    struct LegacyFirm;
+    struct LegacyFirm<const SCHEMA: u32>;
 
-    impl Domain for LegacyFirm {
+    impl<const SCHEMA: u32> Domain for LegacyFirm<SCHEMA> {
         const SCHEMA_ID: &'static str = "kod.firm";
-        const SCHEMA_VERSION: u32 = 1;
-        type State = LegacyState;
+        const SCHEMA_VERSION: u32 = SCHEMA;
+        type State = LegacyState<SCHEMA>;
         type Command = u8;
         type Event = u8;
         type Query = ();
         type Answer = ();
 
-        fn validate(_: &LegacyState, _: ActorId, _: &u8) -> Result<(), CommandError> {
+        fn validate(_: &Self::State, _: ActorId, _: &u8) -> Result<(), CommandError> {
             unreachable!("no commands in the legacy fixture")
         }
 
         fn apply(
-            _: &mut LegacyState,
+            _: &mut Self::State,
             _: &mut TickContext<'_>,
             _: ActorId,
             _: &u8,
@@ -435,12 +449,54 @@ fn save_schema_one(state: kod_firm::FirmState) -> Vec<u8> {
             unreachable!("no commands in the legacy fixture")
         }
 
-        fn query(_: &LegacyState, _: &()) {}
+        fn query(_: &Self::State, _: &()) {}
     }
 
+    assert!(matches!(SCHEMA, 1 | 3));
     let (year, month) = state.period;
     let date = SimDate::new(year, month, 1).unwrap();
-    SaveFile::write(&Simulation::<LegacyFirm>::new(0, date, LegacyState(state)))
+    SaveFile::write(&Simulation::<LegacyFirm<SCHEMA>>::new(
+        0,
+        date,
+        LegacyState(state),
+    ))
+}
+
+/// #222: v0.15.x saves can still settle a month and are rewritten as schema 4.
+#[test]
+fn schema_three_save_loads_and_settles_deterministically() {
+    use kod_core::SaveFile;
+    use kod_firm::{FirmDomain, seed_fixture};
+
+    let initial = seed_fixture();
+    let legacy = save_legacy::<3>(initial.clone());
+    assert_eq!(SaveFile::parse(&legacy).unwrap().schema_version, 3);
+
+    let run_month = || {
+        let mut h = ptr::null_mut();
+        assert_eq!(
+            unsafe { kod_firm_load(KOD_ABI_VERSION, legacy.as_ptr(), legacy.len(), &mut h) },
+            KodStatus::Ok
+        );
+        let loaded = bytes(|b, c, l| unsafe { kod_firm_save(h, b, c, l) });
+        assert_eq!(
+            SaveFile::load::<FirmDomain>(&loaded).unwrap().state(),
+            &initial
+        );
+
+        assert_eq!(code_of(|c| unsafe { kod_firm_advance_month(h, c) }), 0);
+        let save = bytes(|b, c, l| unsafe { kod_firm_save(h, b, c, l) });
+        unsafe { kod_firm_destroy(h) };
+
+        let file = SaveFile::parse(&save).unwrap();
+        assert_eq!(file.schema_version, 4);
+        let sim = SaveFile::load::<FirmDomain>(&save).unwrap();
+        assert_eq!(sim.state().period, (1936, 5));
+        assert!(sim.state().ledger.len() > initial.ledger.len());
+        (sim.state().clone(), file.state_hash)
+    };
+
+    assert_eq!(run_month(), run_month());
 }
 
 /// #213: a migrated ownerless site must lose its workforce even when a
@@ -471,7 +527,7 @@ fn unrelated_sync_clears_a_schema_one_site_missing_its_settlement() {
 
     let current = bytes(|b, c, l| unsafe { kod_firm_save(h, b, c, l) });
     let sim = SaveFile::load::<FirmDomain>(&current).unwrap();
-    let legacy = save_schema_one(sim.state().clone());
+    let legacy = save_legacy::<1>(sim.state().clone());
     unsafe { kod_firm_destroy(h) };
 
     let mut h = ptr::null_mut();

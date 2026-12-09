@@ -784,7 +784,7 @@ fn commodity_regimes_require_an_id_from_the_market_catalog() {
 }
 
 #[test]
-fn legacy_commodity_id_survives_schema_one_load() {
+fn legacy_commodity_regime_can_be_reapplied_after_schema_one_load() {
     use kod_currency::MonetaryRegime;
 
     let mut state = seed_fixture();
@@ -798,8 +798,35 @@ fn legacy_commodity_id_survives_schema_one_load() {
     let (year, month) = state.period();
     let sim = Simulation::<CurrencyDomain>::new(0, SimDate::new(year, month, 1).unwrap(), state);
     let save = SaveFile::write(&sim);
+    assert_eq!(SaveFile::parse(&save).unwrap().schema_version, 1);
     let restored = Currency::load(&save);
-    let roundtrip = SaveFile::load::<CurrencyDomain>(&restored.save()).unwrap();
+    let before = restored.save();
+    let set_regime = |commodity| {
+        restored.command(|h, out| unsafe {
+            kod_currency_set_regime(
+                h,
+                IKR.as_ptr(),
+                IKR.len(),
+                2,
+                commodity,
+                0,
+                ptr::null(),
+                0,
+                ptr::null(),
+                0,
+                out,
+            )
+        })
+    };
+    assert_eq!(set_regime(u32::MAX), 0);
+    assert_eq!(restored.save(), before);
+    assert_eq!(set_regime(u32::MAX - 1), 3);
+    assert_eq!(
+        kod_currency_last_error_reason(),
+        KodCurrencyErrorReason::CommodityId
+    );
+    assert_eq!(restored.save(), before);
+    let roundtrip = SaveFile::load::<CurrencyDomain>(&before).unwrap();
     assert_eq!(roundtrip.state().bank(currency).unwrap().regime, regime);
     assert_eq!(roundtrip.state(), sim.state());
 }

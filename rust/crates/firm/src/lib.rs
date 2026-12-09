@@ -2354,7 +2354,8 @@ impl Domain for FirmDomain {
     /// 2: sites carry their polity (#194); schema 1 migrates with owner 0.
     /// 3: facilities keep the capacity of the last month (#200); older
     /// schemas migrate with the current machine capacity.
-    const SCHEMA_VERSION: u32 = 3;
+    /// 4: marks the Epoch limit tag already written by v0.16.1 and v0.16.2.
+    const SCHEMA_VERSION: u32 = 4;
     type State = FirmState;
     type Command = FirmCommand;
     type Event = FirmEvent;
@@ -2377,6 +2378,10 @@ impl Domain for FirmDomain {
         state.answer(q)
     }
     fn migrate(from_version: u32, payload: &[u8]) -> Result<FirmState, DecodeError> {
+        if from_version == 3 {
+            // Same layout as schema 4, including existing saves with Epoch.
+            return FirmState::from_canonical_bytes(payload);
+        }
         if from_version != 1 && from_version != 2 {
             return Err(DecodeError::Invalid("no migration path for schema version"));
         }

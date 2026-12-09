@@ -636,19 +636,29 @@ unsafe fn run(
                 Ok(command) => command,
                 Err(status) => return status,
             };
-            let result = match &command {
+            let commodity_to_validate = match &command {
                 CurrencyCommand::Define {
                     regime: MonetaryRegime::Commodity { commodity },
                     ..
+                } => Some(commodity),
+                CurrencyCommand::SetRegime {
+                    currency,
+                    regime: regime @ MonetaryRegime::Commodity { commodity },
+                } if handle
+                    .state
+                    .bank(*currency)
+                    .is_none_or(|bank| bank.regime != *regime) =>
+                {
+                    Some(commodity)
                 }
-                | CurrencyCommand::SetRegime {
-                    regime: MonetaryRegime::Commodity { commodity },
-                    ..
-                } if !handle.commodity_ids.contains(commodity) => {
-                    Err(CommandError::InvalidArgument("commodity ID".into()))
-                }
-                _ => handle.state.execute(&command),
+                _ => None,
             };
+            let result =
+                if commodity_to_validate.is_some_and(|id| !handle.commodity_ids.contains(id)) {
+                    Err(CommandError::InvalidArgument("commodity ID".into()))
+                } else {
+                    handle.state.execute(&command)
+                };
             let code = match result {
                 Ok(events) => {
                     handle.events = events;
@@ -784,7 +794,8 @@ pub unsafe extern "C" fn kod_currency_adopt_barter(
 /// anchor-rate strings apply only to tag 4; unused arguments may be zero.
 /// Rates are UTF-8 decimals with up to nine fractional digits.
 /// In Realism, the core derives metallic and peg parities from market quotes.
-/// Commodity IDs must be in the catalog supplied by `kod_currency_sync_market`.
+/// A change to a commodity regime requires an ID in the catalog supplied by
+/// `kod_currency_sync_market`.
 ///
 /// # Safety
 /// `h` live handle; strings valid for their lengths when non-null; `out_code` null or valid.

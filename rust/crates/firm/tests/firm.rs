@@ -663,8 +663,14 @@ fn realism_stops_early_production_and_replays_across_the_epoch() {
 
     assert_eq!(s.period, (1760, 1));
     let blocked = Simulation::<FirmDomain>::new(0, SimDate::new(1760, 1, 1).unwrap(), s.clone());
-    let restored_blocked = SaveFile::load::<FirmDomain>(&SaveFile::write(&blocked)).unwrap();
+    let blocked_save = SaveFile::write(&blocked);
+    let restored_blocked = SaveFile::load::<FirmDomain>(&blocked_save).unwrap();
     assert_eq!(restored_blocked.state(), &s);
+    let file = SaveFile::parse(&blocked_save).unwrap();
+    assert_eq!(file.schema_version, 4);
+    // v0.16.1 and v0.16.2 already wrote the same Epoch tag under schema 3.
+    let legacy_blocked = Simulation::<FirmDomain>::decode_state(&file.payload, 3).unwrap();
+    assert_eq!(legacy_blocked.state(), &s);
     let resumed = ok(&mut s, C::AdvanceMonth);
     assert!(produced(&resumed, facility).0 > 0);
     assert_ne!(s.facilities[&facility].limit, Some(Limit::Epoch));
