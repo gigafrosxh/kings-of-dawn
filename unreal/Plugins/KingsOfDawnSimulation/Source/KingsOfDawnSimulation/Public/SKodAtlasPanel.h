@@ -12,6 +12,7 @@ class FKodAtlasViewModel;
 class SVerticalBox;
 class UTexture2D;
 struct FSlateBrush;
+enum class EKodCurrencyRegime : uint8;
 
 /** Map click: UV of the clicked point on the whole world map (0..1, v = 0 at 90° N). */
 DECLARE_DELEGATE_OneParam(FOnKodAtlasMapClicked, FVector2D /*UV*/);
@@ -135,6 +136,8 @@ public:
 	/** F-17 firms panel (replaces the side panel in states mode while open). */
 	void SetFirmOpen(bool bOpen);
 	bool IsFirmOpen() const { return bFirm; }
+	void SetCurrencyOpen(bool bOpen);
+	bool IsCurrencyOpen() const { return bCurrency; }
 	/** Visible detail lines of the firms panel, for tests: Unternehmen, Eigentümer, Beschäftigte, Kapazität, Gewinn. */
 	TArray<FText> GetFirmTexts() const;
 	/** Square close button of the editors ("X"); sized to its label (#119). */
@@ -158,7 +161,7 @@ public:
 
 private:
 	void Rebuild();
-	TSharedRef<SWidget> MakeButton(const FText& Label, TFunction<void()> OnClick, bool bActive = false) const;
+	TSharedRef<SWidget> MakeButton(const FText& Label, TFunction<void()> OnClick, bool bActive = false, bool bEnabled = true) const;
 	TSharedRef<SWidget> Section(const FText& Title, const TSharedRef<SWidget>& Body) const;
 	TSharedRef<SWidget> Row(const FText& Label, const FText& Value, bool bWarn = false) const;
 
@@ -243,6 +246,12 @@ private:
 	/** F-17 firms panel: open state. */
 	TSharedRef<SWidget> BuildFirmPanel() const;
 	bool bFirm = false;
+	TSharedRef<SWidget> BuildCurrencyPanel();
+	bool bCurrency = false;
+	enum class ECurrencyAction : uint8 { None, Rate, Regime, Quote, Reserves };
+	ECurrencyAction CurrencyAction = ECurrencyAction::None;
+	TOptional<EKodCurrencyRegime> CurrencyRegime;
+	FText CurrencyInputError;
 	bool bPopDetails = false;
 	bool bPopRegions = false;
 	uint32 PopTarget = 0;

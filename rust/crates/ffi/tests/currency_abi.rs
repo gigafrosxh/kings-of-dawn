@@ -79,6 +79,36 @@ impl Currency {
     fn save(&self) -> Vec<u8> {
         bytes(|buf, cap, len| unsafe { kod_currency_save(self.0, buf, cap, len) })
     }
+
+    fn define_coin(&self, code: &[u8], name: &str) {
+        let coin = KodCurrencyDenomination {
+            amount: 100,
+            kind: 0,
+            obverse: ptr::null(),
+            obverse_len: 0,
+            reverse: ptr::null(),
+            reverse_len: 0,
+        };
+        self.apply(|h, out| unsafe {
+            kod_currency_define(
+                h,
+                code.as_ptr(),
+                code.len(),
+                name.as_ptr(),
+                name.len(),
+                &coin,
+                1,
+                3,
+                0,
+                0,
+                ptr::null(),
+                0,
+                ptr::null(),
+                0,
+                out,
+            )
+        });
+    }
 }
 
 const IKR: &[u8] = b"IKR";
@@ -89,7 +119,7 @@ fn empty_registry_commands_and_save_roundtrip() {
     let h = Currency::sandbox();
     assert_eq!(
         h.view(1),
-        r#"{"period":[1500,7],"mode":1,"polity":1,"currencies":[],"banks":[],"selected":null,"payments":null,"events":[]}"#
+        r#"{"period":[1500,7],"mode":1,"polity":1,"available_bank_regimes":[0,1,2,3,4],"currencies":[],"banks":[],"selected":null,"payments":null,"events":[]}"#
     );
 
     let name = "Krone \"Nord\" \\ Süd";
@@ -144,10 +174,10 @@ fn empty_registry_commands_and_save_roundtrip() {
 
     let save = h.save();
     let snapshot = concat!(
-        r#"{"period":[1500,7],"mode":1,"polity":1,"currencies":[{"code":"IKR","name":"Krone \"Nord\" \\ Süd","#,
+        r#"{"period":[1500,7],"mode":1,"polity":1,"available_bank_regimes":[0,1,2,3,4],"currencies":[{"code":"IKR","name":"Krone \"Nord\" \\ Süd","#,
         r#""denominations":{"100":{"kind":"coin"},"1000":{"kind":"banknote","design":{"obverse":"Berg","reverse":"Brücke"}}}}],"#,
         r#""banks":[{"currency":"IKR","regime":{"kind":"flexible"},"policy_rate_bp":250,"money_supply":1000,"#,
-        r#""circulation_inventory":800,"reserves":[],"quote":{"currency":"IKR","reference_per_unit":1.234567891}}],"#,
+        r#""circulation_inventory":800,"reserves":[],"quote":{"currency":"IKR","reference_per_unit":1.234567891},"can_set_quote":true,"set_quote_reason":null}],"#,
         r#""selected":{"polity":1,"currency":"IKR","regime":{"kind":"flexible"},"balance":200,"#,
         r#""quote":{"currency":"IKR","reference_per_unit":1.234567891}},"payments":null,"events":["#,
     );
@@ -229,6 +259,14 @@ fn errors_use_firm_status_and_message_conventions() {
                 KodStatus::InvalidArgument
             );
             assert_eq!(last_error(), expected);
+            assert_eq!(
+                kod_currency_last_error_reason(),
+                if bad == b"\xff" {
+                    KodCurrencyErrorReason::Unspecified
+                } else {
+                    KodCurrencyErrorReason::CurrencyCode
+                }
+            );
             assert_eq!(code, u32::MAX);
         }
         let rate = b"1.1234567891";
@@ -244,6 +282,10 @@ fn errors_use_firm_status_and_message_conventions() {
             KodStatus::InvalidArgument
         );
         assert_eq!(last_error(), "invalid argument: rate");
+        assert_eq!(
+            kod_currency_last_error_reason(),
+            KodCurrencyErrorReason::Rate
+        );
         assert_eq!(
             kod_currency_set_regime(
                 h.0,
@@ -261,6 +303,10 @@ fn errors_use_firm_status_and_message_conventions() {
             KodStatus::InvalidArgument
         );
         assert_eq!(last_error(), "unknown monetary regime");
+        assert_eq!(
+            kod_currency_last_error_reason(),
+            KodCurrencyErrorReason::Unspecified
+        );
         assert_eq!(
             kod_currency_advance_month(
                 h.0,
@@ -314,6 +360,10 @@ fn errors_use_firm_status_and_message_conventions() {
     );
     assert_eq!(last_error(), "invalid argument: policy rate");
     assert_eq!(
+        kod_currency_last_error_reason(),
+        KodCurrencyErrorReason::PolicyRate
+    );
+    assert_eq!(
         h.command(|h, out| unsafe { kod_currency_adopt(h, 1, SLR.as_ptr(), SLR.len(), out) }),
         4
     );
@@ -326,6 +376,7 @@ fn realism_rejects_manual_quotes() {
     let h = Currency::seed();
     let before = h.view(1);
     assert!(before.contains(r#""mode":0"#));
+    assert!(before.contains(r#""can_set_quote":false,"set_quote_reason":"realism""#));
     assert!(before.contains(r#""selected":{"polity":1,"currency":"IKR""#));
     let rate = b"1.24";
     assert_eq!(
@@ -335,7 +386,108 @@ fn realism_rejects_manual_quotes() {
         1
     );
     assert_eq!(last_error(), "unauthorized");
+    assert_eq!(
+        kod_currency_last_error_reason(),
+        KodCurrencyErrorReason::Unauthorized
+    );
     assert_eq!(h.view(1), before);
+}
+
+#[test]
+fn sandbox_snapshot_and_command_agree_on_fixed_parity() {
+    let h = Currency::sandbox();
+    h.define_coin(IKR, "Eisenkrone");
+    h.define_coin(SLR, "Silberlorbeer");
+    h.apply(|h, out| unsafe {
+        kod_currency_set_reserve(
+            h,
+            IKR.as_ptr(),
+            IKR.len(),
+            2,
+            SLR.as_ptr(),
+            SLR.len(),
+            100,
+            out,
+        )
+    });
+
+    for (regime, value, anchor, parity) in [
+        (0, 2, b"".as_slice(), b"".as_slice()),
+        (1, 3, b"".as_slice(), b"".as_slice()),
+        (4, 0, SLR, b"1".as_slice()),
+    ] {
+        h.apply(|h, out| unsafe {
+            kod_currency_set_regime(
+                h,
+                IKR.as_ptr(),
+                IKR.len(),
+                regime,
+                value,
+                0,
+                anchor.as_ptr(),
+                anchor.len(),
+                parity.as_ptr(),
+                parity.len(),
+                out,
+            )
+        });
+        let view = h.view(1);
+        let (first_bank, _) = view.split_once(r#",{"currency":"SLR","regime":"#).unwrap();
+        assert!(first_bank.contains(r#""can_set_quote":false,"set_quote_reason":"regime_parity""#));
+        assert_eq!(
+            h.command(|h, out| unsafe {
+                kod_currency_set_quote(h, IKR.as_ptr(), IKR.len(), b"1.24".as_ptr(), 4, out)
+            }),
+            4
+        );
+        assert_eq!(
+            kod_currency_last_error_reason(),
+            KodCurrencyErrorReason::RegimeParity
+        );
+    }
+}
+
+#[test]
+fn january_1936_currency_check_fixture_changes_quote_and_books_flows() {
+    let mut h = Currency(ptr::null_mut());
+    assert_eq!(
+        unsafe { kod_currency_create(KOD_ABI_VERSION, 0, 1936, 1, &mut h.0) },
+        KodStatus::Ok
+    );
+    h.define_coin(IKR, "Eisenkrone");
+    h.apply(|h, out| unsafe { kod_currency_adopt(h, 1, IKR.as_ptr(), IKR.len(), out) });
+    h.apply(|h, out| unsafe { kod_currency_set_policy_rate(h, IKR.as_ptr(), IKR.len(), 400, out) });
+    h.apply(|h, out| unsafe {
+        kod_currency_set_reserve(h, IKR.as_ptr(), IKR.len(), 0, ptr::null(), 0, 125000, out)
+    });
+    h.apply(|h, out| unsafe { kod_currency_advance_month(h, 1936, 1, &1, &2500, &-750, 1, out) });
+    let view = h.view(1);
+    assert!(view.starts_with(r#"{"period":[1936,2]"#));
+    assert!(view.contains(r#""quote":{"currency":"IKR","reference_per_unit":1.112}"#));
+    assert!(view.contains(concat!(
+        r#""payments":{"period":[1936,1],"currency":"IKR","trade_balance":2500,"reported_capital":-750,"#,
+        r#""settlement_capital":-1750,"capital_account":-2500,"reserve_change":0,"total":0}"#,
+    )));
+}
+
+#[test]
+fn bank_regimes_in_view_follow_the_realism_era() {
+    for (year, expected) in [
+        (1500, "[0,2]"),
+        (1936, "[0,1,2,3]"),
+        (1950, "[0,1,2,3,4]"),
+        (1972, "[0,2,3,4]"),
+    ] {
+        let mut h = Currency(ptr::null_mut());
+        assert_eq!(
+            unsafe { kod_currency_create(KOD_ABI_VERSION, 0, year, 1, &mut h.0) },
+            KodStatus::Ok
+        );
+        assert!(
+            h.view(1)
+                .contains(&format!(r#""available_bank_regimes":{expected}"#))
+        );
+    }
 }
 
 #[test]
