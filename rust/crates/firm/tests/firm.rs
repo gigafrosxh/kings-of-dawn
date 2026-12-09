@@ -672,6 +672,83 @@ fn realism_stops_early_production_and_replays_across_the_epoch() {
     assert_eq!(s, restored);
 }
 
+/// #221: an epoch-locked facility leaves the local workforce available.
+#[test]
+fn realism_epoch_locked_facility_leaves_workers_and_pays_no_wages() {
+    use kod_core::{ActorId, CommandEnvelope, CommandOutcome, Replay, SimDate, Simulation, Tick};
+
+    let mut s = base_at((1759, 12));
+    ok(
+        &mut s,
+        C::SetSite {
+            settlement: 1,
+            labour: 50,
+            jobs: 50,
+        },
+    );
+    ok(
+        &mut s,
+        C::SetMode {
+            mode: Mode::Sandbox,
+            reason: "Test".into(),
+        },
+    );
+    let steelworks = build(&mut s, 1, 4, 1);
+    ok(
+        &mut s,
+        C::SetMode {
+            mode: Mode::Realism,
+            reason: "Test".into(),
+        },
+    );
+    ok(
+        &mut s,
+        C::Found {
+            id: 2,
+            name: "Kohlezeche".into(),
+            polity: 1,
+            owners: vec![(Party::polity(1), 10_000)],
+            wage: 3,
+        },
+    );
+    let mine = build(&mut s, 2, 1, 1);
+
+    let sim = Simulation::<FirmDomain>::new(0, SimDate::new(1759, 12, 1).unwrap(), s);
+    let mut replay = Replay::new(sim, 1);
+    let actor = ActorId::new(1);
+    replay
+        .submit(CommandEnvelope {
+            actor,
+            sequence: 1,
+            execute_at: Tick(0),
+            command: C::AdvanceMonth,
+        })
+        .unwrap();
+    let report = replay.step();
+    assert_eq!(report.commands, [(actor, 1, CommandOutcome::Applied)]);
+    let (sim, log) = replay.finish();
+    let s = sim.state();
+    assert_eq!(s.facilities[&steelworks].workers, 0);
+    assert_eq!(s.facilities[&steelworks].batches, 0);
+    assert_eq!(s.facilities[&steelworks].limit, Some(Limit::Epoch));
+    assert_eq!(s.facilities[&mine].workers, 50);
+    assert_eq!(produced(&report.events, mine), (1, Limit::Labour));
+    assert_eq!(s.view(1).unwrap().statement.wages, 0);
+    assert_eq!(s.view(2).unwrap().statement.wages, 150);
+    let wages: Vec<_> = s
+        .ledger
+        .iter()
+        .filter(|b| b.kind == BookingKind::Wages)
+        .map(|b| (b.firm, b.units, b.amount))
+        .collect();
+    assert_eq!(wages, [(2, 50, -150)]);
+    assert!(s.check().is_empty(), "{:?}", s.check());
+
+    let replayed = log.verify::<FirmDomain>().unwrap();
+    assert_eq!(replayed.state(), s);
+    assert_eq!(replayed.state_hash(), sim.state_hash());
+}
+
 /// #198: closing is refused when the sale cannot be booked in full.
 #[test]
 fn closing_needs_room_for_the_sale() {
