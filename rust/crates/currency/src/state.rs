@@ -123,6 +123,11 @@ impl CurrencyState {
         self.economy.currencies.get(&code)
     }
 
+    /// Registered currencies, ordered by currency code.
+    pub fn currencies(&self) -> impl Iterator<Item = &Currency> {
+        self.economy.currencies.values()
+    }
+
     /// Read-only central-bank view.
     pub fn bank(&self, currency: CurrencyCode) -> Option<CentralBank> {
         let bank = self.economy.banks.get(&currency)?;
