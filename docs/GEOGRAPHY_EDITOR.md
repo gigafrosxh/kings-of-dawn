@@ -298,3 +298,9 @@ Einschränkungen:
 - Verkaufserlöse, Privatisierungserlöse und Löhne werden nicht in Staatskasse, Märkten oder Haushalten gebucht; Märkte (F-16) liefern nur Preise. Die Entschädigung bei Verstaatlichung zahlt die Staatskasse, die Empfänger (Personen, Belegschaft) haben noch keine Konten. Banken sind externe Kreditgeber ohne eigene Bilanz.
 - Unternehmen werden noch nicht im Spielstand gespeichert (wie Siedlungen); der Rust-Kern speichert und lädt sie (`kod_firm_save`/`_load`, Schema `kod.firm` 3; Saves von v0.15.0 bis v0.15.2 werden migriert).
 - Große Beträge über 2^53 verlieren in der JSON-Ansicht an Genauigkeit.
+
+## Währungen und Zentralbank (F-14)
+
+Der Rust-Kern `kod-currency` (Schema 1) führt Währungen, Notenentwürfe, Zentralbanken und Zahlungsbilanzen je Staat. Er berechnet Monatskurse aus Handels- und Kapitalflüssen, Geldmenge, Leitzins und Reserven. Ein fester Kurs verwendet Devisen der Ankerwährung. Bei Erschöpfung dieser Reserven wechselt die Währung auf einen flexiblen Kurs. Umtausch und Währungsreform buchen beide Währungsseiten im Journal. Eine Union teilt Währung und Zentralbank.
+
+Die Rust-Fixture verwendet fiktive Staaten und Währungen. Die Anbindung von Staaten, Haushalten und Märkten sowie das Editor-Panel folgen separat.
