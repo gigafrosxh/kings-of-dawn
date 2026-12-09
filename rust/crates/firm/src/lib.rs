@@ -248,6 +248,8 @@ tagged_enum!(
         Inputs = 2,
         /// Cash for purchases.
         Funds = 3,
+        /// Recipe is not available in the current realism epoch.
+        Epoch = 4,
     }
 );
 
@@ -1109,6 +1111,13 @@ impl FirmState {
                     return Err(conflict("recipe not yet available in this epoch"));
                 }
                 if self
+                    .sites
+                    .get(&x.settlement)
+                    .is_some_and(|site| !site.open_to(f.polity))
+                {
+                    return Err(conflict("settlement belongs to another polity"));
+                }
+                if self
                     .machine_price(x.recipe, *machines)
                     .is_none_or(|cost| f.cash < cost)
                 {
@@ -1806,11 +1815,20 @@ impl FirmState {
                 .collect();
             for id in own {
                 let x = self.facilities[&id].clone();
+                let r = &self.recipes[&x.recipe];
+                let capacity = u64::from(x.machines) * r.batches_per_machine;
+                if self.mode == Mode::Realism && self.period.0 < r.from_year {
+                    let facility = self.facilities.get_mut(&id).expect("facility");
+                    facility.capacity = capacity;
+                    facility.batches = 0;
+                    facility.limit = Some(Limit::Epoch);
+                    continue;
+                }
                 let (batches, limit) = {
                     let f = &self.firms[&firm];
                     self.plan(&x, f.polity, &f.stock, f.cash)
                 };
-                let r = self.recipes[&x.recipe].clone();
+                let r = r.clone();
                 for (c, n) in &r.inputs {
                     let need = batches * n;
                     let held = self.firms[&firm].stock.get(c).copied().unwrap_or(0);
@@ -1835,7 +1853,7 @@ impl FirmState {
                     }
                 }
                 let f = self.facilities.get_mut(&id).expect("facility");
-                f.capacity = u64::from(f.machines) * self.recipes[&f.recipe].batches_per_machine;
+                f.capacity = capacity;
                 f.batches = batches;
                 f.limit = Some(limit);
                 ev.push(FirmEvent::Produced(id, batches, limit));

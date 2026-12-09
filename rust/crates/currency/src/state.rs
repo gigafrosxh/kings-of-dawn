@@ -1198,6 +1198,8 @@ impl Transaction {
                 .balances
                 .get(Unit::Currency { currency }, Account::MonetaryBase);
             let regime = bank.regime;
+            // Commodity money uses the fiat FX formula until commodity
+            // market prices feed into currency settlement.
             if metallic(regime).is_none() {
                 let net = pressure.get(&currency).copied().unwrap_or(0);
                 let reserves = self

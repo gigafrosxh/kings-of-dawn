@@ -4,7 +4,7 @@
 //! the simulation domain's calendar rules apply when using the kernel.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use kod_core::{CommandError, Fixed, SaveFile, SimDate, Simulation};
@@ -14,6 +14,7 @@ use kod_currency::{
     ReserveAsset,
 };
 
+use super::market::{self, KodMarket};
 use super::polity::{ids, json_str};
 use super::{KodStatus, check_abi, copy_out, guard, set_error, write_out};
 
@@ -21,6 +22,7 @@ use super::{KodStatus, check_abi, copy_out, guard, set_error, write_out};
 /// at a time, and never concurrently with `kod_currency_destroy`.
 pub struct KodCurrency {
     state: CurrencyState,
+    commodity_ids: BTreeSet<u32>,
     events: Vec<CurrencyEvent>,
     poisoned: bool,
 }
@@ -510,6 +512,7 @@ unsafe fn with_handle(
 fn new_handle(state: CurrencyState) -> *mut KodCurrency {
     Box::into_raw(Box::new(KodCurrency {
         state,
+        commodity_ids: BTreeSet::new(),
         events: Vec::new(),
         poisoned: false,
     }))
@@ -592,6 +595,33 @@ pub unsafe extern "C" fn kod_currency_destroy(h: *mut KodCurrency) {
     });
 }
 
+/// Copies the F-16 commodity IDs used to validate new commodity regimes.
+/// Pass a null market to clear the catalog. Refresh after changing the catalog
+/// and after loading a currency save. Existing regimes remain valid on load.
+///
+/// # Safety
+/// `h` live handle; `markets` null or a live market handle not used concurrently.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_currency_sync_market(
+    h: *mut KodCurrency,
+    markets: *mut KodMarket,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_handle(h, |handle| {
+            if markets.is_null() {
+                handle.commodity_ids.clear();
+            } else {
+                match market::read_state(markets, |s| s.commodities.keys().copied().collect()) {
+                    Ok(ids) => handle.commodity_ids = ids,
+                    Err(status) => return status,
+                }
+            }
+            KodStatus::Ok
+        })
+    }
+}
+
 /// # Safety
 /// `h` live handle; `out_code` null or valid for writes.
 unsafe fn run(
@@ -606,7 +636,20 @@ unsafe fn run(
                 Ok(command) => command,
                 Err(status) => return status,
             };
-            let code = match handle.state.execute(&command) {
+            let result = match &command {
+                CurrencyCommand::Define {
+                    regime: MonetaryRegime::Commodity { commodity },
+                    ..
+                }
+                | CurrencyCommand::SetRegime {
+                    regime: MonetaryRegime::Commodity { commodity },
+                    ..
+                } if !handle.commodity_ids.contains(commodity) => {
+                    Err(CommandError::InvalidArgument("commodity ID".into()))
+                }
+                _ => handle.state.execute(&command),
+            };
+            let code = match result {
                 Ok(events) => {
                     handle.events = events;
                     0
@@ -741,6 +784,7 @@ pub unsafe extern "C" fn kod_currency_adopt_barter(
 /// anchor-rate strings apply only to tag 4; unused arguments may be zero.
 /// Rates are UTF-8 decimals with up to nine fractional digits.
 /// In Realism, the core derives metallic and peg parities from market quotes.
+/// Commodity IDs must be in the catalog supplied by `kod_currency_sync_market`.
 ///
 /// # Safety
 /// `h` live handle; strings valid for their lengths when non-null; `out_code` null or valid.

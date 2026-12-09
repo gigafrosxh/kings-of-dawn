@@ -2,6 +2,7 @@
 #include "KodAtlasViewModel.h"
 #include "KodCurrencyRegistry.h"
 #include "KodGeoEditor.h"
+#include "KodMarketRegistry.h"
 #include "KodPolityRegistry.h"
 #include "Misc/AutomationTest.h"
 #include "SKodAtlasPanel.h"
@@ -169,6 +170,13 @@ bool FKodCurrencyUiTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("payments data"), Has(TEXT("Handelsbilanz")) && Has(TEXT("Reserveänderung")));
 
 	const auto Sandbox = MakeShared<FKodCurrencyRegistry>();
+	const auto Markets = MakeShared<FKodMarketRegistry>();
+	if (!TestTrue(TEXT("registered commodity"), Markets->Create()
+		&& Markets->AddCommodity(42, TEXT("Salz"), 0, TEXT("t"), 25, 1)))
+	{
+		return false;
+	}
+	VM->SetMarketRegistry(Markets);
 	if (!TestTrue(TEXT("sandbox"), Sandbox->Create(1500, true)
 		&& Sandbox->CreateCurrency(State, TEXT("IKR"), TEXT("Eisenkrone"))
 		&& Sandbox->CreateCurrency(State + 1, TEXT("SLR"), TEXT("Silberlorbeer"))
@@ -206,6 +214,20 @@ bool FKodCurrencyUiTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	CheckSandboxQuoteLocked(TEXT("Fester Kurs"));
+	if (!Click(TEXT("Warengeld")) || !Enter(TEXT("42")) || !Click(TEXT("Regime übernehmen")))
+	{
+		return false;
+	}
+	const FKodCurrencyPolicy Commodity = Sandbox->View(State).Policy;
+	TestTrue(TEXT("registered commodity accepted"), Commodity.Regime == EKodCurrencyRegime::Commodity && Commodity.Value == 42);
+	if (!Enter(TEXT("43")) || !Click(TEXT("Regime übernehmen")))
+	{
+		return false;
+	}
+	TestTrue(TEXT("unknown commodity rejected in German"),
+		Has(TEXT("Diese Warennummer steht nicht im Warenkatalog. Öffne bei Bedarf zuerst die Märkte.")));
+	const FKodCurrencyPolicy AfterRejection = Sandbox->View(State).Policy;
+	TestTrue(TEXT("registered commodity retained"), AfterRejection.Regime == EKodCurrencyRegime::Commodity && AfterRejection.Value == 42);
 	Panel->SetCurrencyOpen(false);
 	TestFalse(TEXT("panel closed"), Panel->IsCurrencyOpen());
 	return true;

@@ -355,3 +355,140 @@ fn open_site_goes_to_the_new_owner() {
         kod_settlement_destroy(s);
     }
 }
+
+/// Write the Firm schema-1 state layout inside the real save container.
+fn save_schema_one(state: kod_firm::FirmState) -> Vec<u8> {
+    use kod_core::{
+        ActorId, CommandError, Decode, DecodeError, Decoder, Domain, Encode, Encoder, SaveFile,
+        SimDate, Simulation, TickContext,
+    };
+
+    #[derive(Clone, Debug)]
+    struct LegacyState(kod_firm::FirmState);
+
+    impl Encode for LegacyState {
+        fn encode(&self, enc: &mut Encoder) {
+            let s = &self.0;
+            enc.put(&s.period);
+            enc.put(&s.mode);
+            enc.put(&s.recipes);
+            enc.put(&s.firms);
+            enc.put_len(s.facilities.len());
+            for (id, x) in &s.facilities {
+                enc.put(id);
+                enc.put(&x.id);
+                enc.put(&x.firm);
+                enc.put(&x.settlement);
+                enc.put(&x.recipe);
+                enc.put(&x.machines);
+                enc.put(&x.hired);
+                enc.put(&x.workers);
+                enc.put(&x.built);
+                enc.put(&x.batches);
+                enc.put(&x.limit); // Schema 1 had no saved month capacity.
+            }
+            enc.put(&s.loans);
+            enc.put_len(s.sites.len());
+            for (id, x) in &s.sites {
+                enc.put(id);
+                enc.put(&x.labour);
+                enc.put(&x.jobs); // Schema 1 had no site owner.
+            }
+            enc.put(&s.prices);
+            enc.put(&s.ledger);
+            enc.put(&s.ownership_log);
+            enc.put(&s.statements);
+            enc.put(&s.next_facility);
+            enc.put(&s.next_loan);
+            enc.put(&s.mode_log);
+        }
+    }
+
+    impl Decode for LegacyState {
+        fn decode(_: &mut Decoder<'_>) -> Result<Self, DecodeError> {
+            unreachable!("legacy fixture only writes saves")
+        }
+    }
+
+    struct LegacyFirm;
+
+    impl Domain for LegacyFirm {
+        const SCHEMA_ID: &'static str = "kod.firm";
+        const SCHEMA_VERSION: u32 = 1;
+        type State = LegacyState;
+        type Command = u8;
+        type Event = u8;
+        type Query = ();
+        type Answer = ();
+
+        fn validate(_: &LegacyState, _: ActorId, _: &u8) -> Result<(), CommandError> {
+            unreachable!("no commands in the legacy fixture")
+        }
+
+        fn apply(
+            _: &mut LegacyState,
+            _: &mut TickContext<'_>,
+            _: ActorId,
+            _: &u8,
+            _: &mut Vec<u8>,
+        ) {
+            unreachable!("no commands in the legacy fixture")
+        }
+
+        fn query(_: &LegacyState, _: &()) {}
+    }
+
+    let (year, month) = state.period;
+    let date = SimDate::new(year, month, 1).unwrap();
+    SaveFile::write(&Simulation::<LegacyFirm>::new(0, date, LegacyState(state)))
+}
+
+/// #213: a migrated ownerless site must lose its workforce even when a
+/// different polity syncs and the settlement no longer exists.
+#[test]
+fn unrelated_sync_clears_a_schema_one_site_missing_its_settlement() {
+    use kod_core::SaveFile;
+    use kod_firm::FirmDomain;
+
+    let h = create();
+    let mut s = ptr::null_mut();
+    let missing = 999;
+    assert_eq!(
+        unsafe { kod_settlement_create_fixture(KOD_ABI_VERSION, &mut s) },
+        KodStatus::Ok
+    );
+    coal_mine(h);
+    assert_eq!(found(h, 1, 7, &[POLITY], &[7], &[10_000]), 0);
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_set_site(h, missing, 100, 100, c) }),
+        0
+    );
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_build_facility(h, 1, missing, 1, 1, c, ptr::null_mut()) }),
+        0
+    );
+    assert_eq!(code_of(|c| unsafe { kod_firm_advance_month(h, c) }), 0);
+
+    let current = bytes(|b, c, l| unsafe { kod_firm_save(h, b, c, l) });
+    let sim = SaveFile::load::<FirmDomain>(&current).unwrap();
+    let legacy = save_schema_one(sim.state().clone());
+    unsafe { kod_firm_destroy(h) };
+
+    let mut h = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_firm_load(KOD_ABI_VERSION, legacy.as_ptr(), legacy.len(), &mut h) },
+        KodStatus::Ok
+    );
+    assert!(view(h, 7, 1).contains("\"workers\":100,\"batches\":2"));
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_sync_settlement(h, s, 1, c, ptr::null_mut()) }),
+        0
+    );
+    assert!(view(h, 7, 1).contains("{\"settlement\":999,\"labour\":0,\"jobs\":0,\"workforce\":0}"));
+    assert_eq!(code_of(|c| unsafe { kod_firm_advance_month(h, c) }), 0);
+    assert!(view(h, 7, 1).contains("\"workers\":0,\"batches\":0"));
+    unsafe {
+        kod_firm_destroy(h);
+        kod_settlement_destroy(s);
+    }
+}

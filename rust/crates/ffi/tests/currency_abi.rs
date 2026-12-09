@@ -677,3 +677,129 @@ fn load_rejects_pending_commands() {
     assert!(h.is_null());
     assert_eq!(last_error(), "save contains pending currency commands");
 }
+
+#[test]
+fn commodity_regimes_require_an_id_from_the_market_catalog() {
+    use kod_ffi::market::*;
+
+    let h = Currency::sandbox();
+    let mut markets = ptr::null_mut();
+    let id = 77;
+    assert_eq!(
+        unsafe { kod_market_create(KOD_ABI_VERSION, &mut markets) },
+        KodStatus::Ok,
+    );
+    let coin = KodCurrencyDenomination {
+        amount: 100,
+        kind: 0,
+        obverse: ptr::null(),
+        obverse_len: 0,
+        reverse: ptr::null(),
+        reverse_len: 0,
+    };
+    let define = || {
+        h.command(|h, out| unsafe {
+            kod_currency_define(
+                h,
+                IKR.as_ptr(),
+                IKR.len(),
+                b"Krone".as_ptr(),
+                5,
+                &coin,
+                1,
+                2,
+                id,
+                0,
+                ptr::null(),
+                0,
+                ptr::null(),
+                0,
+                out,
+            )
+        })
+    };
+    let set_regime = |kind, commodity| {
+        h.command(|h, out| unsafe {
+            kod_currency_set_regime(
+                h,
+                IKR.as_ptr(),
+                IKR.len(),
+                kind,
+                commodity,
+                0,
+                ptr::null(),
+                0,
+                ptr::null(),
+                0,
+                out,
+            )
+        })
+    };
+    assert_eq!(
+        unsafe { kod_currency_sync_market(h.0, markets) },
+        KodStatus::Ok
+    );
+    let before = h.save();
+    assert_eq!(define(), 3);
+    assert_eq!(
+        kod_currency_last_error_reason(),
+        KodCurrencyErrorReason::CommodityId
+    );
+    assert_eq!(h.save(), before);
+
+    let mut result = u32::MAX;
+    assert_eq!(
+        unsafe {
+            kod_market_add_commodity(
+                markets,
+                id,
+                b"Salz".as_ptr(),
+                4,
+                0,
+                b"t".as_ptr(),
+                1,
+                25,
+                1,
+                &mut result,
+            )
+        },
+        KodStatus::Ok
+    );
+    assert_eq!(result, 0);
+    assert_eq!(
+        unsafe { kod_currency_sync_market(h.0, markets) },
+        KodStatus::Ok
+    );
+    assert_eq!(define(), 0);
+    assert_eq!(set_regime(3, 0), 0);
+    let before = h.save();
+    assert_eq!(set_regime(2, id + 1), 3);
+    assert_eq!(
+        kod_currency_last_error_reason(),
+        KodCurrencyErrorReason::CommodityId
+    );
+    assert_eq!(h.save(), before);
+    assert_eq!(set_regime(2, id), 0);
+    unsafe { kod_market_destroy(markets) };
+}
+
+#[test]
+fn legacy_commodity_id_survives_schema_one_load() {
+    use kod_currency::MonetaryRegime;
+
+    let mut state = seed_fixture();
+    let currency = CurrencyCode::new(*b"IKR").unwrap();
+    let regime = MonetaryRegime::Commodity {
+        commodity: u32::MAX,
+    };
+    state
+        .execute(&CurrencyCommand::SetRegime { currency, regime })
+        .unwrap();
+    let (year, month) = state.period();
+    let sim = Simulation::<CurrencyDomain>::new(0, SimDate::new(year, month, 1).unwrap(), state);
+    let save = SaveFile::write(&sim);
+    let restored = Currency::load(&save);
+    let roundtrip = SaveFile::load::<CurrencyDomain>(&restored.save()).unwrap();
+    assert_eq!(roundtrip.state().bank(currency).unwrap().regime, regime);
+    assert_eq!(roundtrip.state(), sim.state());
+}

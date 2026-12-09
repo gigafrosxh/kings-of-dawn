@@ -598,6 +598,80 @@ fn realism_blocks_expanding_an_early_facility() {
     ok(&mut s, invest);
 }
 
+#[test]
+fn invest_rejects_a_site_transferred_to_another_polity() {
+    let mut s = base();
+    let facility = build(&mut s, 1, 1, 1);
+    let transfer = |polity| C::SetSiteOf {
+        settlement: 1,
+        polity,
+        labour: 100,
+        jobs: 100,
+    };
+    ok(&mut s, transfer(2));
+    let before = s.clone();
+    let invest = C::Invest {
+        facility,
+        machines: 1,
+    };
+    assert_eq!(
+        s.execute(&invest),
+        Err(CommandError::Conflict(
+            "settlement belongs to another polity".into()
+        )),
+    );
+    assert_eq!(s, before);
+    ok(&mut s, transfer(1));
+    ok(&mut s, invest);
+    assert_eq!(s.facilities[&facility].machines, 2);
+}
+
+#[test]
+fn realism_stops_early_production_and_replays_across_the_epoch() {
+    use kod_core::{SaveFile, SimDate, Simulation};
+
+    let mut s = base_at((1759, 11));
+    let set_mode = |mode| C::SetMode {
+        mode,
+        reason: "Test".into(),
+    };
+    ok(&mut s, set_mode(Mode::Sandbox));
+    let facility = build(&mut s, 1, 4, 1);
+    assert!(produced(&ok(&mut s, C::AdvanceMonth), facility).0 > 0);
+    assert!(sum(&s, 1, BookingKind::Purchase) < 0);
+    assert!(sum(&s, 1, BookingKind::Sale) > 0);
+    ok(&mut s, set_mode(Mode::Realism));
+
+    let sim = Simulation::<FirmDomain>::new(0, SimDate::new(1759, 12, 1).unwrap(), s.clone());
+    let mut restored = SaveFile::load::<FirmDomain>(&SaveFile::write(&sim))
+        .unwrap()
+        .state()
+        .clone();
+    let before = s.ledger.len();
+    let stock = s.firms[&1].stock.clone();
+    let stopped = ok(&mut s, C::AdvanceMonth);
+    assert_eq!(stopped, ok(&mut restored, C::AdvanceMonth));
+    assert_eq!(s, restored);
+    assert_eq!(s.facilities[&facility].batches, 0);
+    assert_eq!(s.facilities[&facility].limit, Some(Limit::Epoch));
+    assert_eq!(s.firms[&1].stock, stock);
+    assert!(
+        s.ledger[before..]
+            .iter()
+            .all(|b| { !matches!(b.kind, BookingKind::Purchase | BookingKind::Sale) })
+    );
+
+    assert_eq!(s.period, (1760, 1));
+    let blocked = Simulation::<FirmDomain>::new(0, SimDate::new(1760, 1, 1).unwrap(), s.clone());
+    let restored_blocked = SaveFile::load::<FirmDomain>(&SaveFile::write(&blocked)).unwrap();
+    assert_eq!(restored_blocked.state(), &s);
+    let resumed = ok(&mut s, C::AdvanceMonth);
+    assert!(produced(&resumed, facility).0 > 0);
+    assert_ne!(s.facilities[&facility].limit, Some(Limit::Epoch));
+    assert_eq!(resumed, ok(&mut restored, C::AdvanceMonth));
+    assert_eq!(s, restored);
+}
+
 /// #198: closing is refused when the sale cannot be booked in full.
 #[test]
 fn closing_needs_room_for_the_sale() {

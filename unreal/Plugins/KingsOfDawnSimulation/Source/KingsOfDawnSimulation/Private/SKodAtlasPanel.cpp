@@ -4747,9 +4747,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildFirmPanel() const
 		{
 			const uint32 Id = F.Id;
 			const uint64 Fewer = F.Hired > 10 ? F.Hired - 10 : 0, More = FMath::Min(F.Hired + 10, F.Jobs);
+			const FText Limit = R::LimitText(F.Limit, V.FindRecipe(F.Recipe));
 			Box->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("FirmFacName", "{0} in {1}"), RecipeName(F.Recipe), PlaceName(F.Settlement)),
 				FText::Format(LOCTEXT("FirmFacRow", "{0} {0}|plural(one=Maschine,other=Maschinen) · {1} von {2} Arbeitern (Stellen {6}) · {3} von {4} Chargen · {5}"),
-					FText::AsNumber(F.Machines), FText::AsNumber(F.Workers), FText::AsNumber(F.Jobs), FText::AsNumber(F.Batches), FText::AsNumber(F.Capacity), R::LimitText(F.Limit), FText::AsNumber(F.Hired)),
+					FText::AsNumber(F.Machines), FText::AsNumber(F.Workers), FText::AsNumber(F.Jobs), FText::AsNumber(F.Batches), FText::AsNumber(F.Capacity), Limit, FText::AsNumber(F.Hired)),
 				F.Limit > 0)];
 			Box->AddSlot().AutoHeight().Padding(0.f, 1.f)
 			[
@@ -5297,9 +5298,9 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCurrencyPanel()
 					AnchorRate = AddInput(LOCTEXT("CurrencyAnchorRate", "Ankerwährung je Währungseinheit"), Data.Policy.AnchorRate.Replace(TEXT("."), TEXT(",")));
 				}
 			}
-			auto ApplyRegime = [this, WithRegistry, Code, Selected, Value, Anchor, AnchorRate](EKodCurrencyReserve Metal)
+			auto ApplyRegime = [this, Weak, WithRegistry, Code, Selected, Value, Anchor, AnchorRate](EKodCurrencyReserve Metal)
 			{
-				return WithRegistry([this, Code, Selected, Value, Anchor, AnchorRate, Metal](FKodCurrencyRegistry& Registry)
+				return WithRegistry([this, Weak, Code, Selected, Value, Anchor, AnchorRate, Metal](FKodCurrencyRegistry& Registry)
 				{
 					FKodCurrencyPolicy Policy;
 					Policy.Regime = Selected;
@@ -5319,7 +5320,8 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCurrencyPanel()
 					{
 						Policy.AnchorRate = KodCurrencyDecimal(AnchorRate.ToSharedRef());
 					}
-					Registry.SetRegime(Code, Policy);
+					const TSharedPtr<FKodAtlasViewModel> Model = Weak.Pin();
+					Registry.SetRegime(Code, Policy, Model ? Model->GetMarketRegistry() : nullptr);
 				});
 			};
 			if (bMetal)

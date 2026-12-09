@@ -1,6 +1,7 @@
 #include "KodCurrencyRegistry.h"
 
 #include "Dom/JsonObject.h"
+#include "KodMarketRegistry.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "kod_ffi.h"
@@ -23,7 +24,7 @@ namespace
 		case KOD_CURRENCY_ERROR_REASON_REGIME_PARITY: return LOCTEXT("RegimeParity", "Das Währungsregime legt den Kurs über seine Parität fest.");
 		case KOD_CURRENCY_ERROR_REASON_REGIME_UNAVAILABLE: return LOCTEXT("RegimeUnavailable", "Dieses Währungsregime ist in der aktuellen Epoche nicht verfügbar.");
 		case KOD_CURRENCY_ERROR_REASON_METAL_PARITY: return LOCTEXT("BadMetalParity", "Das Reservemetall oder seine Parität ist ungültig.");
-		case KOD_CURRENCY_ERROR_REASON_COMMODITY_ID: return LOCTEXT("BadCommodity", "Die Warennummer ist ungültig.");
+		case KOD_CURRENCY_ERROR_REASON_COMMODITY_ID: return LOCTEXT("BadCommodity", "Diese Warennummer steht nicht im Warenkatalog. Öffne bei Bedarf zuerst die Märkte.");
 		case KOD_CURRENCY_ERROR_REASON_PEG_POLICY: return LOCTEXT("BadPeg", "Ankerwährung oder Ankerparität sind ungültig.");
 		case KOD_CURRENCY_ERROR_REASON_PEG_RESERVES: return LOCTEXT("PegReserves", "Ein fester Kurs erfordert Devisenreserven in der Ankerwährung.");
 		case KOD_CURRENCY_ERROR_REASON_RESERVE_AMOUNT: return LOCTEXT("BadReserveAmount", "Der Reservebetrag liegt außerhalb des zulässigen Bereichs.");
@@ -322,8 +323,16 @@ bool FKodCurrencyRegistry::CreateCurrency(uint32 Polity, const FString& Code, co
 	return Finish(static_cast<EKodStatus>(Adopted), Result);
 }
 
-bool FKodCurrencyRegistry::SetRegime(const FString& Code, const FKodCurrencyPolicy& Policy)
+bool FKodCurrencyRegistry::SetRegime(const FString& Code, const FKodCurrencyPolicy& Policy, const FKodMarketRegistry* Markets)
 {
+	if (Policy.Regime == EKodCurrencyRegime::Commodity)
+	{
+		const KodStatus Synced = kod_currency_sync_market(Handle, Markets ? Markets->GetHandle() : nullptr);
+		if (Synced != KOD_STATUS_OK)
+		{
+			return Finish(static_cast<EKodStatus>(Synced), 0);
+		}
+	}
 	const FCurrencyUtf8 Id(Code), Anchor(Policy.Anchor), Rate(Policy.AnchorRate);
 	uint32 Result = 0;
 	const KodStatus Status = kod_currency_set_regime(Handle, Id.Data(), Id.Num(), static_cast<uint8>(Policy.Regime),

@@ -309,4 +309,6 @@ In der Atlasansicht öffnet **Staaten → Währung** das Panel **Währung & Zent
 
 Im Realismus leitet der Kern die Metall- und Goldparität aus dem unabhängigen Marktkurs ab. Das Panel zeigt die gültige Parität sowie die Kursfreigabe und ihren Sperrgrund aus dem Snapshot. Beträge wie `1.250,50` lassen sich mit Tausenderpunkten eingeben.
 
+**Einschränkungen:** Der Kurs von Warengeld wird derzeit wie bei flexiblem Fiatgeld berechnet. Für eine Bindung an den Warenpreis fehlen die Marktdaten in der Währungsabrechnung. Neue Warengeld-Regime erfordern eine Warennummer aus dem F‑16-Katalog, den das Spiel beim Öffnen der ersten Märkte befüllt. Ältere Spielstände mit einer unbekannten, von null verschiedenen Warennummer bleiben ladbar und verwenden dieselbe Kursberechnung.
+
 UI-Smoke-Test ist `KingsOfDawn.Currency.EditorUi`. Die Paketprüfung `-KodAtlasView -KodAtlasYear=1936 -KodAtlasMode=states -KodCurrencyCheck` legt bei Bedarf einen Prüfstaat an, richtet die fiktive Währung IKR ein, setzt Leitzins und Goldreserven und schließt Januar mit vorgegebenen Handels- und Kapitalflüssen ab. Sie prüft den Februarkurs von 1,112 und die Januar-Zahlungsbilanz. Einrichtungsfehler und Abweichungen erzeugen einen Warnlog.
