@@ -1049,3 +1049,37 @@ fn commodity_money_is_available_before_fiat_and_can_settle_trade() {
     assert_eq!(state.view(1).unwrap().regime, regime);
     assert_eq!(state.payments(1).unwrap().total(), 0);
 }
+
+#[test]
+fn commodity_and_fiat_quotes_follow_the_same_monthly_formula() {
+    let mut commodity = CurrencyState::new(Mode::Realism, (1936, 1)).unwrap();
+    let mut fiat = commodity.clone();
+    for (state, regime) in [
+        (&mut commodity, R::Commodity { commodity: 1 }),
+        (&mut fiat, R::Flexible),
+    ] {
+        ok(state, definition(ikr(), regime));
+        ok(
+            state,
+            C::Adopt {
+                polity: 1,
+                currency: ikr(),
+            },
+        );
+        ok(
+            state,
+            C::AdjustSupply {
+                currency: ikr(),
+                change: 100_000,
+            },
+        );
+        month(state, &[]);
+    }
+    for flows in [[(1, 8_000, 0)], [(1, -6_000, 1_000)]] {
+        let before = price(&fiat, ikr());
+        month(&mut commodity, &flows);
+        month(&mut fiat, &flows);
+        assert_ne!(price(&fiat, ikr()), before);
+        assert_eq!(commodity.quote(ikr()), fiat.quote(ikr()));
+    }
+}

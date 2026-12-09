@@ -1654,6 +1654,16 @@ enum KodStatus kod_currency_create_fixture(uint32_t abi_version, struct KodCurre
 void kod_currency_destroy(struct KodCurrency *h);
 
 /**
+ * Copies the F-16 commodity IDs used to validate new commodity regimes.
+ * Pass a null market to clear the catalog. Refresh after changing the catalog
+ * and after loading a currency save. Existing regimes remain valid on load.
+ *
+ * # Safety
+ * `h` live handle; `markets` null or a live market handle not used concurrently.
+ */
+enum KodStatus kod_currency_sync_market(struct KodCurrency *h, struct KodMarket *markets);
+
+/**
  * Registers a currency with zero money and reserves. The currency code is
  * three uppercase ASCII letters. See `kod_currency_set_regime` for tags.
  * Realism derives an initial metallic parity from the starting quote of one.
@@ -1711,6 +1721,7 @@ enum KodStatus kod_currency_adopt_barter(struct KodCurrency *h,
  * anchor-rate strings apply only to tag 4; unused arguments may be zero.
  * Rates are UTF-8 decimals with up to nine fractional digits.
  * In Realism, the core derives metallic and peg parities from market quotes.
+ * Commodity IDs must be in the catalog supplied by `kod_currency_sync_market`.
  *
  * # Safety
  * `h` live handle; strings valid for their lengths when non-null; `out_code` null or valid.

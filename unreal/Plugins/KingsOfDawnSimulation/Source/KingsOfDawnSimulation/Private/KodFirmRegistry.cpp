@@ -342,7 +342,10 @@ bool FKodFirmRegistry::Finish(EKodStatus Status, const uint32& Code)
 {
 	if (Status != EKodStatus::Ok || Code != 0)
 	{
-		const FText Why = FText::FromString(FKodSimulationHandle::LastError());
+		const FString Reason = FKodSimulationHandle::LastError();
+		const FText Why = Reason == TEXT("conflict: settlement belongs to another polity")
+			? LOCTEXT("ForeignSettlement", "Die Siedlung gehört zu einem anderen Staat.")
+			: FText::FromString(Reason);
 		Message = Code == 1 ? FText::Format(LOCTEXT("Unauthorized", "Nicht erlaubt: {0}"), Why)
 			: Code == 4 ? FText::Format(LOCTEXT("Conflict", "Konflikt: {0}"), Why)
 			: FText::Format(LOCTEXT("Rejected", "Abgelehnt: {0}"), Why);
@@ -697,7 +700,7 @@ FText FKodFirmRegistry::KindName(uint8 Kind)
 	}
 }
 
-FText FKodFirmRegistry::LimitText(int32 Limit)
+FText FKodFirmRegistry::LimitText(int32 Limit, const FKodRecipeInfo* Recipe)
 {
 	switch (Limit)
 	{
@@ -705,6 +708,11 @@ FText FKodFirmRegistry::LimitText(int32 Limit)
 	case 1: return LOCTEXT("LLabour", "begrenzt durch Arbeitskräfte");
 	case 2: return LOCTEXT("LInputs", "begrenzt durch Vorprodukte");
 	case 3: return LOCTEXT("LFunds", "begrenzt durch Kasse");
+	case 4:
+		return Recipe
+			? FText::Format(LOCTEXT("LEpochYear", "Rezept erst ab {0} verfügbar (Realismus)"),
+				FText::AsNumber(Recipe->FromYear, &FNumberFormattingOptions::DefaultNoGrouping()))
+			: LOCTEXT("LEpoch", "Rezept in dieser Epoche nicht verfügbar (Realismus)");
 	default: return LOCTEXT("LNone", "noch nicht produziert");
 	}
 }

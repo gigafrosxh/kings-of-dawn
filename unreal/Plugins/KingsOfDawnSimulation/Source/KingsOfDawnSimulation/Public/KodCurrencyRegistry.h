@@ -4,6 +4,7 @@
 #include "KodSimulationHandle.h"
 
 struct KodCurrency;
+class FKodMarketRegistry;
 
 // Tags from kod_ffi.h.
 enum class EKodCurrencyRegime : uint8
@@ -78,7 +79,7 @@ public:
 	FKodCurrencyView View(uint32 Polity) const;
 
 	bool CreateCurrency(uint32 Polity, const FString& Code, const FString& Name);
-	bool SetRegime(const FString& Code, const FKodCurrencyPolicy& Policy);
+	bool SetRegime(const FString& Code, const FKodCurrencyPolicy& Policy, const FKodMarketRegistry* Markets = nullptr);
 	bool SetPolicyRate(const FString& Code, uint16 RateBp);
 	bool SetReserve(const FString& Code, EKodCurrencyReserve Asset, const FString& AssetCurrency, int64 Amount);
 	bool SetQuote(const FString& Code, const FString& Rate);

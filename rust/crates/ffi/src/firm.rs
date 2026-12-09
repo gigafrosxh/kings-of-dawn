@@ -7,8 +7,8 @@
 //!
 //! Stable tags: party kinds 0..=4 (polity, person, workers, market, bank;
 //! workers and market use id 0); firm kinds 0..=3 (state, private,
-//! cooperative, mixed); status 0..=1 (active, insolvent); limits 0..=3
-//! (capacity, labour, inputs, funds); booking kinds 0..=11 (capital,
+//! cooperative, mixed); status 0..=1 (active, insolvent); limits 0..=4
+//! (capacity, labour, inputs, funds, epoch); booking kinds 0..=11 (capital,
 //! purchase, sale, wages, interest, loan, repayment, investment, liquidation,
 //! settlement, write-off, payout); availability 0..=3 (available, epoch,
 //! funds, insolvent); modes 0..=1 (realism, sandbox).
@@ -708,79 +708,61 @@ pub unsafe extern "C" fn kod_firm_sync_settlement(
     // SAFETY: forwarded caller contract.
     unsafe {
         with_handle(h, |c| {
-            let sites = try_status!(settlement::read_state(settlements, |s| {
-                s.settlements
+            let state = c.sim.state();
+            let (count, commands) = try_status!(settlement::read_state(settlements, |s| {
+                let site_of = |x: &kod_settlement::Settlement| FirmCommand::SetSiteOf {
+                    settlement: x.id,
+                    polity: x.polity,
+                    labour: labour_of(x.population),
+                    jobs: industry_jobs(s, x.id),
+                };
+                let mut commands: Vec<_> = s
+                    .settlements
                     .values()
                     .filter(|x| x.polity == polity)
-                    .map(|x| (x.id, labour_of(x.population), industry_jobs(s, x.id)))
-                    .collect::<Vec<_>>()
-            }));
-            let count = sites.len() as u32;
-            // #194: sites the polity used (its facilities' settlements and
-            // sites assigned to it) that are no longer its settlements go to
-            // their current owner with that owner's figures; a settlement
-            // that no longer exists offers no workers.
-            let state = c.sim.state();
-            let gone: std::collections::BTreeSet<u32> = state
-                .facilities
-                .values()
-                .filter(|x| state.firms.get(&x.firm).is_some_and(|f| f.polity == polity))
-                .map(|x| x.settlement)
-                .chain(
-                    state
-                        .sites
-                        .iter()
-                        .filter(|(_, x)| x.polity == polity)
-                        .map(|(id, _)| *id),
-                )
-                .filter(|s| !sites.iter().any(|(id, _, _)| id == s))
-                .collect();
-            let moved = try_status!(settlement::read_state(settlements, |s| {
-                gone.iter()
-                    .map(|id| match s.settlements.get(id) {
-                        Some(x) => FirmCommand::SetSiteOf {
-                            settlement: *id,
-                            polity: x.polity,
-                            labour: labour_of(x.population),
-                            jobs: industry_jobs(s, *id),
-                        },
-                        None => FirmCommand::SetSite {
-                            settlement: *id,
-                            labour: 0,
-                            jobs: 0,
-                        },
-                    })
-                    // #208: sites open to every polity (schema 1 saves) whose
-                    // settlement now belongs to another polity go to that owner.
+                    .map(site_of)
+                    .collect();
+                let count = commands.len() as u32;
+
+                // Follow transferred sites and clear labour at every missing
+                // settlement, including unassigned sites from schema 1 saves.
+                let gone: std::collections::BTreeSet<_> = state
+                    .facilities
+                    .values()
+                    .filter(|x| state.firms.get(&x.firm).is_some_and(|f| f.polity == polity))
+                    .map(|x| x.settlement)
                     .chain(
                         state
                             .sites
                             .iter()
-                            .filter(|(id, x)| x.polity == 0 && !gone.contains(id))
-                            .filter_map(|(id, _)| {
-                                let x = s.settlements.get(id)?;
-                                (x.polity != polity && x.polity != 0).then(|| {
-                                    FirmCommand::SetSiteOf {
-                                        settlement: *id,
-                                        polity: x.polity,
-                                        labour: labour_of(x.population),
-                                        jobs: industry_jobs(s, *id),
-                                    }
-                                })
-                            }),
+                            .filter(|(id, x)| x.polity == polity || !s.settlements.contains_key(id))
+                            .map(|(id, _)| *id),
                     )
-                    .collect::<Vec<_>>()
+                    .filter(|id| s.settlements.get(id).is_none_or(|x| x.polity != polity))
+                    .collect();
+                commands.extend(gone.iter().map(|id| match s.settlements.get(id) {
+                    Some(x) => site_of(x),
+                    None => FirmCommand::SetSite {
+                        settlement: *id,
+                        labour: 0,
+                        jobs: 0,
+                    },
+                }));
+
+                // #208: assign legacy open sites to their actual owner too.
+                commands.extend(
+                    s.settlements
+                        .values()
+                        .filter(|x| {
+                            x.polity != polity
+                                && x.polity != 0
+                                && !gone.contains(&x.id)
+                                && state.sites.get(&x.id).is_some_and(|site| site.polity == 0)
+                        })
+                        .map(site_of),
+                );
+                (count, commands)
             }));
-            let commands = sites
-                .into_iter()
-                .map(|(settlement, labour, jobs)| FirmCommand::SetSiteOf {
-                    settlement,
-                    polity,
-                    labour,
-                    jobs,
-                })
-                .chain(moved)
-                .collect();
             let code = try_status!(submit_all(c, commands));
             let status = finish(out_code, code);
             if !out_count.is_null() {

@@ -71,7 +71,7 @@ struct KINGSOFDAWNSIMULATION_API FKodFacilityInfo
 	uint64 Batches = 0;
 	/** Machine capacity of the last month (#200); Capacity is the current one. */
 	uint64 MonthCapacity = 0;
-	/** -1 before the first month; else capacity, labour, inputs, funds. */
+	/** -1 before the first month; else capacity, labour, inputs, funds, epoch. */
 	int32 Limit = -1;
 };
 
@@ -205,7 +205,7 @@ public:
 	void SetPlace(uint32 Settlement);
 
 	static FText KindName(uint8 Kind);
-	static FText LimitText(int32 Limit);
+	static FText LimitText(int32 Limit, const FKodRecipeInfo* Recipe);
 	static FText AvailabilityText(uint8 Availability);
 	static FText BookingName(uint8 Kind);
 	static FText PartyText(const FKodParty& Party);
