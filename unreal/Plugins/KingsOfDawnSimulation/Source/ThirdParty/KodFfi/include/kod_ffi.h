@@ -146,6 +146,12 @@ typedef struct KodBudget KodBudget;
 typedef struct KodConstitution KodConstitution;
 
 /**
+ * Opaque currency registry handle. A handle is not thread-safe: one thread
+ * at a time, and never concurrently with `kod_currency_destroy`.
+ */
+typedef struct KodCurrency KodCurrency;
+
+/**
  * Opaque firm registry handle.
  */
 typedef struct KodFirm KodFirm;
@@ -407,6 +413,19 @@ typedef struct KodConstitutionChange {
    */
   size_t body_len;
 } KodConstitutionChange;
+
+/**
+ * One denomination passed to `kod_currency_define`. Kind 0 is a coin,
+ * kind 1 a banknote. Artwork strings apply only to banknotes.
+ */
+typedef struct KodCurrencyDenomination {
+  int64_t amount;
+  uint8_t kind;
+  const uint8_t *obverse;
+  size_t obverse_len;
+  const uint8_t *reverse;
+  size_t reverse_len;
+} KodCurrencyDenomination;
 
 /**
  * One clause of a law.
@@ -1569,6 +1588,269 @@ enum KodStatus kod_constitution_load(uint32_t abi_version,
                                      const uint8_t *data,
                                      size_t len,
                                      struct KodConstitution **out);
+
+/**
+ * Creates an empty registry with the given first period and mode
+ * (0 realism, 1 sandbox).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_currency_create(uint32_t abi_version,
+                                   uint8_t mode,
+                                   int32_t year,
+                                   uint8_t month,
+                                   struct KodCurrency **out);
+
+/**
+ * Creates a registry with the deterministic `kod-currency` seed fixture
+ * (realism, January 1950, IKR and SLR).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_currency_create_fixture(uint32_t abi_version, struct KodCurrency **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_currency_destroy(struct KodCurrency *h);
+
+/**
+ * Registers a currency with zero money and reserves. The currency code is
+ * three uppercase ASCII letters. See `kod_currency_set_regime` for tags.
+ * For all currency commands, `out_code` receives 0 if applied or the
+ * domain rejection code (1 unauthorized, 2 unknown target, 3 invalid
+ * argument, 4 conflict) when the ABI status is OK.
+ *
+ * # Safety
+ * `h` live handle; strings and denomination array (including banknote
+ * strings) valid for their lengths when non-null; `out_code` null or valid.
+ */
+enum KodStatus kod_currency_define(struct KodCurrency *h,
+                                   const uint8_t *currency,
+                                   size_t currency_len,
+                                   const uint8_t *name,
+                                   size_t name_len,
+                                   const struct KodCurrencyDenomination *denominations,
+                                   size_t denomination_count,
+                                   uint8_t regime_kind,
+                                   uint32_t regime_value,
+                                   uint8_t metal_asset,
+                                   const uint8_t *anchor,
+                                   size_t anchor_len,
+                                   const uint8_t *anchor_per_unit,
+                                   size_t anchor_per_unit_len,
+                                   uint32_t *out_code);
+
+/**
+ * Adopts a currency for a new or barter polity.
+ *
+ * # Safety
+ * `h` live handle; string valid for its length when non-null; `out_code` null or valid.
+ */
+enum KodStatus kod_currency_adopt(struct KodCurrency *h,
+                                  uint32_t polity,
+                                  const uint8_t *currency,
+                                  size_t currency_len,
+                                  uint32_t *out_code);
+
+/**
+ * Enters barter while retaining existing wallet holdings.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_currency_adopt_barter(struct KodCurrency *h,
+                                         uint32_t polity,
+                                         uint32_t *out_code);
+
+/**
+ * Changes monetary regime. Tags: 0 metal, 1 gold standard, 2 commodity,
+ * 3 flexible, 4 peg, 5 union, 6 barter. `regime_value` is units per
+ * reserve for 0 or 1, or a commodity ID for 2. `metal_asset` is 0 for
+ * gold or 1 for silver and applies only to tag 0. The anchor and
+ * anchor-rate strings apply only to tag 4; unused arguments may be zero.
+ * Rates are UTF-8 decimals with up to nine fractional digits.
+ *
+ * # Safety
+ * `h` live handle; strings valid for their lengths when non-null; `out_code` null or valid.
+ */
+enum KodStatus kod_currency_set_regime(struct KodCurrency *h,
+                                       const uint8_t *currency,
+                                       size_t currency_len,
+                                       uint8_t regime_kind,
+                                       uint32_t regime_value,
+                                       uint8_t metal_asset,
+                                       const uint8_t *anchor,
+                                       size_t anchor_len,
+                                       const uint8_t *anchor_per_unit,
+                                       size_t anchor_per_unit_len,
+                                       uint32_t *out_code);
+
+/**
+ * Sets annual policy interest in basis points.
+ *
+ * # Safety
+ * `h` live handle; string valid for its length when non-null; `out_code` null or valid.
+ */
+enum KodStatus kod_currency_set_policy_rate(struct KodCurrency *h,
+                                            const uint8_t *currency,
+                                            size_t currency_len,
+                                            uint16_t rate_bp,
+                                            uint32_t *out_code);
+
+/**
+ * Sets a reserve holding in reference hundredths. Assets are 0 gold,
+ * 1 silver, 2 foreign exchange (requires `asset_currency`).
+ *
+ * # Safety
+ * `h` live handle; strings valid for their lengths when non-null; `out_code` null or valid.
+ */
+enum KodStatus kod_currency_set_reserve(struct KodCurrency *h,
+                                        const uint8_t *currency,
+                                        size_t currency_len,
+                                        uint8_t asset_kind,
+                                        const uint8_t *asset_currency,
+                                        size_t asset_currency_len,
+                                        int64_t amount,
+                                        uint32_t *out_code);
+
+/**
+ * Issues or retires currency in circulation inventory (signed hundredths).
+ *
+ * # Safety
+ * `h` live handle; string valid for its length when non-null; `out_code` null or valid.
+ */
+enum KodStatus kod_currency_adjust_supply(struct KodCurrency *h,
+                                          const uint8_t *currency,
+                                          size_t currency_len,
+                                          int64_t change,
+                                          uint32_t *out_code);
+
+/**
+ * Allocates domestic hundredths from circulation inventory to a polity.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_currency_allocate(struct KodCurrency *h,
+                                     uint32_t polity,
+                                     int64_t amount,
+                                     uint32_t *out_code);
+
+/**
+ * Sets a sandbox market quote from a UTF-8 decimal in reference units per unit.
+ *
+ * # Safety
+ * `h` live handle; strings valid for their lengths when non-null; `out_code` null or valid.
+ */
+enum KodStatus kod_currency_set_quote(struct KodCurrency *h,
+                                      const uint8_t *currency,
+                                      size_t currency_len,
+                                      const uint8_t *reference_per_unit,
+                                      size_t reference_per_unit_len,
+                                      uint32_t *out_code);
+
+/**
+ * Converts a polity's holdings at current quotes. Amount is in source hundredths.
+ *
+ * # Safety
+ * `h` live handle; strings valid for their lengths when non-null; `out_code` null or valid.
+ */
+enum KodStatus kod_currency_exchange(struct KodCurrency *h,
+                                     uint32_t polity,
+                                     const uint8_t *from,
+                                     size_t from_len,
+                                     const uint8_t *to,
+                                     size_t to_len,
+                                     int64_t amount,
+                                     uint32_t *out_code);
+
+/**
+ * Redenominates domestic holdings at a statutory rate (UTF-8 decimal,
+ * successor units per old unit).
+ *
+ * # Safety
+ * `h` live handle; strings valid for their lengths when non-null; `out_code` null or valid.
+ */
+enum KodStatus kod_currency_reform(struct KodCurrency *h,
+                                   uint32_t polity,
+                                   const uint8_t *successor,
+                                   size_t successor_len,
+                                   const uint8_t *successor_per_old,
+                                   size_t successor_per_old_len,
+                                   uint32_t *out_code);
+
+/**
+ * Forms or expands a union with the supplied polity IDs.
+ *
+ * # Safety
+ * `h` live handle; string and member array valid for their lengths
+ * when non-null; `out_code` null or valid.
+ */
+enum KodStatus kod_currency_form_union(struct KodCurrency *h,
+                                       const uint8_t *currency,
+                                       size_t currency_len,
+                                       const uint32_t *members,
+                                       size_t member_count,
+                                       uint32_t *out_code);
+
+/**
+ * Closes the specified open period. Each array has `flow_count` entries.
+ * A month outside 1–12 returns `InvalidArgument`.
+ * Trade balances and capital flows are in reference hundredths.
+ *
+ * # Safety
+ * `h` live handle; arrays valid for their lengths when non-null;
+ * `out_code` null or valid.
+ */
+enum KodStatus kod_currency_advance_month(struct KodCurrency *h,
+                                          int32_t year,
+                                          uint8_t month,
+                                          const uint32_t *polities,
+                                          const int64_t *trade_balances,
+                                          const int64_t *capital_flows,
+                                          size_t flow_count,
+                                          uint32_t *out_code);
+
+/**
+ * Copies the read-only JSON view (two-call pattern). Includes all currencies
+ * and central banks with their reference quotes, the selected polity's
+ * currency and latest balance of payments, and the most recent typed
+ * command's events. Events are empty after create, load or domain rejection.
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_currency_view_json(struct KodCurrency *h,
+                                      uint32_t polity,
+                                      uint8_t *buf,
+                                      size_t cap,
+                                      size_t *out_len);
+
+/**
+ * Serialises the registry (save container v1, schema `kod.currency`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_currency_save(struct KodCurrency *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a validated registry from a `kod.currency` save with no pending
+ * commands. Events are transient and start empty.
+ *
+ * # Safety
+ * `data` valid for `len` bytes; `out` valid for writes.
+ */
+enum KodStatus kod_currency_load(uint32_t abi_version,
+                                 const uint8_t *data,
+                                 size_t len,
+                                 struct KodCurrency **out);
 
 /**
  * Creates an empty firm registry (first period January 1936).
