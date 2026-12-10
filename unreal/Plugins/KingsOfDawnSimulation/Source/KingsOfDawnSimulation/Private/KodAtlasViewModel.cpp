@@ -16,6 +16,7 @@
 #include "KodSettlementRegistry.h"
 #include "KodFirmRegistry.h"
 #include "KodCurrencyRegistry.h"
+#include "KodNetworkRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
 #include "kod_ffi.h"
@@ -315,6 +316,10 @@ FKodAtlasViewModel::~FKodAtlasViewModel()
 	{
 		CurrencyRegistry->OnChanged().Remove(CurrencyChangedHandle);
 	}
+	if (NetworkRegistry)
+	{
+		NetworkRegistry->OnChanged().Remove(NetworkChangedHandle);
+	}
 }
 
 void FKodAtlasViewModel::SetMarketRegistry(TSharedPtr<FKodMarketRegistry> Registry)
@@ -389,6 +394,20 @@ void FKodAtlasViewModel::SetFirmRegistry(TSharedPtr<FKodFirmRegistry> Registry)
 	if (FirmRegistry)
 	{
 		FirmChangedHandle = FirmRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SetNetworkRegistry(TSharedPtr<FKodNetworkRegistry> Registry)
+{
+	if (NetworkRegistry)
+	{
+		NetworkRegistry->OnChanged().Remove(NetworkChangedHandle);
+	}
+	NetworkRegistry = MoveTemp(Registry);
+	if (NetworkRegistry)
+	{
+		NetworkChangedHandle = NetworkRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
 	}
 	Changed.Broadcast();
 }

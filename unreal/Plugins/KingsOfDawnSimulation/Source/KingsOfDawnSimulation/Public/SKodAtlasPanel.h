@@ -138,6 +138,11 @@ public:
 	bool IsFirmOpen() const { return bFirm; }
 	void SetCurrencyOpen(bool bOpen);
 	bool IsCurrencyOpen() const { return bCurrency; }
+	/** F-22 transport, energy and water panel (replaces the side panel in states mode while open). */
+	void SetNetworkOpen(bool bOpen);
+	bool IsNetworkOpen() const { return bNetwork; }
+	/** Detail values of the network panel's active tab, for tests (capacity/utility, bottleneck, costs). */
+	TArray<FText> GetNetworkTexts() const;
 	/** Visible detail lines of the firms panel, for tests: Unternehmen, Eigentümer, Beschäftigte, Kapazität, Gewinn. */
 	TArray<FText> GetFirmTexts() const;
 	/** Square close button of the editors ("X"); sized to its label (#119). */
@@ -252,6 +257,17 @@ private:
 	ECurrencyAction CurrencyAction = ECurrencyAction::None;
 	TOptional<EKodCurrencyRegime> CurrencyRegime;
 	FText CurrencyInputError;
+	TSharedRef<SWidget> BuildNetworkPanel();
+	bool bNetwork = false;
+	/** Network panel state: layer tab (0 transport, 1 power, 2 water), selected kinds, endpoints and inputs. */
+	uint8 NetLayer = 0;
+	uint8 NetEdgeKind = 0;
+	uint8 NetNodeKind = 0;
+	uint32 NetFrom = 0;
+	uint32 NetTo = 0;
+	FString NetName;
+	FString NetCapacity = TEXT("100");
+	FText NetInputError;
 	bool bPopDetails = false;
 	bool bPopRegions = false;
 	uint32 PopTarget = 0;

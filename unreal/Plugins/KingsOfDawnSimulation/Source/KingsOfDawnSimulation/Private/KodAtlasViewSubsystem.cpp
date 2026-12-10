@@ -19,6 +19,7 @@
 #include "KodSettlementRegistry.h"
 #include "KodFirmRegistry.h"
 #include "KodCurrencyRegistry.h"
+#include "KodNetworkRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -70,7 +71,7 @@ namespace
 				TEXT("KodSymbolCheck"), TEXT("KodPersonCheck"), TEXT("KodConstitutionCheck"),
 				TEXT("KodAdministrationCheck"), TEXT("KodLegislationCheck"), TEXT("KodBudgetCheck"),
 				TEXT("KodPopulationCheck"), TEXT("KodMarketCheck"), TEXT("KodSettlementCheck"),
-				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck")
+				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck"), TEXT("KodNetworkCheck")
 			};
 			for (const TCHAR* Name : Names)
 			{
@@ -894,6 +895,96 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	{
 		UE_LOG(LogKodSimulation, Warning, TEXT("KodCurrencyCheck: polity registry unavailable"));
 	}
+	// F-22: transport, energy and water networks. The game registry starts empty in the atlas year;
+	// the package check runs on the seed fixture (realism, January 1936) and a pre-industrial registry.
+	const bool bNetworkCheck = Checks.IsRequested(TEXT("KodNetworkCheck"));
+	{
+		const TSharedRef<FKodNetworkRegistry> Networks = MakeShared<FKodNetworkRegistry>();
+		if (bNetworkCheck ? Networks->CreateFixture() : Networks->Create(ViewModel->GetYear()))
+		{
+			ViewModel->SetNetworkRegistry(Networks);
+		}
+		else
+		{
+			UE_LOG(LogKodSimulation, Warning, TEXT("Network registry could not be created: %s"), *Networks->GetMessage().ToString());
+		}
+		if (bNetworkCheck)
+		{
+			const bool bPassed = [&]()
+			{
+				const FKodNetworkView Open = Networks->View(1);
+				if (!Open.Error.IsEmpty() || Open.Year != 1936 || Open.Month != 1 || Open.Nodes.Num() != 6 || Open.Edges.Num() != 7)
+				{
+					UE_LOG(LogKodSimulation, Warning, TEXT("KodNetworkCheck: fixture snapshot invalid (%s, %d-%02d, %d nodes, %d edges)"),
+						*Open.Error.ToString(), Open.Year, Open.Month, Open.Nodes.Num(), Open.Edges.Num());
+					return false;
+				}
+				int32 Bottlenecks = 0;
+				for (const FKodNetworkEdgeInfo& Edge : Open.Edges)
+				{
+					if (Edge.Flow > Edge.EffectiveCapacity || Edge.EffectiveCapacity > Edge.Capacity)
+					{
+						UE_LOG(LogKodSimulation, Warning, TEXT("KodNetworkCheck: edge %u flow %llu exceeds capacity %llu"),
+							Edge.Id, Edge.Flow, Edge.EffectiveCapacity);
+						return false;
+					}
+					Bottlenecks += Edge.bBottleneck ? 1 : 0;
+				}
+				for (const FKodNetworkDemandInfo& Demand : Open.Demands)
+				{
+					if (Demand.Served > Demand.Amount)
+					{
+						UE_LOG(LogKodSimulation, Warning, TEXT("KodNetworkCheck: demand %u->%u served %llu of %llu"),
+							Demand.From, Demand.To, Demand.Served, Demand.Amount);
+						return false;
+					}
+				}
+				// Interruption: closing the road Industriestadt-Westhafen cuts the ports off from the capital.
+				const bool bBefore = Networks->Reachable(1, EKodNetworkLayer::Transport).Contains(4);
+				const bool bClosed = Networks->SetOpen(3, false);
+				const bool bAfter = Networks->Reachable(1, EKodNetworkLayer::Transport).Contains(4);
+				const bool bReopened = Networks->SetOpen(3, true) && Networks->Reachable(1, EKodNetworkLayer::Transport).Contains(4);
+				if (!bBefore || !bClosed || bAfter || !bReopened)
+				{
+					UE_LOG(LogKodSimulation, Warning, TEXT("KodNetworkCheck: reachability before %d, closed %d, after %d, reopened %d"),
+						static_cast<int32>(bBefore), static_cast<int32>(bClosed), static_cast<int32>(bAfter), static_cast<int32>(bReopened));
+					return false;
+				}
+				// Technology: in 1850 rail is available, power lines and power plants are not.
+				FKodNetworkRegistry Early;
+				uint32 A = 0, B = 0;
+				const bool bEarly = Early.Create(1850) && Early.AddNode(EKodNetworkNode::Settlement, 1, 0, TEXT("Altstadt"), &A)
+					&& Early.AddNode(EKodNetworkNode::Settlement, 1, 0, TEXT("Neustadt"), &B);
+				const bool bRail = bEarly && Early.Build(EKodNetworkEdge::Rail, A, B, 100);
+				const bool bPowerLine = bEarly && Early.Build(EKodNetworkEdge::PowerLine, A, B, 100);
+				const bool bPlant = bEarly && Early.AddNode(EKodNetworkNode::PowerPlant, 1, 0, TEXT("Kraftwerk"));
+				const FKodNetworkView EarlyView = Early.View(1);
+				const FKodNetworkEdgeKind* PowerKind = EarlyView.FindEdgeKind(EKodNetworkEdge::PowerLine);
+				if (!bRail || bPowerLine || bPlant || !PowerKind || PowerKind->bAvailable || PowerKind->FromYear != 1882)
+				{
+					UE_LOG(LogKodSimulation, Warning, TEXT("KodNetworkCheck: technology gate rail %d, power line %d, plant %d"),
+						static_cast<int32>(bRail), static_cast<int32>(bPowerLine), static_cast<int32>(bPlant));
+					return false;
+				}
+				// Month end: maintenance is charged and the period advances.
+				if (!Networks->AdvanceMonth(Open))
+				{
+					UE_LOG(LogKodSimulation, Warning, TEXT("KodNetworkCheck: month close failed: %s"), *Networks->GetMessage().ToString());
+					return false;
+				}
+				const FKodNetworkView Closed = Networks->View(1);
+				if (Closed.Year != 1936 || Closed.Month != 2 || Closed.Spending <= 0)
+				{
+					UE_LOG(LogKodSimulation, Warning, TEXT("KodNetworkCheck: month end %d-%02d, spending %lld"), Closed.Year, Closed.Month, Closed.Spending);
+					return false;
+				}
+				UE_LOG(LogKodSimulation, Display, TEXT("KodNetworkCheck: %d edges within capacity, %d bottlenecks, interruption cuts reachability, power lines from 1882, spending %lld"),
+					Closed.Edges.Num(), Bottlenecks, Closed.Spending);
+				return true;
+			}();
+			Checks.Record(TEXT("KodNetworkCheck"), bPassed);
+		}
+	}
 	ViewModel->SetHighlightPolity(HighlightPolity);
 	UpdateTexture();
 	ChangedHandle = ViewModel->OnChanged().AddUObject(this, &UKodAtlasViewSubsystem::UpdateTexture);
@@ -921,7 +1012,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	{
 		ViewModel->SetMapMode(EKodAtlasMapMode::Admin);
 	}
-	else if (MapModeArg.Equals(TEXT("states"), ESearchCase::IgnoreCase) || (MapModeArg.IsEmpty() && (bSymbolCheckReady || bCurrencyCheckReady)))
+	else if (MapModeArg.Equals(TEXT("states"), ESearchCase::IgnoreCase) || (MapModeArg.IsEmpty() && (bSymbolCheckReady || bCurrencyCheckReady || bNetworkCheck)))
 	{
 		ViewModel->SetMapMode(EKodAtlasMapMode::States);
 	}
@@ -972,6 +1063,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (bCurrencyCheckReady)
 	{
 		Panel->SetCurrencyOpen(true);
+	}
+	if (bNetworkCheck)
+	{
+		Panel->SetNetworkOpen(true);
 	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);
