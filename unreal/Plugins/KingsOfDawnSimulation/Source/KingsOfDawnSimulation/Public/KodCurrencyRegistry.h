@@ -104,7 +104,7 @@ public:
 	FChanged& OnChanged() { return Changed; }
 
 private:
-	bool Finish(EKodStatus Status, uint32 Code);
+	bool Finish(EKodStatus Status, const uint32& Code);
 	KodCurrency* Handle = nullptr;
 	FText Message;
 	FChanged Changed;

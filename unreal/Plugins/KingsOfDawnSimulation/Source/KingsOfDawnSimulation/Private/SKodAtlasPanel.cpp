@@ -5646,7 +5646,8 @@ namespace
 			}
 			Out.Capacity += E.EffectiveCapacity;
 			Out.Flow += E.Flow;
-			Out.Maintenance += E.bMaintained ? E.MaintenanceCost : 0;
+			// The kernel charges maintenance to the polity of the start node (#243).
+			Out.Maintenance += E.bMaintained && KodNetOwnNode(V, E.From, Polity) ? E.MaintenanceCost : 0;
 			if (E.bBottleneck && !Out.bBottleneck)
 			{
 				Out.bBottleneck = true;

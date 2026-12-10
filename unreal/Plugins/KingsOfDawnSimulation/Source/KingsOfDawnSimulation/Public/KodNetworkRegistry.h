@@ -121,7 +121,10 @@ public:
 	FChanged& OnChanged() { return Changed; }
 
 private:
-	bool Finish(EKodStatus Status, uint32 Code);
+	// Code by reference: callers pass the out_code variable the FFI call in the
+	// same argument list writes; it is read only after both arguments are
+	// evaluated, whatever the evaluation order (#244).
+	bool Finish(EKodStatus Status, const uint32& Code);
 	KodNetwork* Handle = nullptr;
 	FText Message;
 	FChanged Changed;
