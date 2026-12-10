@@ -6532,6 +6532,8 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 		}
 		Draft->AddSlot().AutoHeight().Padding(2.f)[Note(LOCTEXT("DipBindingNote",
 			"Ein Angebot bindet niemanden, bis der Partner es annimmt. Die Annahme setzt alle Bedingungen gemeinsam um oder keine."))];
+		Draft->AddSlot().AutoHeight().Padding(2.f)[Note(LOCTEXT("DipDemandNote",
+			"Verlangt ein Angebot nur etwas vom Partner, ist es eine Forderung."))];
 		TArray<FKodDiplomacyTerm> Terms;
 		struct FDraftTerm { uint32 Bit; EKodTermKind Kind; EKodTermSide Side; };
 		const FDraftTerm Map[] = {
@@ -6591,7 +6593,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 				continue;
 			}
 			const bool bIncoming = P.To == Me;
-			List->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("DipProposalRow", "Angebot {0} · {1} · {2}"), FText::AsNumber(P.Id),
+			List->AddSlot().AutoHeight()[Row(FText::Format(P.bDemand ? LOCTEXT("DipDemandRow", "Forderung {0} · {1} · {2}") : LOCTEXT("DipProposalRow", "Angebot {0} · {1} · {2}"), FText::AsNumber(P.Id),
 				bIncoming ? LOCTEXT("DipIncoming", "an uns") : LOCTEXT("DipOutgoing", "von uns"), FKodMarketRegistry::PeriodText(P.CreatedYear, P.CreatedMonth)),
 				FKodDiplomacyRegistry::ProposalStatusName(P.Status), P.Status == EKodProposalStatus::Open && bIncoming, true)];
 			for (const FKodDiplomacyTerm& Term : P.Terms)

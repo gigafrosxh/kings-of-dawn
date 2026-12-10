@@ -279,7 +279,8 @@ FKodDiplomacyView FKodDiplomacyRegistry::View(uint32 Polity) const
 			&& DipReadU32(*Object, TEXT("negotiation"), P.Negotiation)
 			&& DipReadU32(*Object, TEXT("counters"), P.Counters)
 			&& DipReadPeriod(*Object, TEXT("created"), P.CreatedYear, P.CreatedMonth)
-			&& Object->TryGetStringField(TEXT("status"), Status) && DipFromKey(Status, ProposalKeys, P.Status);
+			&& Object->TryGetStringField(TEXT("status"), Status) && DipFromKey(Status, ProposalKeys, P.Status)
+			&& Object->TryGetBoolField(TEXT("demand"), P.bDemand);
 		for (const TSharedPtr<FJsonObject>& TermObject : DipObjects(*Object, TEXT("terms"), bOk))
 		{
 			FKodDiplomacyTerm Term;

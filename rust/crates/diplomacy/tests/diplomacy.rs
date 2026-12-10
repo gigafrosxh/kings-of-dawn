@@ -584,3 +584,113 @@ fn invalid_arguments_are_rejected() {
         Err(CommandError::UnknownTarget(_))
     ));
 }
+
+#[test]
+fn term_order_does_not_matter() {
+    // #259: waivers end the crisis before the trade agreement is checked.
+    let mut s = seed_fixture();
+    let open = *s.proposals().keys().last().unwrap();
+    run(
+        &mut s,
+        C::Respond {
+            by: 1,
+            proposal: open,
+            accept: true,
+        },
+    );
+    assert_eq!(s.treaty_check(1, 3), Err(TreatyBlock::Crisis));
+    let id = propose(
+        &mut s,
+        1,
+        3,
+        vec![
+            Term::TradeAgreement,
+            Term::DropClaim {
+                side: Side::Addressee,
+                region: 7,
+            },
+            Term::DropClaim {
+                side: Side::Addressee,
+                region: 8,
+            },
+        ],
+    );
+    run(
+        &mut s,
+        C::Respond {
+            by: 3,
+            proposal: id,
+            accept: true,
+        },
+    );
+    assert!(s.disputes().is_empty());
+    assert!(s.relation(1, 3).trade_agreement);
+
+    // An accreditation listed before the relations it needs.
+    let mut s = fresh(1936, Mode::Sandbox);
+    let id = propose(
+        &mut s,
+        1,
+        2,
+        vec![
+            Term::Embassy {
+                side: Side::Proposer,
+            },
+            Term::EstablishRelations,
+        ],
+    );
+    run(
+        &mut s,
+        C::Respond {
+            by: 2,
+            proposal: id,
+            accept: true,
+        },
+    );
+    assert!(s.accreditations().contains(&(1, 2)));
+    // The stored terms keep the proposer's order.
+    assert!(matches!(s.proposals()[&id].terms[0], Term::Embassy { .. }));
+}
+
+#[test]
+fn demands_ask_only_the_addressee() {
+    // #260
+    let mut s = seed_fixture();
+    let demand = propose(
+        &mut s,
+        1,
+        3,
+        vec![
+            Term::DropClaim {
+                side: Side::Addressee,
+                region: 7,
+            },
+            Term::Recognize {
+                side: Side::Addressee,
+            },
+        ],
+    );
+    assert!(s.proposals()[&demand].is_demand());
+    let offer = propose(
+        &mut s,
+        1,
+        3,
+        vec![
+            Term::Recognize {
+                side: Side::Addressee,
+            },
+            Term::Recognize {
+                side: Side::Proposer,
+            },
+        ],
+    );
+    assert!(!s.proposals()[&offer].is_demand());
+    let open = s
+        .proposals()
+        .iter()
+        .find(|(_, p)| p.from == 3)
+        .map(|(id, _)| *id)
+        .unwrap();
+    // Relations and treaties bind both sides: never a demand.
+    assert!(!s.proposals()[&open].is_demand());
+}

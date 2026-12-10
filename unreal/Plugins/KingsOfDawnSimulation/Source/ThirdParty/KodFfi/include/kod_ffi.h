@@ -2065,7 +2065,7 @@ enum KodStatus kod_diplomacy_advance_month(struct KodDiplomacy *h,
  * period, embassy availability, every partner with relation, status, trade
  * factor and interest, treaty block, recognition both ways, accreditations,
  * embassies and claims both ways, the proposals `polity` sends or receives
- * with their terms, and the events of the latest successful command.
+ * with their terms and whether they are demands (#260), and the events of the latest successful command.
  *
  * # Safety
  * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.

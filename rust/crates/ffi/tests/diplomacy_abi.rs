@@ -123,7 +123,7 @@ fn fixture_view_reports_status_trade_and_treaties() {
         "{v}"
     );
     assert!(
-        v.contains(r#""from":3,"to":1,"negotiation":3,"counters":0,"created":[1936,1],"status":"open","terms":[{"kind":"recognize","side":"addressee"},{"kind":"relations"}]"#),
+        v.contains(r#""from":3,"to":1,"negotiation":3,"counters":0,"created":[1936,1],"status":"open","demand":false,"terms":[{"kind":"recognize","side":"addressee"},{"kind":"relations"}]"#),
         "{v}"
     );
 }
@@ -249,6 +249,19 @@ fn embassies_disputes_and_month_close() {
     let (id, _) = r.propose(1, 2, &terms, 0);
     assert_eq!(r.respond(2, id, 1), 4);
     assert!(r.view(1).contains(r#""embassies_available":false"#));
+}
+
+#[test]
+fn demands_are_marked_in_the_view() {
+    // #260: only terms of the addressee.
+    let d = Dip::seed();
+    let (id, code) = d.propose(1, 3, &[(4, 1, 7), (0, 1, 0)], 0);
+    assert_eq!(code, 0);
+    let v = d.view(1);
+    assert!(
+        v.contains(&format!(r#""id":{id},"from":1,"to":3,"negotiation":{id},"counters":0,"created":[1936,1],"status":"open","demand":true"#)),
+        "{v}"
+    );
 }
 
 #[test]

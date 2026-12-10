@@ -8,10 +8,13 @@
 //! Recognition is a unilateral act of one polity towards another. Severing
 //! relations, closing or expelling an embassy and raising a border dispute are
 //! unilateral, too. Everything that needs both sides goes through a structured
-//! [`Proposal`]: a list of [`Term`]s from one polity to another. A proposal
+//! [`Proposal`]: a list of [`Term`]s from one polity to another; one that
+//! only asks something of the addressee is a demand ([`Proposal::is_demand`]).
+//! A proposal
 //! binds nobody until the addressee accepts it; only the addressee may accept,
 //! reject or counter it, only the proposer may withdraw it. Acceptance applies
-//! all terms as one transaction: if one term is no longer valid, nothing
+//! all terms as one transaction in a fixed order (relations, recognition,
+//! claim waivers, accreditation, treaties): if one term is not valid, nothing
 //! changes. A counter-offer closes the original proposal and continues the
 //! same negotiation.
 //!
@@ -240,6 +243,35 @@ pub enum Term {
     },
 }
 
+impl Term {
+    /// Application rank on acceptance: relations, recognition, claim waivers,
+    /// accreditation, treaties (#259).
+    pub const fn rank(&self) -> u8 {
+        match self {
+            Self::EstablishRelations => 0,
+            Self::Recognize { .. } => 1,
+            Self::DropClaim { .. } => 2,
+            Self::Embassy { .. } => 3,
+            Self::TradeAgreement => 4,
+        }
+    }
+
+    /// Whether only the addressee gives something under this term.
+    pub const fn addressee_only(&self) -> bool {
+        matches!(
+            self,
+            Self::Recognize {
+                side: Side::Addressee
+            } | Self::Embassy {
+                side: Side::Addressee
+            } | Self::DropClaim {
+                side: Side::Addressee,
+                ..
+            }
+        )
+    }
+}
+
 /// Proposal state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ProposalStatus {
@@ -274,6 +306,13 @@ pub struct Proposal {
     pub created: Period,
     /// State.
     pub status: ProposalStatus,
+}
+
+impl Proposal {
+    /// A demand: every term asks something of the addressee only (#260).
+    pub fn is_demand(&self) -> bool {
+        !self.terms.is_empty() && self.terms.iter().all(Term::addressee_only)
+    }
 }
 
 /// Commands. `by` is the acting polity.
