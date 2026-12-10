@@ -1,0 +1,10 @@
+[package]
+name = "kod-diplomacy"
+version = "0.1.0"
+description = "F-27 relations, recognition, embassies and structured negotiations."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
