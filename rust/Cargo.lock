@@ -113,6 +113,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kod-network"
+version = "0.1.0"
+dependencies = [
+ "kod-core",
+]
+
+[[package]]
 name = "kod-person"
 version = "0.1.0"
 dependencies = [
