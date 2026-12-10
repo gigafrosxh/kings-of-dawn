@@ -157,6 +157,26 @@ bool FKodNetworkUiTest::RunTest(const FString& Parameters)
 	View = Networks->View(State);
 	TestTrue(TEXT("February and maintenance charged"), View.Month == 2 && View.Spending > Before);
 
+	// Cross-border road: maintenance shows only for the start node's state (#243).
+	uint32 Foreign = 0, Border = 0;
+	if (!TestTrue(TEXT("second state"), Polities->Found(TEXT("Zweiter Prüfstaat"), 1, 0x126633, {}))
+		|| !TestTrue(TEXT("foreign node"), Networks->AddNode(EKodNetworkNode::Junction, Polities->GetActive(), 0, TEXT("Grenzort"), &Foreign))
+		|| !TestTrue(TEXT("cross-border road"), Networks->Build(EKodNetworkEdge::Road, From, Foreign, 100, &Border)))
+	{
+		return false;
+	}
+	const TArray<FText> PartnerTexts = Panel->GetNetworkTexts();
+	TestTrue(TEXT("no maintenance shown for the target state"), PartnerTexts.Num() == 5 && PartnerTexts[3].ToString() == TEXT("0"));
+	Polities->SetActive(State);
+	const TArray<FText> OwnTexts = Panel->GetNetworkTexts();
+	int64 OwnMaintenance = 0;
+	for (const FKodNetworkEdgeInfo& E : Networks->View(State).Edges)
+	{
+		OwnMaintenance += E.bMaintained ? E.MaintenanceCost : 0;
+	}
+	TestTrue(TEXT("start state shows both roads"), OwnMaintenance > 0 && OwnTexts.Num() == 5
+		&& OwnTexts[3].ToString() == FText::AsNumber(OwnMaintenance).ToString());
+
 	// Technology: a registry in 1850 offers no power lines or plants.
 	const auto Early = MakeShared<FKodNetworkRegistry>();
 	if (!TestTrue(TEXT("early registry"), Early->Create(1850)))

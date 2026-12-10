@@ -162,7 +162,7 @@ FKodNetworkRegistry::~FKodNetworkRegistry()
 	kod_network_destroy(Handle);
 }
 
-bool FKodNetworkRegistry::Finish(EKodStatus Status, uint32 Code)
+bool FKodNetworkRegistry::Finish(EKodStatus Status, const uint32& Code)
 {
 	if (Status != EKodStatus::Ok || Code != 0)
 	{

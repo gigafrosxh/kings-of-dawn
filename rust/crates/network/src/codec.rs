@@ -154,6 +154,9 @@ impl NetworkState {
         if !valid_period(self.period) {
             return Err("network period");
         }
+        if self.next_node == 0 || self.next_edge == 0 {
+            return Err("network ID allocator");
+        }
         if self
             .nodes
             .keys()
@@ -178,6 +181,18 @@ impl NetworkState {
             {
                 return Err("network node");
             }
+            // Same rules as AddNode/SetUtility (#242).
+            if n.name.trim().is_empty()
+                || n.name.chars().count() > 64
+                || (n.power_supply > 0 && n.kind.supplies() != Some(Network::Power))
+                || (n.water_supply > 0 && n.kind.supplies() != Some(Network::Water))
+            {
+                return Err("network node");
+            }
+            // Realism: nothing exists before its technology year (#242).
+            if !self.node_available(n.kind) {
+                return Err("network node technology");
+            }
         }
         for e in self.edges.values() {
             if e.from == e.to
@@ -189,6 +204,21 @@ impl NetworkState {
             {
                 return Err("network edge");
             }
+            if let Some(required) = e.kind.endpoint()
+                && (self.nodes[&e.from].kind != required || self.nodes[&e.to].kind != required)
+            {
+                return Err("network edge endpoint");
+            }
+            if !self.edge_available(e.kind) {
+                return Err("network edge technology");
+            }
+        }
+        if self
+            .spending
+            .iter()
+            .any(|(polity, amount)| *polity == 0 || *amount < 0)
+        {
+            return Err("network spending");
         }
         if self.demands.iter().any(|((a, b), amount)| {
             a == b
@@ -206,5 +236,71 @@ impl NetworkState {
             return Err("network flow report");
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decodes(s: &NetworkState) -> bool {
+        let bytes = s.to_canonical_bytes();
+        NetworkState::decode(&mut Decoder::new(&bytes)).is_ok()
+    }
+
+    /// Mutates the seed, keeps the derived report consistent and decodes.
+    fn rejects(mutate: impl FnOnce(&mut NetworkState)) -> bool {
+        let mut s = seed_fixture();
+        mutate(&mut s);
+        s.recompute();
+        !decodes(&s)
+    }
+
+    #[test]
+    fn seed_decodes() {
+        assert!(decodes(&seed_fixture()));
+    }
+
+    #[test]
+    fn realism_save_before_technology_year_is_rejected() {
+        // The seed (1936) holds a power plant and power lines (1882).
+        assert!(rejects(|s| s.period = (1850, 1)));
+        let mut sandbox = seed_fixture();
+        sandbox.mode = Mode::Sandbox;
+        sandbox.period = (1850, 1);
+        sandbox.recompute();
+        assert!(decodes(&sandbox));
+    }
+
+    #[test]
+    fn invalid_allocator_spending_and_kinds_are_rejected() {
+        assert!(rejects(|s| s.next_node = 0));
+        assert!(rejects(|s| s.next_edge = 0));
+        assert!(rejects(|s| {
+            s.spending.insert(1, -1);
+        }));
+        assert!(rejects(|s| {
+            s.spending.insert(0, 5);
+        }));
+        assert!(rejects(|s| {
+            let n = s
+                .nodes
+                .values_mut()
+                .find(|n| n.kind == NodeKind::Settlement)
+                .unwrap();
+            n.power_supply = 10;
+        }));
+        assert!(rejects(|s| {
+            let n = s.nodes.values_mut().next().unwrap();
+            n.name = "  ".into();
+        }));
+        assert!(rejects(|s| {
+            let e = s
+                .edges
+                .values_mut()
+                .find(|e| e.kind == EdgeKind::Road)
+                .unwrap();
+            e.kind = EdgeKind::SeaLane;
+        }));
     }
 }
