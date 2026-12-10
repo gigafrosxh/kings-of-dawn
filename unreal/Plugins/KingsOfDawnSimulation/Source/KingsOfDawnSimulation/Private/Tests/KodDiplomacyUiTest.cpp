@@ -114,6 +114,16 @@ bool FKodDiplomacyUiTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("own offer can be withdrawn, not accepted"), KodDiplomacyButton(Panel, TEXT("Zurückziehen")).IsValid() && !KodDiplomacyButton(Panel, TEXT("Annehmen")).IsValid());
 	const uint32 Offer = View.Proposals[0].Id;
 
+	// #260: an offer that only asks the neighbour is shown as a demand.
+	FKodDiplomacyTerm Waiver;
+	Waiver.Kind = EKodTermKind::Recognize;
+	Waiver.Side = EKodTermSide::Addressee;
+	uint32 Demand = 0;
+	TestTrue(TEXT("demand sent"), Diplomacy->Propose(Me, Neighbour, {Waiver}, 0, &Demand));
+	TestTrue(TEXT("demand marked"), Diplomacy->View(Me).FindProposal(Demand) && Diplomacy->View(Me).FindProposal(Demand)->bDemand);
+	TestTrue(TEXT("demand label"), Has(TEXT("Forderung 2 · von uns · Januar 1936")));
+	TestTrue(TEXT("demand withdrawn"), Diplomacy->Withdraw(Me, Demand));
+
 	// The proposer cannot accept its own offer through the registry either.
 	TestFalse(TEXT("proposer cannot accept"), Diplomacy->Respond(Me, Offer, true));
 	TestEqual(TEXT("authorization message"), Diplomacy->GetMessage().ToString(), FString(TEXT("Dazu ist dieser Staat nicht berechtigt.")));

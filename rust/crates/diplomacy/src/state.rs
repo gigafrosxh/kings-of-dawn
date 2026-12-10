@@ -422,7 +422,12 @@ impl DiplomacyState {
         p: &Proposal,
         events: &mut Vec<DiplomacyEvent>,
     ) -> Result<(), CommandError> {
-        for term in &p.terms {
+        // Fixed order, independent of the input order (#259): relations,
+        // recognition, claim waivers (they may end a crisis), accreditation,
+        // then treaties.
+        let mut ordered: Vec<&Term> = p.terms.iter().collect();
+        ordered.sort_by_key(|t| t.rank());
+        for term in ordered {
             let sides = |side: Side| match side {
                 Side::Proposer => (p.from, p.to),
                 Side::Addressee => (p.to, p.from),

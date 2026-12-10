@@ -668,14 +668,15 @@ fn view_json(handle: &KodDiplomacy, polity: PolityRef) -> String {
         first = false;
         let _ = write!(
             o,
-            r#"{{"id":{id},"from":{},"to":{},"negotiation":{},"counters":{},"created":[{},{}],"status":"{}","terms":["#,
+            r#"{{"id":{id},"from":{},"to":{},"negotiation":{},"counters":{},"created":[{},{}],"status":"{}","demand":{},"terms":["#,
             p.from,
             p.to,
             p.negotiation,
             p.counters.unwrap_or(0),
             p.created.0,
             p.created.1,
-            proposal_key(p.status)
+            proposal_key(p.status),
+            p.is_demand()
         );
         for (i, t) in p.terms.iter().enumerate() {
             if i > 0 {
@@ -700,7 +701,7 @@ fn view_json(handle: &KodDiplomacy, polity: PolityRef) -> String {
 /// period, embassy availability, every partner with relation, status, trade
 /// factor and interest, treaty block, recognition both ways, accreditations,
 /// embassies and claims both ways, the proposals `polity` sends or receives
-/// with their terms, and the events of the latest successful command.
+/// with their terms and whether they are demands (#260), and the events of the latest successful command.
 ///
 /// # Safety
 /// `h` live handle; `buf` null or valid for `cap`; `out_len` valid.

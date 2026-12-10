@@ -67,6 +67,8 @@ struct FKodDiplomacyProposal
 	int32 CreatedYear = 0;
 	int32 CreatedMonth = 0;
 	EKodProposalStatus Status = EKodProposalStatus::Open;
+	/** Only the addressee gives something (#260). */
+	bool bDemand = false;
 	TArray<FKodDiplomacyTerm> Terms;
 };
 
