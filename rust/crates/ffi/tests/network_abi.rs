@@ -145,6 +145,16 @@ fn interruption_changes_reachability() {
         net.view()
             .contains(r#"{"from":2,"to":4,"amount":600,"served":0}"#)
     );
+    // A rejected command keeps the events of the latest success (#246).
+    assert_eq!(
+        unsafe { kod_network_expand(net.0, 99, 5, &mut code) },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 2);
+    assert!(
+        net.view()
+            .contains(r#"{"type":"open_changed","edge":3,"open":false}"#)
+    );
     assert_eq!(net.reachable(1, 1), "[1,2,5]");
     assert_eq!(net.reachable(99, 0), "[]");
     assert_eq!(
