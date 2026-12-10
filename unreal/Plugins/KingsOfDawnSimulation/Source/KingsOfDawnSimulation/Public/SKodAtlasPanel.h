@@ -168,7 +168,8 @@ private:
 	void Rebuild();
 	TSharedRef<SWidget> MakeButton(const FText& Label, TFunction<void()> OnClick, bool bActive = false, bool bEnabled = true) const;
 	TSharedRef<SWidget> Section(const FText& Title, const TSharedRef<SWidget>& Body) const;
-	TSharedRef<SWidget> Row(const FText& Label, const FText& Value, bool bWarn = false) const;
+	// bWrapLabel: label and value share the width and both wrap (long user-defined names, #256).
+	TSharedRef<SWidget> Row(const FText& Label, const FText& Value, bool bWarn = false, bool bWrapLabel = false) const;
 
 	TSharedPtr<FKodAtlasViewModel> ViewModel;
 	const FSlateBrush* MapBrush = nullptr;

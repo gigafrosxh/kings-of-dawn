@@ -62,7 +62,7 @@ namespace
 		}
 		if (Rust.Contains(TEXT("name")))
 		{
-			return LOCTEXT("Name", "Der Name darf nicht leer und höchstens 64 Zeichen lang sein.");
+			return LOCTEXT("Name", "Der Name darf nicht leer und höchstens 120 Zeichen lang sein.");
 		}
 		switch (Code)
 		{

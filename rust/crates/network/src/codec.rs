@@ -2,7 +2,9 @@
 
 use kod_core::{Decode, DecodeError, Decoder, Encode, Encoder};
 
-use crate::state::valid_period;
+use std::collections::BTreeMap;
+
+use crate::state::{cost, valid_period};
 use crate::*;
 
 macro_rules! struct_codec {
@@ -183,7 +185,7 @@ impl NetworkState {
             }
             // Same rules as AddNode/SetUtility (#242).
             if n.name.trim().is_empty()
-                || n.name.chars().count() > 64
+                || n.name.chars().count() > MAX_NAME_CHARS
                 || (n.power_supply > 0 && n.kind.supplies() != Some(Network::Power))
                 || (n.water_supply > 0 && n.kind.supplies() != Some(Network::Water))
             {
@@ -219,6 +221,19 @@ impl NetworkState {
             .any(|(polity, amount)| *polity == 0 || *amount < 0)
         {
             return Err("network spending");
+        }
+        // Build and expansion cost capacity × unit cost, charged to the start
+        // node's state: spending never falls below that (#253).
+        let mut built: BTreeMap<PolityRef, Money> = BTreeMap::new();
+        for e in self.edges.values() {
+            let total = built.entry(self.nodes[&e.from].polity).or_insert(0);
+            *total = total.saturating_add(cost(e.capacity, e.kind));
+        }
+        if built
+            .iter()
+            .any(|(polity, min)| self.spending.get(polity).copied().unwrap_or(0) < *min)
+        {
+            return Err("network spending below construction cost");
         }
         if self.demands.iter().any(|((a, b), amount)| {
             a == b
@@ -281,6 +296,21 @@ mod tests {
         }));
         assert!(rejects(|s| {
             s.spending.insert(0, 5);
+        }));
+        // Spending below the construction cost of the state's edges (#253).
+        assert!(rejects(|s| {
+            s.spending.insert(1, 0);
+        }));
+        assert!(rejects(|s| {
+            s.spending.clear();
+        }));
+        // Node names up to 120 characters, like F-21 settlements (#254).
+        let mut long = seed_fixture();
+        long.nodes.values_mut().next().unwrap().name = "N".repeat(MAX_NAME_CHARS);
+        long.recompute();
+        assert!(decodes(&long));
+        assert!(rejects(|s| {
+            s.nodes.values_mut().next().unwrap().name = "N".repeat(MAX_NAME_CHARS + 1);
         }));
         assert!(rejects(|s| {
             let n = s

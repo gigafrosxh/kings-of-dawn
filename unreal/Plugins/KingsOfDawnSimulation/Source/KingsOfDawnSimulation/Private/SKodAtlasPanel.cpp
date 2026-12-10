@@ -546,18 +546,25 @@ TSharedRef<SWidget> SKodAtlasPanel::Section(const FText& Title, const TSharedRef
 		];
 }
 
-TSharedRef<SWidget> SKodAtlasPanel::Row(const FText& Label, const FText& Value, bool bWarn) const
+TSharedRef<SWidget> SKodAtlasPanel::Row(const FText& Label, const FText& Value, bool bWarn, bool bWrapLabel) const
 {
-	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().Padding(2.f, 3.f)
-		[
-			SNew(STextBlock).Text(Label).Font(KodStyle::Font(10)).ColorAndOpacity(KodStyle::TextDim)
-		]
-		+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right).Padding(8.f, 3.f, 2.f, 3.f)
-		[
-			SNew(STextBlock).Text(Value).Font(KodStyle::Font(10, true)).ColorAndOpacity(bWarn ? KodStyle::Warning : KodStyle::Text)
-			.AutoWrapText(true).Justification(ETextJustify::Right)
-		];
+	const TSharedRef<STextBlock> LabelText = SNew(STextBlock).Text(Label).Font(KodStyle::Font(10)).ColorAndOpacity(KodStyle::TextDim)
+		.AutoWrapText(bWrapLabel);
+	const TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox);
+	if (bWrapLabel)
+	{
+		Box->AddSlot().FillWidth(1.f).Padding(2.f, 3.f)[LabelText];
+	}
+	else
+	{
+		Box->AddSlot().AutoWidth().Padding(2.f, 3.f)[LabelText];
+	}
+	Box->AddSlot().FillWidth(1.f).HAlign(HAlign_Right).Padding(8.f, 3.f, 2.f, 3.f)
+	[
+		SNew(STextBlock).Text(Value).Font(KodStyle::Font(10, true)).ColorAndOpacity(bWarn ? KodStyle::Warning : KodStyle::Text)
+		.AutoWrapText(true).Justification(ETextJustify::Right)
+	];
+	return Box;
 }
 
 namespace
@@ -5914,7 +5921,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildNetworkPanel()
 			State = FText::Format(LOCTEXT("NetEdgeBottleneck", "{0} · Engpass"), State);
 		}
 		Lines->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("NetEdgeRow", "{0} {1}"), FKodNetworkRegistry::EdgeName(Edge.Kind), KodNetEdgeLabel(Data, Edge)),
-			State, !bOpen || Edge.bBottleneck || !bMaintained)];
+			State, !bOpen || Edge.bBottleneck || !bMaintained, true)];
 		const TSharedRef<SUniformGridPanel> Buttons = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
 		Buttons->AddSlot(0, 0)[MakeButton(bOpen ? LOCTEXT("NetClose", "Sperren") : LOCTEXT("NetOpen", "Freigeben"),
 			WithRegistry([Id, bOpen](FKodNetworkRegistry& R) { R.SetOpen(Id, !bOpen); }))];
