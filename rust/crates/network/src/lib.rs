@@ -98,7 +98,34 @@ pub enum EdgeKind {
     WaterMain,
 }
 
+impl Network {
+    /// Stable tag (0 transport, 1 power, 2 water).
+    pub const fn tag(self) -> u8 {
+        self as u8
+    }
+
+    /// Kind for a stable tag.
+    pub const fn from_tag(tag: u8) -> Option<Self> {
+        match tag {
+            0 => Some(Self::Transport),
+            1 => Some(Self::Power),
+            2 => Some(Self::Water),
+            _ => None,
+        }
+    }
+}
+
 impl EdgeKind {
+    /// Stable tag (index in [`ALL`](Self::ALL)).
+    pub const fn tag(self) -> u8 {
+        self as u8
+    }
+
+    /// Kind for a stable tag.
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(tag)).copied()
+    }
+
     /// All kinds in stable order.
     pub const ALL: [EdgeKind; 7] = [
         Self::Road,
@@ -172,6 +199,26 @@ pub enum NodeKind {
 }
 
 impl NodeKind {
+    /// All kinds in stable order.
+    pub const ALL: [NodeKind; 6] = [
+        Self::Junction,
+        Self::Settlement,
+        Self::Port,
+        Self::Airport,
+        Self::PowerPlant,
+        Self::Waterworks,
+    ];
+
+    /// Stable tag (index in [`ALL`](Self::ALL)).
+    pub const fn tag(self) -> u8 {
+        self as u8
+    }
+
+    /// Kind for a stable tag.
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(tag)).copied()
+    }
+
     /// Provisional first year of the required technology.
     pub const fn available_from(self) -> i32 {
         match self {

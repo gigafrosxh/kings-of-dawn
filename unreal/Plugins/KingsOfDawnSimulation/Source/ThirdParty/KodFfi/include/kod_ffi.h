@@ -200,6 +200,11 @@ typedef struct KodLegislation KodLegislation;
 typedef struct KodMarket KodMarket;
 
 /**
+ * Opaque network registry handle.
+ */
+typedef struct KodNetwork KodNetwork;
+
+/**
  * Opaque person registry handle.
  */
 typedef struct KodPerson KodPerson;
@@ -2852,6 +2857,184 @@ enum KodStatus kod_market_load(uint32_t abi_version,
                                const uint8_t *data,
                                size_t len,
                                struct KodMarket **out);
+
+/**
+ * Creates an empty registry with mode (0 realism, 1 sandbox) and first period.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_network_create(uint32_t abi_version,
+                                  uint8_t mode,
+                                  int32_t year,
+                                  uint8_t month,
+                                  struct KodNetwork **out);
+
+/**
+ * Creates a registry with the deterministic `kod-network` seed fixture
+ * (realism, January 1936, polity 1).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_network_create_fixture(uint32_t abi_version, struct KodNetwork **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_network_destroy(struct KodNetwork *h);
+
+/**
+ * Adds a node of `kind` (0..=5) owned by `polity`, optionally linked to an
+ * F-21 settlement (0 = none). Utility supply and demand start at 0.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; `out_id`, `out_code` null or valid.
+ */
+enum KodStatus kod_network_add_node(struct KodNetwork *h,
+                                    uint8_t kind,
+                                    uint32_t polity,
+                                    uint32_t settlement,
+                                    const uint8_t *name,
+                                    size_t name_len,
+                                    uint32_t *out_id,
+                                    uint32_t *out_code);
+
+/**
+ * Builds an edge of `kind` (0..=6) between two nodes.
+ *
+ * # Safety
+ * `h` live handle; `out_id`, `out_code` null or valid.
+ */
+enum KodStatus kod_network_build(struct KodNetwork *h,
+                                 uint8_t kind,
+                                 uint32_t from,
+                                 uint32_t to,
+                                 uint64_t capacity,
+                                 uint32_t *out_id,
+                                 uint32_t *out_code);
+
+/**
+ * Adds capacity to an edge.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_network_expand(struct KodNetwork *h,
+                                  uint32_t edge,
+                                  uint64_t capacity,
+                                  uint32_t *out_code);
+
+/**
+ * Interrupts (`open` = 0) or reopens (1) an edge.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_network_set_open(struct KodNetwork *h,
+                                    uint32_t edge,
+                                    uint8_t open,
+                                    uint32_t *out_code);
+
+/**
+ * Funds (1) or stops (0) an edge's maintenance.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_network_set_maintenance(struct KodNetwork *h,
+                                           uint32_t edge,
+                                           uint8_t maintained,
+                                           uint32_t *out_code);
+
+/**
+ * Sets the monthly transport demand from `from` to `to` (0 removes it).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_network_set_demand(struct KodNetwork *h,
+                                      uint32_t from,
+                                      uint32_t to,
+                                      uint64_t amount,
+                                      uint32_t *out_code);
+
+/**
+ * Sets a node's monthly supply and demand on network 1 (power) or 2 (water).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_network_set_utility(struct KodNetwork *h,
+                                       uint32_t node,
+                                       uint8_t network,
+                                       uint64_t supply,
+                                       uint64_t demand,
+                                       uint32_t *out_code);
+
+/**
+ * Closes the open month: maintenance, wear and flow recomputation.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_network_advance_month(struct KodNetwork *h,
+                                         int32_t year,
+                                         uint8_t month,
+                                         uint32_t *out_code);
+
+/**
+ * Copies the read-only JSON view (two-call pattern): mode, open period, edge
+ * and node kinds with their technology availability, all nodes (with served
+ * power and water), edges (effective capacity, flow, utilisation in permille,
+ * bottleneck flag), transport demands with served amounts, the spending of
+ * `polity`, and the events of the latest successful command.
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_network_view_json(struct KodNetwork *h,
+                                     uint32_t polity,
+                                     uint8_t *buf,
+                                     size_t cap,
+                                     size_t *out_len);
+
+/**
+ * Copies the IDs of the nodes reachable from `node` on `network` (0..=2) as a
+ * JSON array (two-call pattern); empty for an unknown node.
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_network_reachable_json(struct KodNetwork *h,
+                                          uint32_t node,
+                                          uint8_t network,
+                                          uint8_t *buf,
+                                          size_t cap,
+                                          size_t *out_len);
+
+/**
+ * Serialises the registry (save container v1, schema `kod.network`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_network_save(struct KodNetwork *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a validated registry from a `kod.network` save with no pending
+ * commands. Events start empty.
+ *
+ * # Safety
+ * `data` valid for `len` bytes; `out` valid for writes.
+ */
+enum KodStatus kod_network_load(uint32_t abi_version,
+                                const uint8_t *data,
+                                size_t len,
+                                struct KodNetwork **out);
 
 /**
  * Creates an empty person registry.

@@ -245,6 +245,15 @@ impl NetworkState {
         *total = total.saturating_add(amount);
     }
 
+    /// Validates and applies a command outside the kernel (no clock: the
+    /// month close checks the open period only). Returns the events.
+    pub fn execute(&mut self, c: &NetworkCommand) -> Result<Vec<NetworkEvent>, CommandError> {
+        self.validate(c)?;
+        let mut events = Vec::new();
+        self.apply(c, &mut events);
+        Ok(events)
+    }
+
     /// Applies a validated command and recomputes flows.
     pub(crate) fn apply(&mut self, c: &NetworkCommand, events: &mut Vec<NetworkEvent>) {
         use NetworkCommand as C;
