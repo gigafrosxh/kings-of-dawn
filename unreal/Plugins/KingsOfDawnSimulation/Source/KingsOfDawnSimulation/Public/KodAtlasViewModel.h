@@ -21,6 +21,7 @@ class FKodSettlementRegistry;
 class FKodFirmRegistry;
 class FKodCurrencyRegistry;
 class FKodNetworkRegistry;
+class FKodDiplomacyRegistry;
 struct FKodSettlementSeed;
 
 /** Which territory layer the map colours. */
@@ -190,6 +191,9 @@ public:
 	FKodCurrencyRegistry* GetCurrencyRegistry() const { return CurrencyRegistry.Get(); }
 	void SetNetworkRegistry(TSharedPtr<FKodNetworkRegistry> Registry);
 	FKodNetworkRegistry* GetNetworkRegistry() const { return NetworkRegistry.Get(); }
+	/** F-27 relations, recognition and negotiations (#37). */
+	void SetDiplomacyRegistry(TSharedPtr<FKodDiplomacyRegistry> Registry);
+	FKodDiplomacyRegistry* GetDiplomacyRegistry() const { return DiplomacyRegistry.Get(); }
 	/** Settlements to found for a polity: its population regions, else its provinces. */
 	TArray<FKodSettlementSeed> SettlementSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
@@ -312,6 +316,8 @@ private:
 	FDelegateHandle CurrencyChangedHandle;
 	TSharedPtr<FKodNetworkRegistry> NetworkRegistry;
 	FDelegateHandle NetworkChangedHandle;
+	TSharedPtr<FKodDiplomacyRegistry> DiplomacyRegistry;
+	FDelegateHandle DiplomacyChangedHandle;
 	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;
