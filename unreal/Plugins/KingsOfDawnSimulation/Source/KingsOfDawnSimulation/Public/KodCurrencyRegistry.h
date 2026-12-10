@@ -52,11 +52,13 @@ struct FKodCurrencyView
 	int32 Year = 0;
 	int32 Month = 0;
 	bool bSandbox = false;
+	bool bBarterAvailable = false;
 	bool bCanSetQuote = false;
 	FText SetQuoteReason;
 	bool bHasPolity = false;
 	FString Code;
 	FString Name;
+	TArray<FString> AdoptableCodes;
 	TArray<EKodCurrencyRegime> AvailableRegimes;
 	FKodCurrencyPolicy Policy;
 	double Quote = 0;
@@ -79,6 +81,8 @@ public:
 	FKodCurrencyView View(uint32 Polity) const;
 
 	bool CreateCurrency(uint32 Polity, const FString& Code, const FString& Name);
+	bool AdoptCurrency(uint32 Polity, const FString& Code);
+	bool AdoptBarter(uint32 Polity);
 	bool SetRegime(const FString& Code, const FKodCurrencyPolicy& Policy, const FKodMarketRegistry* Markets = nullptr);
 	bool SetPolicyRate(const FString& Code, uint16 RateBp);
 	bool SetReserve(const FString& Code, EKodCurrencyReserve Asset, const FString& AssetCurrency, int64 Amount);

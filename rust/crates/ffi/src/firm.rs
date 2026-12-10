@@ -24,7 +24,8 @@ use std::fmt::Write as _;
 
 use kod_core::{ActorId, CommandEnvelope, CommandOutcome, SaveFile, SimDate, Simulation};
 use kod_firm::{
-    FirmCommand, FirmDomain, FirmId, FirmState, Mode, Party, PartyKind, Period, Recipe, kind_of,
+    FirmCommand, FirmDomain, FirmId, FirmState, MISSING_SETTLEMENT_POLITY, Mode, Party, PartyKind,
+    Period, Recipe, kind_of,
 };
 
 use super::market::{self, KodMarket};
@@ -724,8 +725,8 @@ pub unsafe extern "C" fn kod_firm_sync_settlement(
                     .collect();
                 let count = commands.len() as u32;
 
-                // Follow transferred sites and clear labour at every missing
-                // settlement, including unassigned sites from schema 1 saves.
+                // Follow transferred sites and mark missing settlements,
+                // including unassigned sites from schema 1 saves.
                 let gone: std::collections::BTreeSet<_> = state
                     .facilities
                     .values()
@@ -742,14 +743,15 @@ pub unsafe extern "C" fn kod_firm_sync_settlement(
                     .collect();
                 commands.extend(gone.iter().map(|id| match s.settlements.get(id) {
                     Some(x) => site_of(x),
-                    None => FirmCommand::SetSite {
+                    None => FirmCommand::SetSiteOf {
                         settlement: *id,
+                        polity: MISSING_SETTLEMENT_POLITY,
                         labour: 0,
                         jobs: 0,
                     },
                 }));
 
-                // #208: assign legacy open sites to their actual owner too.
+                // Assign legacy open sites (#208) and restored sites to their actual owner.
                 commands.extend(
                     s.settlements
                         .values()
@@ -757,7 +759,9 @@ pub unsafe extern "C" fn kod_firm_sync_settlement(
                             x.polity != polity
                                 && x.polity != 0
                                 && !gone.contains(&x.id)
-                                && state.sites.get(&x.id).is_some_and(|site| site.polity == 0)
+                                && state.sites.get(&x.id).is_some_and(|site| {
+                                    matches!(site.polity, 0 | MISSING_SETTLEMENT_POLITY)
+                                })
                         })
                         .map(site_of),
                 );

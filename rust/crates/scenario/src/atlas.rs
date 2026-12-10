@@ -108,6 +108,9 @@ impl AtlasSnapshot {
     pub fn capture(source: &dyn AtlasSource) -> Result<Self, String> {
         let mut polities = source.polities();
         polities.sort_by_key(|p| p.id);
+        if polities.iter().any(|p| p.id.get() == u32::MAX) {
+            return Err("reserved polity id".into());
+        }
         if polities.windows(2).any(|w| w[0].id == w[1].id) {
             return Err("duplicate polity id".into());
         }
@@ -256,8 +259,12 @@ impl Encode for PolityRecord {
 
 impl Decode for PolityRecord {
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
+        let id: PolityId = dec.get()?;
+        if id.get() == u32::MAX {
+            return Err(DecodeError::Invalid("reserved polity id"));
+        }
         Ok(Self {
-            id: dec.get()?,
+            id,
             name: dec.get()?,
             valid_from: dec.get()?,
             valid_to: dec.get()?,

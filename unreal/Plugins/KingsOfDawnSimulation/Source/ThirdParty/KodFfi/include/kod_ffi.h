@@ -1869,8 +1869,9 @@ enum KodStatus kod_currency_advance_month(struct KodCurrency *h,
  * Copies the read-only JSON view (two-call pattern). Includes all currencies
  * and central banks with their reference quotes and manual quote permissions
  * (`can_set_quote` and `set_quote_reason`), bank regime tags available
- * in the current mode and era (excluding union and barter), the selected polity's
- * currency and latest balance of payments, and the most recent typed
+ * in the current mode and era (excluding union and barter), separate barter
+ * availability (`barter_available`), the selected polity's currency and
+ * latest balance of payments, and the most recent typed
  * command's events. Events are empty after create, load or domain rejection.
  *
  * # Safety

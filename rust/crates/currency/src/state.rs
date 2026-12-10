@@ -128,6 +128,11 @@ impl CurrencyState {
         self.economy.currencies.values()
     }
 
+    /// Whether a new or barter polity can adopt the registered currency.
+    pub fn can_adopt(&self, polity: PolityRef, currency: CurrencyCode) -> bool {
+        self.economy.check_adoption(polity, currency).is_ok()
+    }
+
     /// Read-only central-bank view.
     pub fn bank(&self, currency: CurrencyCode) -> Option<CentralBank> {
         let bank = self.economy.banks.get(&currency)?;
@@ -532,6 +537,29 @@ impl Economy {
             .filter_map(move |(&polity, &currency)| (currency == Some(code)).then_some(polity))
     }
 
+    fn ensure_vacancy(&self, currency: CurrencyCode) -> Result<(), CommandError> {
+        let bank = self.lookup(currency)?;
+        if bank.regime != MonetaryRegime::Union && self.members(currency).next().is_some() {
+            return Err(conflict("use FormUnion to share a currency"));
+        }
+        Ok(())
+    }
+
+    fn check_adoption(
+        &self,
+        polity: PolityRef,
+        currency: CurrencyCode,
+    ) -> Result<(), CommandError> {
+        if self.polities.get(&polity).is_some_and(Option::is_some) {
+            return Err(conflict("existing currency requires reform"));
+        }
+        self.ensure_vacancy(currency)?;
+        if polity == 0 {
+            return Err(invalid("polity ID"));
+        }
+        Ok(())
+    }
+
     fn price(&self, code: CurrencyCode) -> Result<Fixed, CommandError> {
         let bank = self.lookup(code)?;
         if let MonetaryRegime::Peg {
@@ -669,15 +697,7 @@ impl Transaction {
         match command {
             C::Define { currency, regime } => self.define(currency, *regime)?,
             C::Adopt { polity, currency } => {
-                if self
-                    .economy
-                    .polities
-                    .get(polity)
-                    .is_some_and(Option::is_some)
-                {
-                    return Err(conflict("existing currency requires reform"));
-                }
-                self.ensure_vacancy(*currency)?;
+                self.economy.check_adoption(*polity, *currency)?;
                 self.assign(*polity, Some(*currency))?;
             }
             C::AdoptBarter { polity } => self.assign(*polity, None)?,
@@ -770,7 +790,7 @@ impl Transaction {
                 if !market_quote(*successor_per_old) {
                     return Err(invalid("conversion rate"));
                 }
-                self.ensure_vacancy(*successor)?;
+                self.economy.ensure_vacancy(*successor)?;
                 let from = self.economy.domestic(*polity)?;
                 let amount = self
                     .economy
@@ -879,14 +899,6 @@ impl Transaction {
         }
         self.events
             .push(CurrencyEvent::Adopted { polity, currency });
-        Ok(())
-    }
-
-    fn ensure_vacancy(&self, currency: CurrencyCode) -> Result<(), CommandError> {
-        let bank = self.economy.lookup(currency)?;
-        if bank.regime != MonetaryRegime::Union && self.economy.members(currency).next().is_some() {
-            return Err(conflict("use FormUnion to share a currency"));
-        }
         Ok(())
     }
 

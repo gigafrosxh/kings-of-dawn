@@ -168,6 +168,40 @@ bool FKodCurrencyUiTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("balanced January payments"), Closed.Payments.IsSet() && Closed.Payments->Month == 1 && Closed.Payments->Total == 0);
 	TestTrue(TEXT("payments section"), Has(TEXT("Zahlungsbilanz")));
 	TestTrue(TEXT("payments data"), Has(TEXT("Handelsbilanz")) && Has(TEXT("Reserveänderung")));
+	TestTrue(TEXT("barter available in realism snapshot"), Closed.bBarterAvailable);
+	if (!Click(TEXT("Zur Tauschwirtschaft wechseln")))
+	{
+		return false;
+	}
+	TestEqual(TEXT("currency retained before confirmation"), Currencies->View(State).Code, FString(TEXT("IKR")));
+	if (!Click(TEXT("Tauschwirtschaft übernehmen")))
+	{
+		return false;
+	}
+	const FKodCurrencyView Barter = Currencies->View(State);
+	TestTrue(TEXT("barter recorded for polity"), Barter.Error.IsEmpty() && Barter.bHasPolity && Barter.Code.IsEmpty());
+	TestTrue(TEXT("barter start panel displayed"), Has(TEXT("Dieser Staat nutzt Tauschwirtschaft.")));
+	TestTrue(TEXT("previous payments displayed in barter"), Has(TEXT("Zahlungsbilanz"))
+		&& Has(TEXT("Handelsbilanz")) && Has(TEXT("Reserveänderung")));
+	if (!Click(TEXT("Monat abrechnen")))
+	{
+		return false;
+	}
+	const FKodCurrencyView BarterClosed = Currencies->View(State);
+	TestEqual(TEXT("month advanced in barter"), BarterClosed.Month, 3);
+	TestTrue(TEXT("barter remains active after closing month"), BarterClosed.Error.IsEmpty()
+		&& BarterClosed.bHasPolity && BarterClosed.Code.IsEmpty());
+	TestTrue(TEXT("barter has no new payments"), !BarterClosed.Payments.IsSet()
+		&& Has(TEXT("Keine Zahlungsbilanz vorhanden.")) && !Has(TEXT("Handelsbilanz")));
+	if (!Click(TEXT("IKR übernehmen")))
+	{
+		return false;
+	}
+	const FKodCurrencyView Readopted = Currencies->View(State);
+	TestEqual(TEXT("previous currency readopted"), Readopted.Code, FString(TEXT("IKR")));
+	TestTrue(TEXT("previous bank and reserves retained"), Readopted.Policy.Regime == EKodCurrencyRegime::GoldStandard
+		&& Readopted.Reserves.Num() == 1 && Readopted.Reserves[0].Amount == 125050);
+	TestFalse(TEXT("readoption action hidden after success"), KodCurrencyButton(Panel, TEXT("IKR übernehmen")).IsValid());
 
 	const auto Sandbox = MakeShared<FKodCurrencyRegistry>();
 	const auto Markets = MakeShared<FKodMarketRegistry>();

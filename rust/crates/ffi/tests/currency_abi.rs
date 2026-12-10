@@ -119,7 +119,7 @@ fn empty_registry_commands_and_save_roundtrip() {
     let h = Currency::sandbox();
     assert_eq!(
         h.view(1),
-        r#"{"period":[1500,7],"mode":1,"polity":1,"available_bank_regimes":[0,1,2,3,4],"currencies":[],"banks":[],"selected":null,"payments":null,"events":[]}"#
+        r#"{"period":[1500,7],"mode":1,"polity":1,"available_bank_regimes":[0,1,2,3,4],"barter_available":true,"currencies":[],"banks":[],"selected":null,"payments":null,"events":[]}"#
     );
 
     let name = "Krone \"Nord\" \\ Süd";
@@ -174,8 +174,8 @@ fn empty_registry_commands_and_save_roundtrip() {
 
     let save = h.save();
     let snapshot = concat!(
-        r#"{"period":[1500,7],"mode":1,"polity":1,"available_bank_regimes":[0,1,2,3,4],"currencies":[{"code":"IKR","name":"Krone \"Nord\" \\ Süd","#,
-        r#""denominations":{"100":{"kind":"coin"},"1000":{"kind":"banknote","design":{"obverse":"Berg","reverse":"Brücke"}}}}],"#,
+        r#"{"period":[1500,7],"mode":1,"polity":1,"available_bank_regimes":[0,1,2,3,4],"barter_available":true,"currencies":[{"code":"IKR","name":"Krone \"Nord\" \\ Süd","#,
+        r#""adoptable":false,"denominations":{"100":{"kind":"coin"},"1000":{"kind":"banknote","design":{"obverse":"Berg","reverse":"Brücke"}}}}],"#,
         r#""banks":[{"currency":"IKR","regime":{"kind":"flexible"},"policy_rate_bp":250,"money_supply":1000,"#,
         r#""circulation_inventory":800,"reserves":[],"quote":{"currency":"IKR","reference_per_unit":1.234567891},"can_set_quote":true,"set_quote_reason":null}],"#,
         r#""selected":{"polity":1,"currency":"IKR","regime":{"kind":"flexible"},"balance":200,"#,
@@ -196,8 +196,14 @@ fn empty_registry_commands_and_save_roundtrip() {
     let restored = Currency::load(&save);
     assert_eq!(restored.view(1), format!("{snapshot}]}}"));
     assert_eq!(restored.save(), save);
+    assert!(restored.view(2).contains(r#""adoptable":false"#));
     restored.apply(|h, out| unsafe { kod_currency_adopt_barter(h, 1, out) });
     assert!(restored.view(1).contains(r#""selected":{"polity":1,"currency":null,"regime":{"kind":"barter"},"balance":0,"quote":null}"#));
+    assert!(restored.view(1).contains(r#""adoptable":true"#));
+    restored.apply(|h, out| unsafe { kod_currency_adopt(h, 1, IKR.as_ptr(), IKR.len(), out) });
+    assert!(restored.view(1).contains(
+        r#""selected":{"polity":1,"currency":"IKR","regime":{"kind":"flexible"},"balance":200,"#
+    ));
 }
 
 #[test]
@@ -483,10 +489,9 @@ fn bank_regimes_in_view_follow_the_realism_era() {
             unsafe { kod_currency_create(KOD_ABI_VERSION, 0, year, 1, &mut h.0) },
             KodStatus::Ok
         );
-        assert!(
-            h.view(1)
-                .contains(&format!(r#""available_bank_regimes":{expected}"#))
-        );
+        let view = h.view(1);
+        assert!(view.contains(&format!(r#""available_bank_regimes":{expected}"#)));
+        assert!(view.contains(r#""barter_available":true"#));
     }
 }
 

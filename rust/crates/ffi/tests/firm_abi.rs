@@ -504,11 +504,12 @@ fn schema_three_save_loads_and_settles_deterministically() {
 #[test]
 fn unrelated_sync_clears_a_schema_one_site_missing_its_settlement() {
     use kod_core::SaveFile;
-    use kod_firm::FirmDomain;
+    use kod_firm::{FirmDomain, MISSING_SETTLEMENT_POLITY};
 
     let h = create();
     let mut s = ptr::null_mut();
     let missing = 999;
+    let empty_legacy_site = 998;
     assert_eq!(
         unsafe { kod_settlement_create_fixture(KOD_ABI_VERSION, &mut s) },
         KodStatus::Ok
@@ -524,6 +525,17 @@ fn unrelated_sync_clears_a_schema_one_site_missing_its_settlement() {
         0
     );
     assert_eq!(code_of(|c| unsafe { kod_firm_advance_month(h, c) }), 0);
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_set_site(h, empty_legacy_site, 0, 0, c) }),
+        0
+    );
+    let mut empty_facility = 0;
+    assert_eq!(
+        code_of(|c| unsafe {
+            kod_firm_build_facility(h, 1, empty_legacy_site, 1, 1, c, &mut empty_facility)
+        }),
+        0
+    );
 
     let current = bytes(|b, c, l| unsafe { kod_firm_save(h, b, c, l) });
     let sim = SaveFile::load::<FirmDomain>(&current).unwrap();
@@ -537,12 +549,60 @@ fn unrelated_sync_clears_a_schema_one_site_missing_its_settlement() {
     );
     assert!(view(h, 7, 1).contains("\"workers\":100,\"batches\":2"));
     assert_eq!(
+        code_of(|c| unsafe { kod_firm_invest(h, empty_facility, 1, c) }),
+        0
+    );
+    assert_eq!(
         code_of(|c| unsafe { kod_firm_sync_settlement(h, s, 1, c, ptr::null_mut()) }),
         0
     );
-    assert!(view(h, 7, 1).contains("{\"settlement\":999,\"labour\":0,\"jobs\":0,\"workforce\":0}"));
+    assert!(!view(h, 7, 1).contains("{\"settlement\":999,\"labour\":"));
+    let current = bytes(|b, c, l| unsafe { kod_firm_save(h, b, c, l) });
+    let before = SaveFile::load::<FirmDomain>(&current).unwrap();
+    let site = before.state().sites[&missing];
+    assert_eq!(site.polity, MISSING_SETTLEMENT_POLITY);
+    assert_eq!((site.labour, site.jobs), (0, 0));
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_build_facility(h, 1, missing, 1, 1, c, ptr::null_mut()) }),
+        4
+    );
+    let error = bytes(|b, c, l| unsafe { kod_ffi::kod_last_error(b, c, l) });
+    assert_eq!(error, b"conflict: settlement no longer exists");
+    assert_eq!(code_of(|c| unsafe { kod_firm_invest(h, 1, 1, c) }), 4);
+    let error = bytes(|b, c, l| unsafe { kod_ffi::kod_last_error(b, c, l) });
+    assert_eq!(error, b"conflict: settlement no longer exists");
+    let current = bytes(|b, c, l| unsafe { kod_firm_save(h, b, c, l) });
+    let after = SaveFile::load::<FirmDomain>(&current).unwrap();
+    assert_eq!(before.state(), after.state());
     assert_eq!(code_of(|c| unsafe { kod_firm_advance_month(h, c) }), 0);
     assert!(view(h, 7, 1).contains("\"workers\":0,\"batches\":0"));
+
+    let name = b"Pruefort";
+    let found_settlement = |polity, c| unsafe {
+        kod_settlement_found(
+            s,
+            missing,
+            name.as_ptr(),
+            name.len(),
+            polity,
+            1,
+            0,
+            &0,
+            &10,
+            1,
+            c,
+        )
+    };
+    assert_eq!(
+        code_of(|c| found_settlement(MISSING_SETTLEMENT_POLITY, c)),
+        3
+    );
+    assert_eq!(code_of(|c| found_settlement(7, c)), 0);
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_sync_settlement(h, s, 1, c, ptr::null_mut()) }),
+        0
+    );
+    assert_eq!(code_of(|c| unsafe { kod_firm_invest(h, 1, 1, c) }), 0);
     unsafe {
         kod_firm_destroy(h);
         kod_settlement_destroy(s);
