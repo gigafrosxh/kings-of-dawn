@@ -28,6 +28,7 @@ pub mod firm;
 pub mod geography;
 pub mod legislation;
 pub mod market;
+pub mod network;
 pub mod person;
 pub mod polity;
 pub mod population;

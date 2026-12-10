@@ -20,6 +20,7 @@ struct FKodMarketSeed;
 class FKodSettlementRegistry;
 class FKodFirmRegistry;
 class FKodCurrencyRegistry;
+class FKodNetworkRegistry;
 struct FKodSettlementSeed;
 
 /** Which territory layer the map colours. */
@@ -187,6 +188,8 @@ public:
 
 	void SetCurrencyRegistry(TSharedPtr<FKodCurrencyRegistry> Registry);
 	FKodCurrencyRegistry* GetCurrencyRegistry() const { return CurrencyRegistry.Get(); }
+	void SetNetworkRegistry(TSharedPtr<FKodNetworkRegistry> Registry);
+	FKodNetworkRegistry* GetNetworkRegistry() const { return NetworkRegistry.Get(); }
 	/** Settlements to found for a polity: its population regions, else its provinces. */
 	TArray<FKodSettlementSeed> SettlementSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
@@ -307,6 +310,8 @@ private:
 	FDelegateHandle FirmChangedHandle;
 	TSharedPtr<FKodCurrencyRegistry> CurrencyRegistry;
 	FDelegateHandle CurrencyChangedHandle;
+	TSharedPtr<FKodNetworkRegistry> NetworkRegistry;
+	FDelegateHandle NetworkChangedHandle;
 	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;

@@ -1,0 +1,10 @@
+[package]
+name = "kod-network"
+version = "0.1.0"
+description = "F-22 transport, energy and water networks: capacities, flows, bottlenecks and maintenance."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }

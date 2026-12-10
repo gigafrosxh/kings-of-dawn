@@ -22,6 +22,7 @@ kod-firm = { path = "../firm" }
 kod-geography = { path = "../geography" }
 kod-legislation = { path = "../legislation" }
 kod-market = { path = "../market" }
+kod-network = { path = "../network" }
 kod-person = { path = "../person" }
 kod-polity = { path = "../polity" }
 kod-population = { path = "../population" }

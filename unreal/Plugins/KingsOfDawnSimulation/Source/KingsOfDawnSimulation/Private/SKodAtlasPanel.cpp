@@ -11,6 +11,7 @@
 #include "KodSettlementRegistry.h"
 #include "KodFirmRegistry.h"
 #include "KodCurrencyRegistry.h"
+#include "KodNetworkRegistry.h"
 #include "Internationalization/Internationalization.h"
 #include "Widgets/Input/SSlider.h"
 #include "KodGeoEditor.h"
@@ -707,6 +708,12 @@ void SKodAtlasPanel::Rebuild()
 		Side->AddSlot().AutoHeight()[BuildCurrencyPanel()];
 		return;
 	}
+	// F-22: the network panel likewise replaces the side panel (mockup F-22).
+	if (bNetwork && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetNetworkRegistry() && VM.GetPolityRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildNetworkPanel()];
+		return;
+	}
 	// F-17: the firms panel likewise replaces the side panel (mockup F-17).
 	if (bFirm && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetFirmRegistry() && VM.GetPolityRegistry())
 	{
@@ -1307,6 +1314,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		{
 			Actions->AddSlot(1, 6)[MakeButton(LOCTEXT("POpenCurrency", "Währung"), [Self]() { Self->SetCurrencyOpen(true); })];
 		}
+		if (VM.GetNetworkRegistry() && Active)
+		{
+			Actions->AddSlot(0, 7)[MakeButton(LOCTEXT("POpenNetwork", "Infrastruktur"), [Self]() { Self->SetNetworkOpen(true); })];
+		}
 		break;
 	case EKodPolityTab::Identity:
 		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
@@ -1653,6 +1664,7 @@ void SKodAtlasPanel::SetPersonEditorOpen(bool bOpen)
 	bSettlement = bSettlement && !bOpen;
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
+	bNetwork = bNetwork && !bOpen;
 	PersonMessage.Reset();
 	Rebuild();
 }
@@ -1965,6 +1977,7 @@ void SKodAtlasPanel::SetConstitutionOpen(bool bOpen)
 	bSettlement = bSettlement && !bOpen;
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
+	bNetwork = bNetwork && !bOpen;
 	Rebuild();
 }
 
@@ -2300,6 +2313,7 @@ void SKodAtlasPanel::SetAdministrationOpen(bool bOpen)
 	bSettlement = bSettlement && !bOpen;
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
+	bNetwork = bNetwork && !bOpen;
 	Rebuild();
 }
 
@@ -2629,6 +2643,7 @@ void SKodAtlasPanel::SetLegislationOpen(bool bOpen)
 	bSettlement = bSettlement && !bOpen;
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
+	bNetwork = bNetwork && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3067,6 +3082,7 @@ void SKodAtlasPanel::SetBudgetOpen(bool bOpen)
 	bSettlement = bSettlement && !bOpen;
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
+	bNetwork = bNetwork && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3449,6 +3465,7 @@ void SKodAtlasPanel::SetPopulationOpen(bool bOpen)
 	bSettlement = bSettlement && !bOpen;
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
+	bNetwork = bNetwork && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3795,6 +3812,7 @@ void SKodAtlasPanel::SetMarketOpen(bool bOpen)
 	bSettlement = bSettlement && !bOpen;
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
+	bNetwork = bNetwork && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -4090,6 +4108,7 @@ void SKodAtlasPanel::SetSettlementOpen(bool bOpen)
 	bSettlement = bOpen;
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
+	bNetwork = bNetwork && !bOpen;
 	bMarket = bMarket && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
@@ -4467,6 +4486,7 @@ void SKodAtlasPanel::SetFirmOpen(bool bOpen)
 {
 	bFirm = bOpen;
 	bCurrency = bCurrency && !bOpen;
+	bNetwork = bNetwork && !bOpen;
 	bSettlement = bSettlement && !bOpen;
 	bMarket = bMarket && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
@@ -4920,6 +4940,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildFirmPanel() const
 void SKodAtlasPanel::SetCurrencyOpen(bool bOpen)
 {
 	bCurrency = bOpen;
+	bNetwork = bNetwork && !bOpen;
 	bFirm = bFirm && !bOpen;
 	bSettlement = bSettlement && !bOpen;
 	bMarket = bMarket && !bOpen;
@@ -5566,6 +5587,556 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCurrencyPanel()
 	Box->AddSlot().AutoHeight()[Section(LOCTEXT("CurrencyActions", "Aktionen"), Actions)];
 
 	AddPaymentsSection();
+	return Box;
+}
+
+// ---------------------------------------------------------------- F-22 transport, energy and water panel
+
+namespace
+{
+	struct FKodNetSummary
+	{
+		uint64 Capacity = 0;
+		uint64 Flow = 0;
+		uint64 Demand = 0;
+		uint64 Served = 0;
+		uint64 Supply = 0;
+		int64 Maintenance = 0;
+		bool bBottleneck = false;
+		FText Bottleneck;
+	};
+
+	bool KodNetOwnNode(const FKodNetworkView& V, uint32 Node, uint32 Polity)
+	{
+		const FKodNetworkNodeInfo* Info = V.FindNode(Node);
+		return Info && Info->Polity == Polity;
+	}
+
+	bool KodNetOwnEdge(const FKodNetworkView& V, const FKodNetworkEdgeInfo& E, uint32 Polity)
+	{
+		return KodNetOwnNode(V, E.From, Polity) || KodNetOwnNode(V, E.To, Polity);
+	}
+
+	FText KodNetNodeLabel(const FKodNetworkView& V, uint32 Node)
+	{
+		const FKodNetworkNodeInfo* Info = V.FindNode(Node);
+		return Info ? FText::FromString(Info->Name) : LOCTEXT("NetNoNode", "–");
+	}
+
+	FText KodNetEdgeLabel(const FKodNetworkView& V, const FKodNetworkEdgeInfo& E)
+	{
+		return FText::Format(LOCTEXT("NetEdgeLabel", "{0}–{1}"), KodNetNodeLabel(V, E.From), KodNetNodeLabel(V, E.To));
+	}
+
+	FText KodNetPercent(uint64 Part, uint64 Whole)
+	{
+		return Whole == 0 ? LOCTEXT("NetNoValue", "–")
+			: FText::Format(LOCTEXT("NetPercent", "{0} %"), FText::AsNumber(FMath::Min<uint64>(Part, Whole) * 100 / Whole));
+	}
+
+	FKodNetSummary KodNetSummary(const FKodNetworkView& V, uint32 Polity, EKodNetworkLayer Layer)
+	{
+		FKodNetSummary Out;
+		Out.Bottleneck = LOCTEXT("NetNoBottleneck", "Keiner");
+		for (const FKodNetworkEdgeInfo& E : V.Edges)
+		{
+			if (E.Layer != Layer || !KodNetOwnEdge(V, E, Polity))
+			{
+				continue;
+			}
+			Out.Capacity += E.EffectiveCapacity;
+			Out.Flow += E.Flow;
+			Out.Maintenance += E.bMaintained ? E.MaintenanceCost : 0;
+			if (E.bBottleneck && !Out.bBottleneck)
+			{
+				Out.bBottleneck = true;
+				Out.Bottleneck = KodNetEdgeLabel(V, E);
+			}
+		}
+		if (Layer == EKodNetworkLayer::Transport)
+		{
+			for (const FKodNetworkDemandInfo& D : V.Demands)
+			{
+				if (KodNetOwnNode(V, D.From, Polity))
+				{
+					Out.Demand += D.Amount;
+					Out.Served += D.Served;
+				}
+			}
+			return Out;
+		}
+		const bool bPower = Layer == EKodNetworkLayer::Power;
+		for (const FKodNetworkNodeInfo& N : V.Nodes)
+		{
+			if (N.Polity == Polity)
+			{
+				Out.Supply += bPower ? N.PowerSupply : N.WaterSupply;
+				Out.Demand += bPower ? N.PowerDemand : N.WaterDemand;
+				Out.Served += bPower ? N.PowerServed : N.WaterServed;
+			}
+		}
+		return Out;
+	}
+
+	/** Positive whole number from a text field, or unset. */
+	TOptional<uint64> KodNetAmount(const FString& Text)
+	{
+		const FString Trimmed = Text.TrimStartAndEnd();
+		if (Trimmed.IsEmpty() || Trimmed.Len() > 13)
+		{
+			return {};
+		}
+		for (const TCHAR Char : Trimmed)
+		{
+			if (!FChar::IsDigit(Char))
+			{
+				return {};
+			}
+		}
+		const uint64 Value = FCString::Strtoui64(*Trimmed, nullptr, 10);
+		return Value > 0 ? TOptional<uint64>(Value) : TOptional<uint64>();
+	}
+}
+
+void SKodAtlasPanel::SetNetworkOpen(bool bOpen)
+{
+	bNetwork = bOpen;
+	bCurrency = bCurrency && !bOpen;
+	bFirm = bFirm && !bOpen;
+	bSettlement = bSettlement && !bOpen;
+	bMarket = bMarket && !bOpen;
+	bPersonEditor = bPersonEditor && !bOpen;
+	bConstitution = bConstitution && !bOpen;
+	bAdministration = bAdministration && !bOpen;
+	bLegislation = bLegislation && !bOpen;
+	bBudget = bBudget && !bOpen;
+	bPopulation = bPopulation && !bOpen;
+	NetInputError = FText::GetEmpty();
+	Rebuild();
+}
+
+TArray<FText> SKodAtlasPanel::GetNetworkTexts() const
+{
+	TArray<FText> Out;
+	const FKodNetworkRegistry* Registry = ViewModel.IsValid() ? ViewModel->GetNetworkRegistry() : nullptr;
+	const FKodPolityRegistry* Polities = ViewModel.IsValid() ? ViewModel->GetPolityRegistry() : nullptr;
+	if (!Registry || !Polities)
+	{
+		return Out;
+	}
+	const uint32 Polity = Polities->GetActive();
+	const FKodNetworkView V = Registry->View(Polity);
+	if (!V.Error.IsEmpty())
+	{
+		return Out;
+	}
+	const EKodNetworkLayer Layer = static_cast<EKodNetworkLayer>(FMath::Min<uint8>(NetLayer, 2));
+	const FKodNetSummary S = KodNetSummary(V, Polity, Layer);
+	Out.Add(FText::AsNumber(S.Capacity));
+	Out.Add(Layer == EKodNetworkLayer::Transport ? KodNetPercent(S.Flow, S.Capacity) : KodNetPercent(S.Served, S.Demand));
+	Out.Add(S.Bottleneck);
+	Out.Add(FText::AsNumber(S.Maintenance));
+	Out.Add(FText::AsNumber(V.Spending));
+	return Out;
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildNetworkPanel()
+{
+	FKodAtlasViewModel& VM = *ViewModel;
+	const FKodPolityRegistry& Polities = *VM.GetPolityRegistry();
+	const FKodPolityInfo* Polity = Polities.Find(Polities.GetActive());
+	const uint32 PolityId = Polity ? Polity->Id : 0;
+	const FKodNetworkView Data = VM.GetNetworkRegistry()->View(PolityId);
+	NetLayer = FMath::Min<uint8>(NetLayer, 2);
+	const EKodNetworkLayer Layer = static_cast<EKodNetworkLayer>(NetLayer);
+	const TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	auto WithRegistry = [this, Weak](TFunction<void(FKodNetworkRegistry&)> Command)
+	{
+		return [this, Weak, Command]()
+		{
+			NetInputError = FText::GetEmpty();
+			if (const TSharedPtr<FKodAtlasViewModel> Model = Weak.Pin())
+			{
+				if (FKodNetworkRegistry* Registry = Model->GetNetworkRegistry())
+				{
+					Command(*Registry);
+				}
+			}
+		};
+	};
+	auto Note = [](const FText& Text, bool bWarning = false)
+	{
+		return SNew(STextBlock).Text(Text).Font(KodStyle::Font(10))
+			.ColorAndOpacity(bWarning ? KodStyle::Warning : KodStyle::TextDim).AutoWrapText(true);
+	};
+
+	const TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight()
+	[
+		SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[SNew(STextBlock).Text(LOCTEXT("NetTitle", "Infrastruktur")).Font(KodStyle::Font(13, true)).ColorAndOpacity(KodStyle::Brass)]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[MakeCloseButton([this]() { SetNetworkOpen(false); })]
+		]
+	];
+	if (!Polity || !Data.Error.IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(4.f, 6.f)
+		[Note(Polity ? Data.Error : LOCTEXT("NetNoPolity", "Zuerst einen Staat wählen."), Polity != nullptr)];
+		return Box;
+	}
+
+	// Layer tabs (mockup: Verkehr, Energie, Versorgung).
+	const TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+	const FText TabLabels[] = {LOCTEXT("NetTabTransport", "Verkehr"), LOCTEXT("NetTabPower", "Energie"), LOCTEXT("NetTabWater", "Versorgung")};
+	for (uint8 Index = 0; Index < 3; ++Index)
+	{
+		Tabs->AddSlot(Index, 0)[MakeButton(TabLabels[Index], [this, Index]()
+		{
+			NetLayer = Index;
+			NetInputError = FText::GetEmpty();
+			Rebuild();
+		}, NetLayer == Index)];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Tabs];
+	Box->AddSlot().AutoHeight().Padding(4.f, 2.f)
+	[Note(FText::Format(LOCTEXT("NetScope", "{0} · {1} · {2}"), FText::FromString(Polity->Name),
+		FKodMarketRegistry::PeriodText(Data.Year, Data.Month),
+		Data.bSandbox ? LOCTEXT("NetSandbox", "Sandkasten") : LOCTEXT("NetRealism", "Realismus")))];
+	Box->AddSlot().AutoHeight().Padding(4.f, 1.f)
+	[
+		SNew(STextBlock).Font(KodStyle::Font(10)).ColorAndOpacity(KodStyle::Warning).AutoWrapText(true)
+		.Text_Lambda([this, Weak]()
+		{
+			if (!NetInputError.IsEmpty())
+			{
+				return NetInputError;
+			}
+			const TSharedPtr<FKodAtlasViewModel> Model = Weak.Pin();
+			const FKodNetworkRegistry* Registry = Model ? Model->GetNetworkRegistry() : nullptr;
+			return Registry ? Registry->GetMessage() : FText::GetEmpty();
+		})
+		.Visibility_Lambda([this, Weak]()
+		{
+			const TSharedPtr<FKodAtlasViewModel> Model = Weak.Pin();
+			const FKodNetworkRegistry* Registry = Model ? Model->GetNetworkRegistry() : nullptr;
+			return NetInputError.IsEmpty() && (!Registry || Registry->GetMessage().IsEmpty()) ? EVisibility::Collapsed : EVisibility::Visible;
+		})
+	];
+
+	TArray<const FKodNetworkNodeInfo*> Own;
+	for (const FKodNetworkNodeInfo& Node : Data.Nodes)
+	{
+		if (Node.Polity == PolityId)
+		{
+			Own.Add(&Node);
+		}
+	}
+	if (Own.IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(4.f, 6.f)
+		[Note(LOCTEXT("NetEmpty", "Dieser Staat hat noch keine Netzknoten. Übernimm seine Siedlungen oder lege einen Knoten an."))];
+		if (VM.GetSettlementRegistry())
+		{
+			Box->AddSlot().AutoHeight().Padding(2.f)
+			[MakeButton(LOCTEXT("NetAdopt", "Siedlungen übernehmen"), WithRegistry([this, Weak, PolityId](FKodNetworkRegistry& Registry)
+			{
+				const TSharedPtr<FKodAtlasViewModel> Model = Weak.Pin();
+				if (Model && Model->GetSettlementRegistry() && Registry.AdoptSettlements(PolityId, *Model->GetSettlementRegistry()) == 0
+					&& Registry.GetMessage().IsEmpty())
+				{
+					NetInputError = LOCTEXT("NetNoSettlements", "Der Staat hat keine Siedlungen, die noch fehlen.");
+				}
+			}), true)];
+		}
+	}
+	if (!Own.ContainsByPredicate([this](const FKodNetworkNodeInfo* N) { return N->Id == NetFrom; }))
+	{
+		NetFrom = Own.IsEmpty() ? 0 : Own[0]->Id;
+	}
+	if (NetTo == NetFrom || !Data.FindNode(NetTo))
+	{
+		const FKodNetworkNodeInfo* Next = Data.Nodes.FindByPredicate([this](const FKodNetworkNodeInfo& N) { return N.Id != NetFrom; });
+		NetTo = Next ? Next->Id : 0;
+	}
+
+	// Details.
+	const FKodNetSummary Sum = KodNetSummary(Data, PolityId, Layer);
+	const TSharedRef<SVerticalBox> Details = SNew(SVerticalBox);
+	if (Layer == EKodNetworkLayer::Transport)
+	{
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("NetTransportCap", "Transportkapazität"), FText::AsNumber(Sum.Capacity))];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("NetTransportUse", "Auslastung"), KodNetPercent(Sum.Flow, Sum.Capacity))];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("NetTransportServed", "Transportbedarf gedeckt"), KodNetPercent(Sum.Served, Sum.Demand), Sum.Served < Sum.Demand)];
+	}
+	else
+	{
+		const bool bPower = Layer == EKodNetworkLayer::Power;
+		Details->AddSlot().AutoHeight()[Row(bPower ? LOCTEXT("NetPower", "Strom") : LOCTEXT("NetWater", "Wasser"),
+			KodNetPercent(Sum.Served, Sum.Demand), Sum.Served < Sum.Demand)];
+		Details->AddSlot().AutoHeight()[Row(bPower ? LOCTEXT("NetPowerSupply", "Erzeugung") : LOCTEXT("NetWaterSupply", "Förderung"), FText::AsNumber(Sum.Supply))];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("NetLineCap", "Leitungskapazität"), FText::AsNumber(Sum.Capacity))];
+	}
+	Details->AddSlot().AutoHeight()[Row(LOCTEXT("NetBottleneck", "Engpass"), Sum.Bottleneck, Sum.bBottleneck)];
+	if (NetFrom != 0)
+	{
+		const int32 Reachable = VM.GetNetworkRegistry()->Reachable(NetFrom, Layer).Num();
+		Details->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("NetReach", "Erreichbar ab {0}"), KodNetNodeLabel(Data, NetFrom)),
+			FText::Format(LOCTEXT("NetReachValue", "{0} Knoten"), FText::AsNumber(FMath::Max(Reachable - 1, 0))))];
+	}
+	Details->AddSlot().AutoHeight()[Row(LOCTEXT("NetMaintenance", "Wartung je Monat"), FText::AsNumber(Sum.Maintenance))];
+	Details->AddSlot().AutoHeight()[Row(LOCTEXT("NetSpending", "Ausgaben gesamt"), FText::AsNumber(Data.Spending))];
+	Box->AddSlot().AutoHeight()[Section(LOCTEXT("NetDetails", "Details"), Details)];
+
+	// Connections of this layer.
+	const TSharedRef<SVerticalBox> Lines = SNew(SVerticalBox);
+	for (const FKodNetworkEdgeInfo& Edge : Data.Edges)
+	{
+		if (Edge.Layer != Layer || !KodNetOwnEdge(Data, Edge, PolityId))
+		{
+			continue;
+		}
+		const uint32 Id = Edge.Id;
+		const bool bOpen = Edge.bOpen, bMaintained = Edge.bMaintained;
+		FText State = FText::Format(LOCTEXT("NetEdgeState", "{0} / {1} · Zustand {2} %"), FText::AsNumber(Edge.Flow),
+			FText::AsNumber(Edge.EffectiveCapacity), FText::AsNumber(Edge.Condition / 10));
+		if (!bOpen)
+		{
+			State = LOCTEXT("NetEdgeClosed", "gesperrt");
+		}
+		else if (Edge.bBottleneck)
+		{
+			State = FText::Format(LOCTEXT("NetEdgeBottleneck", "{0} · Engpass"), State);
+		}
+		Lines->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("NetEdgeRow", "{0} {1}"), FKodNetworkRegistry::EdgeName(Edge.Kind), KodNetEdgeLabel(Data, Edge)),
+			State, !bOpen || Edge.bBottleneck || !bMaintained)];
+		const TSharedRef<SUniformGridPanel> Buttons = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+		Buttons->AddSlot(0, 0)[MakeButton(bOpen ? LOCTEXT("NetClose", "Sperren") : LOCTEXT("NetOpen", "Freigeben"),
+			WithRegistry([Id, bOpen](FKodNetworkRegistry& R) { R.SetOpen(Id, !bOpen); }))];
+		Buttons->AddSlot(1, 0)[MakeButton(bMaintained ? LOCTEXT("NetStopMaint", "Wartung aus") : LOCTEXT("NetStartMaint", "Wartung ein"),
+			WithRegistry([Id, bMaintained](FKodNetworkRegistry& R) { R.SetMaintenance(Id, !bMaintained); }))];
+		Buttons->AddSlot(2, 0)[MakeButton(LOCTEXT("NetExpand", "Ausbauen"), WithRegistry([this, Id](FKodNetworkRegistry& R)
+		{
+			const TOptional<uint64> Amount = KodNetAmount(NetCapacity);
+			if (!Amount)
+			{
+				NetInputError = LOCTEXT("NetBadAmount", "Eine positive ganze Zahl als Kapazität eingeben.");
+				return;
+			}
+			R.Expand(Id, *Amount);
+		}))];
+		Lines->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)[Buttons];
+	}
+	if (Lines->NumSlots() == 0)
+	{
+		Lines->AddSlot().AutoHeight()[Note(LOCTEXT("NetNoLines", "Keine Verbindungen in diesem Netz."))];
+	}
+	Box->AddSlot().AutoHeight()[Section(LOCTEXT("NetLines", "Verbindungen"), Lines)];
+
+	// Actions: build a connection of the selected kind between two nodes.
+	const TSharedRef<SVerticalBox> Actions = SNew(SVerticalBox);
+	TArray<const FKodNetworkEdgeKind*> Kinds;
+	for (const FKodNetworkEdgeKind& Kind : Data.EdgeKinds)
+	{
+		if (Kind.Layer == Layer)
+		{
+			Kinds.Add(&Kind);
+		}
+	}
+	if (!Kinds.ContainsByPredicate([this](const FKodNetworkEdgeKind* K) { return static_cast<uint8>(K->Kind) == NetEdgeKind; }) && !Kinds.IsEmpty())
+	{
+		const FKodNetworkEdgeKind* const* First = Kinds.FindByPredicate([](const FKodNetworkEdgeKind* K) { return K->bAvailable; });
+		NetEdgeKind = static_cast<uint8>((First ? *First : Kinds[0])->Kind);
+	}
+	const TSharedRef<SUniformGridPanel> KindGrid = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+	for (int32 Index = 0; Index < Kinds.Num(); ++Index)
+	{
+		const uint8 Tag = static_cast<uint8>(Kinds[Index]->Kind);
+		KindGrid->AddSlot(Index % 2, Index / 2)[MakeButton(FKodNetworkRegistry::EdgeName(Kinds[Index]->Kind),
+			[this, Tag]() { NetEdgeKind = Tag; NetInputError = FText::GetEmpty(); Rebuild(); },
+			NetEdgeKind == Tag, Kinds[Index]->bAvailable)];
+	}
+	Actions->AddSlot().AutoHeight()[KindGrid];
+	for (const FKodNetworkEdgeKind* Kind : Kinds)
+	{
+		if (!Kind->bAvailable)
+		{
+			Actions->AddSlot().AutoHeight().Padding(2.f)[Note(FText::Format(LOCTEXT("NetLocked", "{0}: verfügbar ab {1}"),
+				FKodNetworkRegistry::EdgeName(Kind->Kind), FText::AsNumber(Kind->FromYear, &FNumberFormattingOptions::DefaultNoGrouping())), true)];
+		}
+	}
+	const EKodNetworkEdge Selected = static_cast<EKodNetworkEdge>(NetEdgeKind);
+	const FKodNetworkEdgeKind* SelectedKind = Data.FindEdgeKind(Selected);
+	const int64 UnitCost = SelectedKind ? SelectedKind->UnitCost : 0;
+	if (Selected == EKodNetworkEdge::SeaLane || Selected == EKodNetworkEdge::AirRoute)
+	{
+		Actions->AddSlot().AutoHeight().Padding(2.f)[Note(Selected == EKodNetworkEdge::SeaLane
+			? LOCTEXT("NetSeaNote", "Seewege verbinden zwei Häfen.") : LOCTEXT("NetAirNote", "Flugrouten verbinden zwei Flughäfen."))];
+	}
+
+	// Endpoint pickers cycle through own nodes (from) and all nodes (to).
+	auto Cycle = [this](uint32 Current, TArray<uint32> Ids, bool bFrom)
+	{
+		return [this, Current, Ids, bFrom]()
+		{
+			if (Ids.IsEmpty())
+			{
+				return;
+			}
+			const int32 At = Ids.IndexOfByKey(Current);
+			(bFrom ? NetFrom : NetTo) = Ids[(At + 1) % Ids.Num()];
+			NetInputError = FText::GetEmpty();
+			Rebuild();
+		};
+	};
+	TArray<uint32> OwnIds, AllIds;
+	for (const FKodNetworkNodeInfo* Node : Own)
+	{
+		OwnIds.Add(Node->Id);
+	}
+	for (const FKodNetworkNodeInfo& Node : Data.Nodes)
+	{
+		if (Node.Id != NetFrom)
+		{
+			AllIds.Add(Node.Id);
+		}
+	}
+	const TSharedRef<SUniformGridPanel> Ends = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+	Ends->AddSlot(0, 0)[MakeButton(FText::Format(LOCTEXT("NetFrom", "Von: {0}"), KodNetNodeLabel(Data, NetFrom)), Cycle(NetFrom, OwnIds, true), false, OwnIds.Num() > 1)];
+	Ends->AddSlot(1, 0)[MakeButton(FText::Format(LOCTEXT("NetTo", "Nach: {0}"), KodNetNodeLabel(Data, NetTo)), Cycle(NetTo, AllIds, false), false, AllIds.Num() > 1)];
+	Actions->AddSlot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[Ends];
+	Actions->AddSlot().AutoHeight().Padding(2.f)[Note(LOCTEXT("NetCapacity", "Kapazität (für Bau, Ausbau, Bedarf und Erzeugung)"))];
+	Actions->AddSlot().AutoHeight().Padding(2.f)
+	[
+		SNew(SEditableTextBox).HintText(LOCTEXT("NetCapacityHint", "Kapazität …")).Text(FText::FromString(NetCapacity))
+		.OnTextChanged_Lambda([this](const FText& T) { NetCapacity = T.ToString(); })
+	];
+	Actions->AddSlot().AutoHeight()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(2.f, 3.f)
+		[SNew(STextBlock).Text(LOCTEXT("NetBuildCost", "Ausbaukosten")).Font(KodStyle::Font(10)).ColorAndOpacity(KodStyle::TextDim)]
+		+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right).Padding(8.f, 3.f, 2.f, 3.f)
+		[
+			SNew(STextBlock).Font(KodStyle::Font(10, true)).ColorAndOpacity(KodStyle::Text)
+			.Text_Lambda([this, UnitCost]()
+			{
+				const TOptional<uint64> Amount = KodNetAmount(NetCapacity);
+				return Amount ? FText::AsNumber(static_cast<int64>(*Amount) * UnitCost) : LOCTEXT("NetNoCost", "–");
+			})
+		]
+	];
+	const bool bCanBuild = SelectedKind && SelectedKind->bAvailable && NetFrom != 0 && NetTo != 0;
+	const uint32 From = NetFrom, To = NetTo;
+	Actions->AddSlot().AutoHeight().Padding(2.f, 6.f, 2.f, 2.f)
+	[MakeButton(LOCTEXT("NetBuild", "Netz ausbauen"), WithRegistry([this, Selected, From, To](FKodNetworkRegistry& R)
+	{
+		const TOptional<uint64> Amount = KodNetAmount(NetCapacity);
+		if (!Amount)
+		{
+			NetInputError = LOCTEXT("NetBadAmount", "Eine positive ganze Zahl als Kapazität eingeben.");
+			return;
+		}
+		R.Build(Selected, From, To, *Amount);
+	}), true, bCanBuild)];
+	if (Layer == EKodNetworkLayer::Transport)
+	{
+		Actions->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(LOCTEXT("NetDemand", "Transportbedarf festlegen"), WithRegistry([this, From, To](FKodNetworkRegistry& R)
+		{
+			const FString Text = NetCapacity.TrimStartAndEnd();
+			const TOptional<uint64> Amount = Text == TEXT("0") ? TOptional<uint64>(0) : KodNetAmount(Text);
+			if (!Amount)
+			{
+				NetInputError = LOCTEXT("NetBadDemand", "Eine nichtnegative ganze Zahl als Bedarf eingeben.");
+				return;
+			}
+			R.SetDemand(From, To, *Amount);
+		}), false, From != 0 && To != 0)];
+	}
+	else if (const FKodNetworkNodeInfo* Node = Data.FindNode(From))
+	{
+		// Plants and waterworks set their output; other nodes set their demand.
+		const bool bPower = Layer == EKodNetworkLayer::Power;
+		const bool bSupplier = Node->Kind == (bPower ? EKodNetworkNode::PowerPlant : EKodNetworkNode::Waterworks);
+		const uint64 Supply = bPower ? Node->PowerSupply : Node->WaterSupply;
+		const uint64 Demand = bPower ? Node->PowerDemand : Node->WaterDemand;
+		Actions->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(FText::Format(bSupplier ? LOCTEXT("NetSetSupply", "Erzeugung von {0} festlegen") : LOCTEXT("NetSetUse", "Bedarf von {0} festlegen"),
+			FText::FromString(Node->Name)), WithRegistry([this, From, Layer, bSupplier, Supply, Demand](FKodNetworkRegistry& R)
+		{
+			const FString Text = NetCapacity.TrimStartAndEnd();
+			const TOptional<uint64> Amount = Text == TEXT("0") ? TOptional<uint64>(0) : KodNetAmount(Text);
+			if (!Amount)
+			{
+				NetInputError = LOCTEXT("NetBadDemand", "Eine nichtnegative ganze Zahl als Bedarf eingeben.");
+				return;
+			}
+			R.SetUtility(From, Layer, bSupplier ? *Amount : Supply, bSupplier ? Demand : *Amount);
+		}))];
+	}
+	Box->AddSlot().AutoHeight()[Section(LOCTEXT("NetActions", "Aktionen"), Actions)];
+
+	// New nodes: the kinds that belong to this layer.
+	const TSharedRef<SVerticalBox> NodeBox = SNew(SVerticalBox);
+	TArray<EKodNetworkNode> NodeKinds;
+	if (Layer == EKodNetworkLayer::Transport)
+	{
+		NodeKinds = {EKodNetworkNode::Junction, EKodNetworkNode::Port, EKodNetworkNode::Airport};
+	}
+	else
+	{
+		NodeKinds = {Layer == EKodNetworkLayer::Power ? EKodNetworkNode::PowerPlant : EKodNetworkNode::Waterworks, EKodNetworkNode::Junction};
+	}
+	if (!NodeKinds.Contains(static_cast<EKodNetworkNode>(NetNodeKind)))
+	{
+		NetNodeKind = static_cast<uint8>(NodeKinds[0]);
+	}
+	const TSharedRef<SUniformGridPanel> NodeGrid = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+	NodeBox->AddSlot().AutoHeight()[NodeGrid];
+	for (int32 Index = 0; Index < NodeKinds.Num(); ++Index)
+	{
+		const EKodNetworkNode Kind = NodeKinds[Index];
+		const FKodNetworkNodeKind* Info = Data.FindNodeKind(Kind);
+		const bool bAvailable = Info && Info->bAvailable;
+		NodeGrid->AddSlot(Index, 0)[MakeButton(FKodNetworkRegistry::NodeName(Kind),
+			[this, Kind]() { NetNodeKind = static_cast<uint8>(Kind); NetInputError = FText::GetEmpty(); Rebuild(); },
+			NetNodeKind == static_cast<uint8>(Kind), bAvailable)];
+		if (!bAvailable && Info)
+		{
+			NodeBox->AddSlot().AutoHeight().Padding(2.f)[Note(FText::Format(LOCTEXT("NetNodeLocked", "{0}: verfügbar ab {1}"),
+				FKodNetworkRegistry::NodeName(Kind), FText::AsNumber(Info->FromYear, &FNumberFormattingOptions::DefaultNoGrouping())), true)];
+		}
+	}
+	NodeBox->AddSlot().AutoHeight().Padding(2.f)
+	[
+		SNew(SEditableTextBox).HintText(LOCTEXT("NetNameHint", "Name des Knotens …")).Text(FText::FromString(NetName))
+		.OnTextChanged_Lambda([this](const FText& T) { NetName = T.ToString(); })
+	];
+	const EKodNetworkNode NewKind = static_cast<EKodNetworkNode>(NetNodeKind);
+	NodeBox->AddSlot().AutoHeight().Padding(2.f)
+	[MakeButton(LOCTEXT("NetAddNode", "Knoten anlegen"), WithRegistry([this, NewKind, PolityId](FKodNetworkRegistry& R)
+	{
+		uint32 Id = 0;
+		if (R.AddNode(NewKind, PolityId, 0, NetName.TrimStartAndEnd(), &Id))
+		{
+			NetName.Reset();
+			NetFrom = Id;
+			Rebuild();
+		}
+	}))];
+	Box->AddSlot().AutoHeight()[Section(LOCTEXT("NetNodes", "Neuer Knoten"), NodeBox)];
+
+	// Costs: maintenance is charged and conditions change at month end.
+	const TSharedRef<SVerticalBox> Costs = SNew(SVerticalBox);
+	Costs->AddSlot().AutoHeight().Padding(2.f)[Note(LOCTEXT("NetMonthNote",
+		"Zum Monatsende werden gewartete Verbindungen instand gesetzt und abgerechnet; ungewartete verfallen."))];
+	Costs->AddSlot().AutoHeight().Padding(2.f)
+	[MakeButton(LOCTEXT("NetCloseMonth", "Monat abschließen"), WithRegistry([Data](FKodNetworkRegistry& R) { R.AdvanceMonth(Data); }))];
+	Box->AddSlot().AutoHeight()[Section(LOCTEXT("NetCosts", "Kosten"), Costs)];
 	return Box;
 }
 
