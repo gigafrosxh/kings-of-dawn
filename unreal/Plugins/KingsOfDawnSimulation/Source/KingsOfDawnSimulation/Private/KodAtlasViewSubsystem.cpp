@@ -895,12 +895,14 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	{
 		UE_LOG(LogKodSimulation, Warning, TEXT("KodCurrencyCheck: polity registry unavailable"));
 	}
-	// F-22: transport, energy and water networks. The game registry starts empty in the atlas year;
-	// the package check runs on the seed fixture (realism, January 1936) and a pre-industrial registry.
+	// F-22: transport, energy and water networks. The game registry starts empty in the atlas year
+	// (-KodNetworkSandbox: sandbox, all network kinds available, #255); the package check runs on the
+	// seed fixture (realism, January 1936) and a pre-industrial registry.
 	const bool bNetworkCheck = Checks.IsRequested(TEXT("KodNetworkCheck"));
 	{
 		const TSharedRef<FKodNetworkRegistry> Networks = MakeShared<FKodNetworkRegistry>();
-		if (bNetworkCheck ? Networks->CreateFixture() : Networks->Create(ViewModel->GetYear()))
+		const bool bNetworkSandbox = FParse::Param(FCommandLine::Get(), TEXT("KodNetworkSandbox"));
+		if (bNetworkCheck ? Networks->CreateFixture() : Networks->Create(ViewModel->GetYear(), bNetworkSandbox))
 		{
 			ViewModel->SetNetworkRegistry(Networks);
 		}

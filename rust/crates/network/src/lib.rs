@@ -50,6 +50,10 @@ pub type Period = (i32, u8);
 
 /// Largest capacity, supply or demand per month.
 pub const MAX_CAPACITY: u64 = 1_000_000_000_000;
+
+/// Longest node name in characters; covers F-21 settlement names
+/// (at most 120 bytes) so every settlement can become a node (#254).
+pub const MAX_NAME_CHARS: usize = 120;
 /// Full condition in permille.
 pub const FULL_CONDITION: u16 = 1000;
 /// Monthly condition loss of an unmaintained edge, in permille.

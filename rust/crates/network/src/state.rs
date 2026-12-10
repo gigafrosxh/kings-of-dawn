@@ -53,7 +53,7 @@ pub(crate) fn next_period((year, month): Period) -> Option<Period> {
     valid_period(next).then_some(next)
 }
 
-fn cost(capacity: u64, kind: EdgeKind) -> Money {
+pub(crate) fn cost(capacity: u64, kind: EdgeKind) -> Money {
     // capacity ≤ 2 × 10^12, unit cost ≤ 8: no overflow.
     Money::try_from(capacity).unwrap_or(Money::MAX) * kind.unit_cost()
 }
@@ -144,7 +144,7 @@ impl NetworkState {
                 if node.polity == 0 {
                     return Err(invalid("polity must be > 0"));
                 }
-                if node.name.trim().is_empty() || node.name.chars().count() > 64 {
+                if node.name.trim().is_empty() || node.name.chars().count() > MAX_NAME_CHARS {
                     return Err(invalid("name"));
                 }
                 for amount in [

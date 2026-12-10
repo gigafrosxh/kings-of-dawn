@@ -93,7 +93,7 @@ bool FKodNetworkUiTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestTrue(TEXT("rejection localized"), Has(TEXT("Der Name darf nicht leer und höchstens 64 Zeichen lang sein.")));
+	TestTrue(TEXT("rejection localized"), Has(TEXT("Der Name darf nicht leer und höchstens 120 Zeichen lang sein.")));
 	if (!Enter(TEXT("Nordkreuz"), 1) || !Click(TEXT("Knoten anlegen")) || !Enter(TEXT("Südkreuz"), 1) || !Click(TEXT("Knoten anlegen")))
 	{
 		return false;
@@ -193,6 +193,15 @@ bool FKodNetworkUiTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("power line disabled in 1850"), PowerLine.IsValid() && !PowerLine->IsEnabled());
 	TestTrue(TEXT("availability from Rust"), Has(TEXT("Stromleitung: verfügbar ab 1882")) && Has(TEXT("Kraftwerk: verfügbar ab 1882")));
 	TestFalse(TEXT("Rust rejects a plant in 1850"), Early->AddNode(EKodNetworkNode::PowerPlant, State, 0, TEXT("Kraftwerk")));
+
+	// -KodNetworkSandbox registry: all kinds in 1850 (#255); names up to 120 characters (#254).
+	const auto Sandbox = MakeShared<FKodNetworkRegistry>();
+	uint32 Plant = 0, Town = 0;
+	TestTrue(TEXT("sandbox power line in 1850 with a 120-character node name"), Sandbox->Create(1850, true)
+		&& Sandbox->AddNode(EKodNetworkNode::PowerPlant, State, 0, TEXT("Kraftwerk"), &Plant)
+		&& Sandbox->AddNode(EKodNetworkNode::Junction, State, 0, FString::ChrN(120, TEXT('N')), &Town)
+		&& Sandbox->Build(EKodNetworkEdge::PowerLine, Plant, Town, 100));
+	TestFalse(TEXT("121-character node name rejected"), Sandbox->AddNode(EKodNetworkNode::Junction, State, 0, FString::ChrN(121, TEXT('N'))));
 
 	Panel->SetNetworkOpen(false);
 	TestFalse(TEXT("panel closed"), Panel->IsNetworkOpen());
