@@ -5169,6 +5169,18 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCurrencyPanel()
 		Box->AddSlot().AutoHeight()[Section(LOCTEXT("CurrencyPayments", "Zahlungsbilanz"), Payments)];
 	};
 
+	if (!Data.Wallet.IsEmpty())
+	{
+		const TSharedRef<SVerticalBox> Wallet = SNew(SVerticalBox);
+		for (const TPair<FString, int64>& Holding : Data.Wallet)
+		{
+			Wallet->AddSlot().AutoHeight()[Row(FText::FromString(Holding.Key),
+				FText::Format(LOCTEXT("CurrencyWalletAmount", "{0} {1}"),
+					KodCurrencyNumber(Holding.Value / 100.0), FText::FromString(Holding.Key)))];
+		}
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("CurrencyBalance", "Guthaben des Staats"), Wallet)];
+	}
+
 	const FText AdoptBarterLabel = LOCTEXT("CurrencyApplyBarter", "Tauschwirtschaft übernehmen");
 	const auto AdoptBarter = WithRegistry([this, PolityId](FKodCurrencyRegistry& Registry)
 	{
@@ -5220,8 +5232,6 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCurrencyPanel()
 	Details->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyCode", "Währungscode"), FText::FromString(Code))];
 	Details->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyName", "Währung"), FText::FromString(Data.Name))];
 	Details->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyQuote", "Kurs"), KodCurrencyReference(Data.Quote, 9))];
-	Details->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyBalance", "Guthaben des Staats"),
-		FText::Format(LOCTEXT("CurrencyWalletAmount", "{0} {1}"), KodCurrencyNumber(Data.Balance / 100.0), FText::FromString(Code)))];
 	Details->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencySupply", "Geldmenge"),
 		FText::Format(LOCTEXT("CurrencyDomesticAmount", "{0} {1}"), KodCurrencyNumber(Data.MoneySupply / 100.0), FText::FromString(Code)))];
 	Details->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyInventory", "Bestand zur Zuteilung"),

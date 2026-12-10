@@ -542,10 +542,10 @@ impl Economy {
             .filter_map(move |(&polity, &currency)| (currency == Some(code)).then_some(polity))
     }
 
-    fn ensure_vacancy(&self, currency: CurrencyCode) -> Result<(), CommandError> {
+    fn ensure_vacancy(&self, currency: CurrencyCode, occupied: &str) -> Result<(), CommandError> {
         let bank = self.lookup(currency)?;
         if bank.regime != MonetaryRegime::Union && self.members(currency).next().is_some() {
-            return Err(conflict("use FormUnion to share a currency"));
+            return Err(conflict(occupied));
         }
         Ok(())
     }
@@ -558,7 +558,7 @@ impl Economy {
         if self.polities.get(&polity).is_some_and(Option::is_some) {
             return Err(conflict("existing currency requires reform"));
         }
-        self.ensure_vacancy(currency)?;
+        self.ensure_vacancy(currency, "use FormUnion to share a currency")?;
         if polity == 0 {
             return Err(invalid("polity ID"));
         }
@@ -795,7 +795,8 @@ impl Transaction {
                 if !market_quote(*successor_per_old) {
                     return Err(invalid("conversion rate"));
                 }
-                self.economy.ensure_vacancy(*successor)?;
+                self.economy
+                    .ensure_vacancy(*successor, "successor currency already in use")?;
                 let from = self.economy.domestic(*polity)?;
                 let amount = self
                     .economy

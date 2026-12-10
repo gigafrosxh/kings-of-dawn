@@ -372,7 +372,20 @@ bool FKodCurrencyUiTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("exchange debits German decimal amount"), Actions->View(State).Balance, static_cast<int64>(9876));
 	TestEqual(TEXT("exchange settles from target circulation"), Actions->View(Partner).CirculationInventory, static_cast<int64>(19876));
+	const FKodCurrencyView Exchanged = Actions->View(State);
+	TestTrue(TEXT("Rust snapshot includes both state holdings"), Exchanged.Wallet.Num() == 2
+		&& Exchanged.Wallet.Contains(TPair<FString, int64>(TEXT("IKR"), 9876))
+		&& Exchanged.Wallet.Contains(TPair<FString, int64>(TEXT("SLR"), 124)));
+	TestTrue(TEXT("wallet displays domestic and foreign balances"),
+		Has(TEXT("Guthaben des Staats")) && Has(TEXT("98,76 IKR")) && Has(TEXT("1,24 SLR")));
 
+	if (!Click(TEXT("Währungsreform")) || !Enter(TEXT("SLR")) || !Enter(TEXT("1,50"), 1)
+		|| !Click(TEXT("Währungsreform durchführen")))
+	{
+		return false;
+	}
+	TestTrue(TEXT("occupied successor rejection shown in German"), Has(TEXT("Die Nachfolgewährung wird bereits verwendet.")));
+	TestEqual(TEXT("rejected reform retains domestic currency"), Actions->View(State).Code, FString(TEXT("IKR")));
 	if (!Click(TEXT("Währungsunion")) || !Enter(*FString::FromInt(Partner), 1)
 		|| !Click(TEXT("Währungsunion bilden oder erweitern")))
 	{

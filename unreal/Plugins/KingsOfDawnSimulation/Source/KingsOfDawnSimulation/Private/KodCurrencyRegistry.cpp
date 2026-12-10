@@ -33,6 +33,7 @@ namespace
 		case KOD_CURRENCY_ERROR_REASON_MONETARY_LIMIT: return LOCTEXT("MonetaryLimit", "Die Aktion überschreitet eine Geldmengengrenze.");
 		case KOD_CURRENCY_ERROR_REASON_SHARED_CURRENCY: return LOCTEXT("SharedCurrency", "Diese Änderung erfordert eine Währungsreform oder eine Währungsunion.");
 		case KOD_CURRENCY_ERROR_REASON_ACCOUNT_BALANCE: return LOCTEXT("AccountBalance", "Die Aktion würde einen Kontostand außerhalb des zulässigen Bereichs bringen.");
+		case KOD_CURRENCY_ERROR_REASON_SUCCESSOR_IN_USE: return LOCTEXT("SuccessorInUse", "Die Nachfolgewährung wird bereits verwendet.");
 		default:
 			return LOCTEXT("Rejected", "Die Währungsaktion ist fehlgeschlagen.");
 		}
@@ -244,21 +245,31 @@ FKodCurrencyView FKodCurrencyRegistry::View(uint32 Polity) const
 		}
 		Out.Payments = MoveTemp(Row);
 	}
-	if (Out.Code.IsEmpty())
+	const TArray<TSharedPtr<FJsonValue>>* Currencies = nullptr;
+	if (Root->TryGetArrayField(TEXT("currencies"), Currencies))
 	{
-		const TArray<TSharedPtr<FJsonValue>>* Currencies = nullptr;
-		if (Root->TryGetArrayField(TEXT("currencies"), Currencies))
+		for (const TSharedPtr<FJsonValue>& Entry : *Currencies)
 		{
-			for (const TSharedPtr<FJsonValue>& Entry : *Currencies)
+			const TSharedPtr<FJsonObject> Definition = Entry->AsObject();
+			if (!Definition)
 			{
-				const TSharedPtr<FJsonObject> Definition = Entry->AsObject();
-				bool bAdoptable = false;
-				if (Definition && Definition->TryGetBoolField(TEXT("adoptable"), bAdoptable) && bAdoptable)
-				{
-					Out.AdoptableCodes.Add(CurrencyString(*Definition, TEXT("code")));
-				}
+				continue;
+			}
+			const FString CurrencyCode = CurrencyString(*Definition, TEXT("code"));
+			int64 Balance = 0;
+			if (Polity != 0 && !CurrencyCode.IsEmpty() && ReadCurrencyInteger(*Definition, TEXT("balance"), Balance))
+			{
+				Out.Wallet.Emplace(CurrencyCode, Balance);
+			}
+			bool bAdoptable = false;
+			if (Out.Code.IsEmpty() && Definition->TryGetBoolField(TEXT("adoptable"), bAdoptable) && bAdoptable)
+			{
+				Out.AdoptableCodes.Add(CurrencyCode);
 			}
 		}
+	}
+	if (Out.Code.IsEmpty())
+	{
 		return Out;
 	}
 	const FJsonObject* Definition = CurrencyFind(*Root, TEXT("currencies"), TEXT("code"), Out.Code);

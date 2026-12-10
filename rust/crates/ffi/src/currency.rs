@@ -64,6 +64,7 @@ pub enum KodCurrencyErrorReason {
     MonetaryLimit = 17,
     SharedCurrency = 18,
     AccountBalance = 19,
+    SuccessorInUse = 20,
 }
 
 use KodCurrencyErrorReason as Reason;
@@ -97,6 +98,7 @@ fn reason_for(error: &CommandError) -> Reason {
         },
         CommandError::Conflict(what) => match what.as_str() {
             "currency code already registered" => Reason::CurrencyExists,
+            "successor currency already in use" => Reason::SuccessorInUse,
             "regime sets parity" => Reason::RegimeParity,
             "regime unavailable in this era" => Reason::RegimeUnavailable,
             "peg requires anchor-currency reserves" => Reason::PegReserves,
@@ -383,7 +385,11 @@ fn view_json(handle: &KodCurrency, polity: u32) -> String {
         o.push_str(r#","name":"#);
         json_str(&mut o, &currency.name);
         let adoptable = state.can_adopt(polity, currency.code);
-        let _ = write!(o, r#","adoptable":{adoptable},"denominations":{{"#);
+        let balance = state.balance(polity, currency.code);
+        let _ = write!(
+            o,
+            r#","adoptable":{adoptable},"balance":{balance},"denominations":{{"#
+        );
         for (i, (amount, denomination)) in currency.denominations.iter().enumerate() {
             if i > 0 {
                 o.push(',');
@@ -1108,7 +1114,8 @@ pub unsafe extern "C" fn kod_currency_advance_month(
 /// (`supply_adjustable`), reference quotes and manual quote permissions
 /// (`can_set_quote` and `set_quote_reason`), bank regime tags available
 /// in the current mode and era (excluding union and barter), separate barter
-/// availability (`barter_available`), the selected polity's currency and
+/// availability (`barter_available`), the selected polity's balance for each
+/// currency, its domestic currency and
 /// latest balance of payments, and the most recent typed
 /// command's events. Events are empty after create, load or domain rejection.
 ///

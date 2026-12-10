@@ -51,6 +51,16 @@ namespace
 		FPlatformMisc::RequestExit(false);
 	}
 
+	bool PackageStep(const TCHAR* Check, const FString& Step, bool bPassed, const FText& Error = FText::GetEmpty())
+	{
+		if (!bPassed)
+		{
+			UE_LOG(LogKodSimulation, Warning, TEXT("%s: %s failed%s%s"), Check, *Step,
+				Error.IsEmpty() ? TEXT("") : TEXT(": "), *Error.ToString());
+		}
+		return bPassed;
+	}
+
 	class FAtlasPackageChecks
 	{
 	public:
@@ -181,6 +191,12 @@ void UKodAtlasViewSubsystem::PlayerControllerChanged(APlayerController* NewPlaye
 bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 HighlightPolity)
 {
 	FAtlasPackageChecks Checks;
+	// These fixtures exercise modern portfolios and taxes in realism mode.
+	if (Checks.IsRequested(TEXT("KodAdministrationCheck")) || Checks.IsRequested(TEXT("KodBudgetCheck")))
+	{
+		UE_LOG(LogKodSimulation, Display, TEXT("Atlas package checks: running the administration and budget fixtures in 1936 (requested year %d)"), Year);
+		Year = 1936;
+	}
 	auto FinishChecks = [this, PC, &Checks]()
 	{
 		const uint8 ExitCode = Checks.ExitCode();
@@ -352,53 +368,90 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 					// books the budget of the year.
 					if (Checks.IsRequested(TEXT("KodAdministrationCheck")))
 					{
-						bool bPassed = true;
-						if (!Polities->Find(Polities->GetActive()))
+						constexpr const TCHAR* Check = TEXT("KodAdministrationCheck");
+						auto Step = [Check](const FString& Name, const auto& Registry, bool bPassed)
 						{
-							bPassed = Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
-						}
+							return PackageStep(Check, Name, bPassed, Registry.GetMessage());
+						};
+						bool bPassed = Polities->Find(Polities->GetActive())
+							|| Step(TEXT("Found polity"), *Polities, Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {}));
 						const uint32 State = Polities->GetActive();
 						constexpr int64 Salary = 2000;
-						const bool bEstablished = Administration->Establish(State, 142000000, Salary, 10, 2, 40);
-						bPassed &= bEstablished;
-						if (bEstablished)
+						if (bPassed)
+						{
+							bPassed = Step(TEXT("Establish"), *Administration, Administration->Establish(State, 142000000, Salary, 10, 2, 40));
+						}
+						if (bPassed)
 						{
 							struct FSeed { uint8 Portfolio; uint32 Needed; uint32 Staff; };
 							const FSeed Seeds[] = {{KodPortfolio::Interior, 20000, 18400}, {KodPortfolio::Finance, 4000, 3600}, {KodPortfolio::Education, 25000, 24100}};
 							for (const FSeed& Seed : Seeds)
 							{
+								const FString Name = FKodAdministrationRegistry::DefaultMinistryName(Seed.Portfolio);
 								uint32 Ministry = 0;
-								const bool bFounded = Administration->FoundMinistry(State, Seed.Portfolio, FKodAdministrationRegistry::DefaultMinistryName(Seed.Portfolio), Seed.Needed, &Ministry);
+								const bool bFounded = Step(TEXT("FoundMinistry ") + Name, *Administration,
+									Administration->FoundMinistry(State, Seed.Portfolio, Name, Seed.Needed, &Ministry));
 								bPassed &= bFounded;
-								if (bFounded)
+								if (!bFounded)
 								{
-									const FKodMinistryInfo* M = Administration->Find(State)->Ministry(Ministry);
-									bPassed &= Administration->SetStaff(M->Agencies[0].Id, Seed.Staff);
-									int64 Staff = Seed.Staff;
-									if (Seed.Portfolio == KodPortfolio::Finance)
+									continue;
+								}
+								const FKodServiceInfo* Service = Administration->Find(State);
+								const FKodMinistryInfo* M = Service ? Service->Ministry(Ministry) : nullptr;
+								if (!PackageStep(Check, TEXT("Read ministry and central agency ") + Name, M && !M->Agencies.IsEmpty()))
+								{
+									bPassed = false;
+									continue;
+								}
+								bPassed &= Step(TEXT("SetStaff ") + Name, *Administration, Administration->SetStaff(M->Agencies[0].Id, Seed.Staff));
+								int64 Staff = Seed.Staff;
+								if (Seed.Portfolio == KodPortfolio::Finance)
+								{
+									uint32 Tax = 0;
+									const bool bAgency = Step(TEXT("FoundAgency Steuerverwaltung"), *Administration,
+										Administration->FoundAgency(Ministry, TEXT("Steuerverwaltung"), 1, 6000, &Tax));
+									bPassed &= bAgency;
+									if (bAgency)
 									{
-										uint32 Tax = 0;
-										bPassed &= Administration->FoundAgency(Ministry, TEXT("Steuerverwaltung"), 1, 6000, &Tax);
-										bPassed &= Administration->SetStaff(Tax, 6000);
+										bPassed &= Step(TEXT("SetStaff Steuerverwaltung"), *Administration, Administration->SetStaff(Tax, 6000));
 										Staff += 6000;
 									}
-									bPassed &= Administration->SetBudget(Ministry, Staff * Salary);
 								}
+								bPassed &= Step(TEXT("SetBudget ") + Name, *Administration, Administration->SetBudget(Ministry, Staff * Salary));
 							}
-							if (const FKodPersonRegistry* People = ViewModel->GetPersonRegistry())
+							const FKodServiceInfo* Service = Administration->Find(State);
+							const FKodMinistryInfo* Finance = Service ? Service->ByPortfolio(KodPortfolio::Finance) : nullptr;
+							if (PackageStep(Check, TEXT("Find finance ministry and person registry"), Finance && Persons->GetHandle()))
 							{
-								const FKodServiceInfo* Svc = Administration->Find(State);
-								const FKodMinistryInfo* Fin = Svc ? Svc->ByPortfolio(KodPortfolio::Finance) : nullptr;
-								const FKodPersonInfo* First = People->GetPersons().FindByPredicate([State](const FKodPersonInfo& P) { return P.Origin == State; });
-								if (Fin && First)
+								const auto Eligible = [State, Year](const FKodPersonInfo& P)
 								{
-									bPassed &= Administration->AppointMinister(People, Fin->Id, First->Id);
+									return P.Origin == State && P.Birth <= Year && (P.IsAlive() || Year < P.Death);
+								};
+								const FKodPersonInfo* Minister = Persons->GetPersons().FindByPredicate(Eligible);
+								if (!Minister)
+								{
+									bPassed &= Step(TEXT("Generate minister"), *Persons, Persons->Generate(1936, State, Year, 1));
+									Minister = Persons->GetPersons().FindByPredicate(Eligible);
+								}
+								bPassed &= PackageStep(Check, TEXT("Find minister"), Minister != nullptr);
+								if (Minister)
+								{
+									bPassed &= Step(TEXT("AppointMinister"), *Administration, Administration->AppointMinister(Persons.Get(), Finance->Id, Minister->Id));
 								}
 							}
-							bPassed &= Administration->Settle(State);
+							else
+							{
+								bPassed = false;
+							}
+							bPassed &= Step(TEXT("Settle"), *Administration, Administration->Settle(State));
 						}
-						Checks.Record(TEXT("KodAdministrationCheck"), bPassed);
+						Checks.Record(Check, bPassed);
 					}
+				}
+				else if (Checks.IsRequested(TEXT("KodAdministrationCheck")))
+				{
+					Checks.Record(TEXT("KodAdministrationCheck"), PackageStep(TEXT("KodAdministrationCheck"),
+						TEXT("Create registry"), false, FText::FromString(FKodSimulationHandle::LastError())));
 				}
 				TSharedPtr<FKodLegislationRegistry> Legislation = MakeShared<FKodLegislationRegistry>();
 				if (Legislation->Create())
@@ -447,36 +500,47 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 					// a financed budget, issues a ten-year bond, collects the taxes and spends the lines.
 					if (Checks.IsRequested(TEXT("KodBudgetCheck")))
 					{
+						constexpr const TCHAR* Check = TEXT("KodBudgetCheck");
+						auto Step = [Check, &Budget](const FString& Name, bool bOk)
+						{
+							return PackageStep(Check, Name, bOk, Budget->GetMessage());
+						};
 						bool bPassed = true;
 						if (!Polities->Find(Polities->GetActive()))
 						{
-							bPassed = Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+							const bool bFounded = Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+							bPassed = PackageStep(Check, TEXT("Found polity"), bFounded, Polities->GetMessage());
 						}
 						const uint32 State = Polities->GetActive();
-						bPassed &= Budget->OpenTreasury(State, 140000000);
-						bPassed &= Budget->SetTaxBrackets(State, KodTax::Income, {TPair<int64, int32>(0, 0), TPair<int64, int32>(200000000, 1500), TPair<int64, int32>(1000000000, 3000)});
-						bPassed &= Budget->SetTaxRate(State, KodTax::Customs, 800);
-						bPassed &= Budget->SetTaxBase(State, KodTax::Income, 2400000000);
-						bPassed &= Budget->SetTaxBase(State, KodTax::Customs, 1500000000);
+						bPassed &= Step(TEXT("OpenTreasury"), Budget->OpenTreasury(State, 140000000));
+						bPassed &= Step(TEXT("SetTaxBrackets Income"), Budget->SetTaxBrackets(State, KodTax::Income, {TPair<int64, int32>(0, 0), TPair<int64, int32>(200000000, 1500), TPair<int64, int32>(1000000000, 3000)}));
+						bPassed &= Step(TEXT("SetTaxRate Customs"), Budget->SetTaxRate(State, KodTax::Customs, 800));
+						bPassed &= Step(TEXT("SetTaxBase Income"), Budget->SetTaxBase(State, KodTax::Income, 2400000000));
+						bPassed &= Step(TEXT("SetTaxBase Customs"), Budget->SetTaxBase(State, KodTax::Customs, 1500000000));
 						const int64 Lines[KodSpend::Count] = {180000000, 240000000, 90000000, 40000000, 120000000, 60000000, 20000000};
-						bPassed &= Budget->PlanBudget(State, Lines, 600000000, 200000000);
-						bPassed &= Budget->ReleaseBudget(State);
-						bPassed &= Budget->IssueBond(State, 150000000, 450, 10);
-						bPassed &= Budget->CollectTaxes(State, nullptr);
+						bPassed &= Step(TEXT("PlanBudget"), Budget->PlanBudget(State, Lines, 600000000, 200000000));
+						bPassed &= Step(TEXT("ReleaseBudget"), Budget->ReleaseBudget(State));
+						bPassed &= Step(TEXT("IssueBond"), Budget->IssueBond(State, 150000000, 450, 10));
+						bPassed &= Step(TEXT("CollectTaxes"), Budget->CollectTaxes(State, nullptr));
 						const FString Memo = TEXT("Haushaltsvollzug");
 						for (uint8 C = 1; C < KodSpend::Count; ++C)
 						{
-							bPassed &= Budget->Spend(State, C, Lines[C] * 9 / 10, Memo);
+							bPassed &= Step(FString::Printf(TEXT("Spend category %u"), static_cast<uint32>(C)), Budget->Spend(State, C, Lines[C] * 9 / 10, Memo));
 						}
 						if (FKodAdministrationRegistry* Adm = ViewModel->GetAdministrationRegistry())
 						{
 							if (Adm->Find(State))
 							{
-								bPassed &= Budget->FundAdministration(State, *Adm, Lines[KodSpend::Administration] / 2);
+								bPassed &= Step(TEXT("FundAdministration"), Budget->FundAdministration(State, *Adm, Lines[KodSpend::Administration] / 2));
 							}
 						}
-						Checks.Record(TEXT("KodBudgetCheck"), bPassed);
+						Checks.Record(Check, bPassed);
 					}
+				}
+				else if (Checks.IsRequested(TEXT("KodBudgetCheck")))
+				{
+					Checks.Record(TEXT("KodBudgetCheck"), PackageStep(TEXT("KodBudgetCheck"),
+						TEXT("Create registry"), false, FText::FromString(FKodSimulationHandle::LastError())));
 				}
 				TSharedPtr<FKodPopulationRegistry> Population = MakeShared<FKodPopulationRegistry>();
 				if (Population->Create())

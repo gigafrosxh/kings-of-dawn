@@ -20,6 +20,7 @@
 //! - F-16 `kod_firm_sync_market`: the prices are the commodity prices of the
 //!   polity's markets (weighted by stock).
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use kod_core::{ActorId, CommandEnvelope, CommandOutcome, SaveFile, SimDate, Simulation};
@@ -40,6 +41,8 @@ pub const LABOUR_FORCE_BP: u64 = 4_000;
 pub struct KodFirm {
     sim: Simulation<FirmDomain>,
     sequence: u64,
+    // Runtime F-21 link, refreshed by the caller after loading a firm save.
+    synced_settlements: Option<BTreeSet<u32>>,
     poisoned: bool,
 }
 
@@ -119,12 +122,32 @@ fn new_handle(sim: Simulation<FirmDomain>) -> *mut KodFirm {
     Box::into_raw(Box::new(KodFirm {
         sim,
         sequence,
+        synced_settlements: None,
         poisoned: false,
     }))
 }
 
 /// Applies one command in one tick; returns the validation code (0 applied).
 fn submit(c: &mut KodFirm, command: FirmCommand) -> Result<u32, KodStatus> {
+    let site = match &command {
+        FirmCommand::BuildFacility { settlement, .. } => Some(*settlement),
+        FirmCommand::Invest { facility, .. } => c
+            .sim
+            .state()
+            .facilities
+            .get(facility)
+            .map(|facility| facility.settlement),
+        _ => None,
+    };
+    if let Some(site) = site
+        && c.synced_settlements
+            .as_ref()
+            .is_some_and(|ids| !ids.contains(&site))
+    {
+        let error = kod_core::CommandError::Conflict("settlement no longer exists".into());
+        set_error(error.to_string());
+        return Ok(error.code());
+    }
     c.sequence += 1;
     let env = CommandEnvelope {
         actor: ActorId::new(1),
@@ -694,6 +717,8 @@ fn industry_jobs(s: &kod_settlement::SettlementState, id: u32) -> u64 {
 /// inhabitants as labour and its completed industry capacity as jobs; sites the
 /// polity used outside its settlements go to their current owner (#194).
 /// All known sites without a matching settlement are marked unavailable.
+/// After a successful sync, construction requires a settlement from that
+/// snapshot. Loaders should sync again to restore the runtime link.
 /// `out_count` receives the number of sites set; `out_code` the first
 /// rejection.
 ///
@@ -711,7 +736,7 @@ pub unsafe extern "C" fn kod_firm_sync_settlement(
     unsafe {
         with_handle(h, |c| {
             let state = c.sim.state();
-            let (count, commands) = try_status!(settlement::read_state(settlements, |s| {
+            let snapshot = settlement::read_state(settlements, |s| {
                 let site_of = |x: &kod_settlement::Settlement| FirmCommand::SetSiteOf {
                     settlement: x.id,
                     polity: x.polity,
@@ -728,7 +753,7 @@ pub unsafe extern "C" fn kod_firm_sync_settlement(
 
                 // Follow transferred sites and mark missing settlements,
                 // including unassigned sites from schema 1 saves.
-                let gone: std::collections::BTreeSet<_> = state
+                let gone: BTreeSet<_> = state
                     .facilities
                     .values()
                     .filter(|x| {
@@ -769,9 +794,13 @@ pub unsafe extern "C" fn kod_firm_sync_settlement(
                         })
                         .map(site_of),
                 );
-                (count, commands)
-            }));
+                (count, commands, s.settlements.keys().copied().collect())
+            });
+            let (count, commands, settlement_ids) = try_status!(snapshot);
             let code = try_status!(submit_all(c, commands));
+            if code == 0 {
+                c.synced_settlements = Some(settlement_ids);
+            }
             let status = finish(out_code, code);
             if !out_count.is_null() {
                 write_out(out_count, if code == 0 { count } else { 0 });
