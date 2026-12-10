@@ -54,6 +54,7 @@ struct FKodCurrencyView
 	bool bSandbox = false;
 	bool bBarterAvailable = false;
 	bool bCanSetQuote = false;
+	bool bSupplyAdjustable = false;
 	FText SetQuoteReason;
 	bool bHasPolity = false;
 	FString Code;
@@ -63,6 +64,8 @@ struct FKodCurrencyView
 	FKodCurrencyPolicy Policy;
 	double Quote = 0;
 	int64 MoneySupply = 0;
+	int64 CirculationInventory = 0;
+	int64 Balance = 0;
 	uint16 PolicyRateBp = 0;
 	TArray<FKodCurrencyReserveInfo> Reserves;
 	TOptional<FKodCurrencyPayments> Payments;
@@ -86,7 +89,12 @@ public:
 	bool SetRegime(const FString& Code, const FKodCurrencyPolicy& Policy, const FKodMarketRegistry* Markets = nullptr);
 	bool SetPolicyRate(const FString& Code, uint16 RateBp);
 	bool SetReserve(const FString& Code, EKodCurrencyReserve Asset, const FString& AssetCurrency, int64 Amount);
+	bool IssueCurrency(const FString& Code, int64 Amount);
+	bool AllocateCurrency(uint32 Polity, int64 Amount);
 	bool SetQuote(const FString& Code, const FString& Rate);
+	bool Exchange(uint32 Polity, const FString& From, const FString& To, int64 Amount);
+	bool Reform(uint32 Polity, const FString& Successor, const FString& Rate);
+	bool FormUnion(const FString& Code, const TArray<uint32>& Members);
 	bool AdvanceMonth(const FKodCurrencyView& OpenPeriod);
 	bool AdvanceMonth(const FKodCurrencyView& OpenPeriod, uint32 Polity, int64 Trade, int64 Capital);
 

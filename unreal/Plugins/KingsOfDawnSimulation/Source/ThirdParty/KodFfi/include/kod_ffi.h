@@ -1867,7 +1867,8 @@ enum KodStatus kod_currency_advance_month(struct KodCurrency *h,
 
 /**
  * Copies the read-only JSON view (two-call pattern). Includes all currencies
- * and central banks with their reference quotes and manual quote permissions
+ * and central banks with manual supply adjustment permission
+ * (`supply_adjustable`), reference quotes and manual quote permissions
  * (`can_set_quote` and `set_quote_reason`), bank regime tags available
  * in the current mode and era (excluding union and barter), separate barter
  * availability (`barter_available`), the selected polity's currency and
@@ -2157,6 +2158,7 @@ enum KodStatus kod_firm_set_mode(struct KodFirm *h,
  * F-21/F-19: every settlement of `polity` offers [`LABOUR_FORCE_BP`] of its
  * inhabitants as labour and its completed industry capacity as jobs; sites the
  * polity used outside its settlements go to their current owner (#194).
+ * All known sites without a matching settlement are marked unavailable.
  * `out_count` receives the number of sites set; `out_code` the first
  * rejection.
  *

@@ -37,7 +37,7 @@ mod ledger;
 mod state;
 
 pub use ledger::{Account, Booking, BookingKind, Unit};
-pub use state::{CurrencyState, seed_fixture};
+pub use state::{CurrencyState, seed_fixture, supply_adjustable};
 
 use std::collections::{BTreeMap, BTreeSet};
 

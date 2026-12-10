@@ -28,8 +28,70 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "SKodAtlasPanel.h"
 #include "TimerManager.h"
+
+#include <cstdlib>
+
+namespace
+{
+	void FinishAtlasPackageCheck(uint8 ExitCode)
+	{
+		if (ExitCode != 0)
+		{
+			if (GLog)
+			{
+				GLog->Flush();
+			}
+			// UE 5.8 on macOS inherits the generic exit status implementation,
+			// which discards the requested code.
+			std::_Exit(ExitCode);
+		}
+		FPlatformMisc::RequestExit(false);
+	}
+
+	class FAtlasPackageChecks
+	{
+	public:
+		FAtlasPackageChecks()
+		{
+			const TCHAR* Names[] = {
+				TEXT("KodSymbolCheck"), TEXT("KodPersonCheck"), TEXT("KodConstitutionCheck"),
+				TEXT("KodAdministrationCheck"), TEXT("KodLegislationCheck"), TEXT("KodBudgetCheck"),
+				TEXT("KodPopulationCheck"), TEXT("KodMarketCheck"), TEXT("KodSettlementCheck"),
+				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck")
+			};
+			for (const TCHAR* Name : Names)
+			{
+				if (FParse::Param(FCommandLine::Get(), Name))
+				{
+					Results.Add(Name, false);
+				}
+			}
+		}
+
+		bool IsRequested(const TCHAR* Name) const { return Results.Contains(Name); }
+		void Record(const TCHAR* Name, bool bPassed) { Results.FindChecked(Name) = bPassed; }
+
+		uint8 ExitCode() const
+		{
+			uint8 Code = 0;
+			for (const auto& Result : Results)
+			{
+				if (!Result.Value)
+				{
+					UE_LOG(LogKodSimulation, Warning, TEXT("%s: package check failed or could not run"), *Result.Key);
+					Code = 1;
+				}
+			}
+			return Code;
+		}
+
+	private:
+		TMap<FString, bool> Results;
+	};
+}
 
 bool KodAtlasStartupChecks::SeedSymbols(FKodPolityRegistry& Polities, FKodSymbolRegistry& Symbols)
 {
@@ -38,10 +100,10 @@ bool KodAtlasStartupChecks::SeedSymbols(FKodPolityRegistry& Polities, FKodSymbol
 		return false;
 	}
 	const uint32 State = Polities.GetActive();
-	Symbols.SetText(State, 0, TEXT("aspect 3 2\nstripes h #c8102e,#ffffff,#c8102e\nstar #ffd700 500 500 180\n"));
-	Symbols.SetText(State, 1, TEXT("aspect 5 6\nshield swiss\nfield #c8102e\ncross #ffffff 200 500\n"));
+	const bool bFlag = Symbols.SetText(State, 0, TEXT("aspect 3 2\nstripes h #c8102e,#ffffff,#c8102e\nstar #ffd700 500 500 180\n"));
+	const bool bArms = Symbols.SetText(State, 1, TEXT("aspect 5 6\nshield swiss\nfield #c8102e\ncross #ffffff 200 500\n"));
 	Polities.SetTab(EKodPolityTab::Identity);
-	return true;
+	return bFlag && bArms;
 }
 
 bool KodAtlasStartupChecks::SeedConstitution(FKodConstitutionRegistry& Constitutions, uint32 State)
@@ -118,21 +180,44 @@ void UKodAtlasViewSubsystem::PlayerControllerChanged(APlayerController* NewPlaye
 
 bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 HighlightPolity)
 {
+	FAtlasPackageChecks Checks;
+	auto FinishChecks = [this, PC, &Checks]()
+	{
+		const uint8 ExitCode = Checks.ExitCode();
+		FString ShotPath;
+		if (PC && PC->GetWorld() && FParse::Value(FCommandLine::Get(), TEXT("KodAtlasScreenshot="), ShotPath))
+		{
+			FTimerHandle Shot;
+			TWeakObjectPtr<UKodAtlasViewSubsystem> WeakThis(this);
+			PC->GetWorld()->GetTimerManager().SetTimer(Shot, [WeakThis, ShotPath, ExitCode]()
+			{
+				const bool bSaved = WeakThis.IsValid() && KodCaptureWindow(WeakThis->GetLocalPlayer(), ShotPath);
+				FinishAtlasPackageCheck(bSaved ? ExitCode : 1);
+			}, 3.f, false);
+		}
+		else if (ExitCode != 0)
+		{
+			FinishAtlasPackageCheck(ExitCode);
+		}
+	};
 	UGameViewportClient* Viewport = GetLocalPlayer() ? GetLocalPlayer()->ViewportClient : nullptr;
 	if (Viewport == nullptr || PC == nullptr)
 	{
+		FinishChecks();
 		return false;
 	}
 	FKodAtlas Atlas;
 	if (Atlas.LoadFile(FKodAtlas::DefaultPath()) != EKodStatus::Ok)
 	{
 		UE_LOG(LogKodSimulation, Error, TEXT("Atlas view: atlas could not be loaded from %s"), *FKodAtlas::DefaultPath());
+		FinishChecks();
 		return false;
 	}
 	// The host supplies the current calendar year; the simulation never reads the clock.
 	ViewModel = MakeShared<FKodAtlasViewModel>(FDateTime::Now().GetYear());
 	if (!ViewModel->Initialize(MoveTemp(Atlas), Year))
 	{
+		FinishChecks();
 		return false;
 	}
 	TArray<uint8> TerrainBytes;
@@ -204,9 +289,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 					ViewModel->SetSymbolRegistry(Symbols);
 					// Packaged-game check of F-05/F-06: -KodSymbolCheck founds an exile polity with
 					// a sample flag and coat of arms (synthetic, own work) so screenshots show the editor.
-					if (FParse::Param(FCommandLine::Get(), TEXT("KodSymbolCheck")))
+					if (Checks.IsRequested(TEXT("KodSymbolCheck")))
 					{
 						bSymbolCheckReady = KodAtlasStartupChecks::SeedSymbols(*Polities, *Symbols);
+						Checks.Record(TEXT("KodSymbolCheck"), bSymbolCheckReady);
 					}
 				}
 				TSharedPtr<FKodPersonRegistry> Persons = MakeShared<FKodPersonRegistry>();
@@ -215,26 +301,29 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 					ViewModel->SetPersonRegistry(Persons);
 					// Packaged-game check of F-08: -KodPersonCheck founds an exile polity (if none) and
 					// fills its offices with generated fictional persons, so screenshots show the editor.
-					if (FParse::Param(FCommandLine::Get(), TEXT("KodPersonCheck")))
+					if (Checks.IsRequested(TEXT("KodPersonCheck")))
 					{
+						bool bPassed = true;
 						if (!Polities->Find(Polities->GetActive()))
 						{
-							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+							bPassed = Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
 						}
 						const uint32 State = Polities->GetActive();
 						const int32 CheckYear = ViewModel->GetYear();
-						Persons->Generate(1936, State, CheckYear, 6);
-						Persons->CreateOffice(State, 0, TEXT("Staatsoberhaupt"), 1);
-						Persons->CreateOffice(State, 1, TEXT("Minister"), 5);
+						bPassed &= Persons->Generate(1936, State, CheckYear, 6);
+						bPassed &= Persons->CreateOffice(State, 0, TEXT("Staatsoberhaupt"), 1);
+						bPassed &= Persons->CreateOffice(State, 1, TEXT("Minister"), 5);
 						const TArray<FKodPersonInfo> Generated = Persons->GetPersons();
 						for (int32 i = 0; i < 3 && i < Generated.Num(); ++i)
 						{
-							Persons->Appoint(Persons->OfficeOf(State, i == 0 ? 0 : 1), Generated[i].Id, CheckYear);
+							bPassed &= Persons->Appoint(Persons->OfficeOf(State, i == 0 ? 0 : 1), Generated[i].Id, CheckYear);
 						}
+						bPassed &= Generated.Num() == 6;
 						if (Generated.Num() > 0)
 						{
 							Persons->SetActive(Generated[0].Id);
 						}
+						Checks.Record(TEXT("KodPersonCheck"), bPassed);
 					}
 				}
 				TSharedPtr<FKodConstitutionRegistry> Constitutions = MakeShared<FKodConstitutionRegistry>();
@@ -243,13 +332,15 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 					ViewModel->SetConstitutionRegistry(Constitutions);
 					// Packaged-game check of F-07: -KodConstitutionCheck founds an exile polity (if none),
 					// gives it the federal template and adopts one article by its own procedure.
-					if (FParse::Param(FCommandLine::Get(), TEXT("KodConstitutionCheck")))
+					if (Checks.IsRequested(TEXT("KodConstitutionCheck")))
 					{
+						bool bPassed = true;
 						if (!Polities->Find(Polities->GetActive()))
 						{
-							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+							bPassed = Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
 						}
-						KodAtlasStartupChecks::SeedConstitution(*Constitutions, Polities->GetActive());
+						bPassed &= KodAtlasStartupChecks::SeedConstitution(*Constitutions, Polities->GetActive());
+						Checks.Record(TEXT("KodConstitutionCheck"), bPassed);
 					}
 				}
 				TSharedPtr<FKodAdministrationRegistry> Administration = MakeShared<FKodAdministrationRegistry>();
@@ -259,34 +350,39 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 					// Packaged-game check of F-12: -KodAdministrationCheck founds an exile polity (if none),
 					// establishes its civil service, staffs three ministries, appoints a minister and
 					// books the budget of the year.
-					if (FParse::Param(FCommandLine::Get(), TEXT("KodAdministrationCheck")))
+					if (Checks.IsRequested(TEXT("KodAdministrationCheck")))
 					{
+						bool bPassed = true;
 						if (!Polities->Find(Polities->GetActive()))
 						{
-							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+							bPassed = Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
 						}
 						const uint32 State = Polities->GetActive();
 						constexpr int64 Salary = 2000;
-						if (Administration->Establish(State, 142000000, Salary, 10, 2, 40))
+						const bool bEstablished = Administration->Establish(State, 142000000, Salary, 10, 2, 40);
+						bPassed &= bEstablished;
+						if (bEstablished)
 						{
 							struct FSeed { uint8 Portfolio; uint32 Needed; uint32 Staff; };
 							const FSeed Seeds[] = {{KodPortfolio::Interior, 20000, 18400}, {KodPortfolio::Finance, 4000, 3600}, {KodPortfolio::Education, 25000, 24100}};
 							for (const FSeed& Seed : Seeds)
 							{
 								uint32 Ministry = 0;
-								if (Administration->FoundMinistry(State, Seed.Portfolio, FKodAdministrationRegistry::DefaultMinistryName(Seed.Portfolio), Seed.Needed, &Ministry))
+								const bool bFounded = Administration->FoundMinistry(State, Seed.Portfolio, FKodAdministrationRegistry::DefaultMinistryName(Seed.Portfolio), Seed.Needed, &Ministry);
+								bPassed &= bFounded;
+								if (bFounded)
 								{
 									const FKodMinistryInfo* M = Administration->Find(State)->Ministry(Ministry);
-									Administration->SetStaff(M->Agencies[0].Id, Seed.Staff);
+									bPassed &= Administration->SetStaff(M->Agencies[0].Id, Seed.Staff);
 									int64 Staff = Seed.Staff;
 									if (Seed.Portfolio == KodPortfolio::Finance)
 									{
 										uint32 Tax = 0;
-										Administration->FoundAgency(Ministry, TEXT("Steuerverwaltung"), 1, 6000, &Tax);
-										Administration->SetStaff(Tax, 6000);
+										bPassed &= Administration->FoundAgency(Ministry, TEXT("Steuerverwaltung"), 1, 6000, &Tax);
+										bPassed &= Administration->SetStaff(Tax, 6000);
 										Staff += 6000;
 									}
-									Administration->SetBudget(Ministry, Staff * Salary);
+									bPassed &= Administration->SetBudget(Ministry, Staff * Salary);
 								}
 							}
 							if (const FKodPersonRegistry* People = ViewModel->GetPersonRegistry())
@@ -296,11 +392,12 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 								const FKodPersonInfo* First = People->GetPersons().FindByPredicate([State](const FKodPersonInfo& P) { return P.Origin == State; });
 								if (Fin && First)
 								{
-									Administration->AppointMinister(People, Fin->Id, First->Id);
+									bPassed &= Administration->AppointMinister(People, Fin->Id, First->Id);
 								}
 							}
-							Administration->Settle(State);
+							bPassed &= Administration->Settle(State);
 						}
+						Checks.Record(TEXT("KodAdministrationCheck"), bPassed);
 					}
 				}
 				TSharedPtr<FKodLegislationRegistry> Legislation = MakeShared<FKodLegislationRegistry>();
@@ -309,29 +406,36 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 					ViewModel->SetLegislationRegistry(Legislation);
 					// Packaged-game check of F-10: -KodLegislationCheck founds an exile polity (if none) with a
 					// federal constitution and a civil service, seeds a law effective 1 July and a second draft.
-					if (FParse::Param(FCommandLine::Get(), TEXT("KodLegislationCheck")))
+					if (Checks.IsRequested(TEXT("KodLegislationCheck")))
 					{
+						bool bPassed = true;
 						if (!Polities->Find(Polities->GetActive()))
 						{
-							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+							bPassed = Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
 						}
 						const uint32 State = Polities->GetActive();
 						FKodConstitutionRegistry* Con = ViewModel->GetConstitutionRegistry();
 						if (Con && !Con->Find(State))
 						{
-							Con->Establish(State, 4);
+							bPassed &= Con->Establish(State, 4);
 						}
 						FKodAdministrationRegistry* Adm = ViewModel->GetAdministrationRegistry();
-						if (Adm && !Adm->Find(State) && Adm->Establish(State, 142000000, 1000, 10, 2, 40))
+						const bool bNeedsAdministration = Adm && !Adm->Find(State);
+						const bool bEstablished = bNeedsAdministration && Adm->Establish(State, 142000000, 1000, 10, 2, 40);
+						bPassed &= !bNeedsAdministration || bEstablished;
+						if (bEstablished)
 						{
 							uint32 Ministry = 0;
-							if (Adm->FoundMinistry(State, KodPortfolio::Interior, FKodAdministrationRegistry::DefaultMinistryName(KodPortfolio::Interior), 20000, &Ministry))
+							const bool bFounded = Adm->FoundMinistry(State, KodPortfolio::Interior, FKodAdministrationRegistry::DefaultMinistryName(KodPortfolio::Interior), 20000, &Ministry);
+							bPassed &= bFounded;
+							if (bFounded)
 							{
-								Adm->SetStaff(Adm->Find(State)->Ministry(Ministry)->Agencies[0].Id, 18400);
-								Adm->SetBudget(Ministry, 18400 * 1000);
+								bPassed &= Adm->SetStaff(Adm->Find(State)->Ministry(Ministry)->Agencies[0].Id, 18400);
+								bPassed &= Adm->SetBudget(Ministry, 18400 * 1000);
 							}
 						}
-						KodAtlasStartupChecks::SeedLegislation(*Legislation, Con, State);
+						bPassed &= KodAtlasStartupChecks::SeedLegislation(*Legislation, Con, State);
+						Checks.Record(TEXT("KodLegislationCheck"), bPassed);
 					}
 				}
 				TSharedPtr<FKodBudgetRegistry> Budget = MakeShared<FKodBudgetRegistry>();
@@ -341,35 +445,37 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 					// Packaged-game check of F-15: -KodBudgetCheck founds an exile polity (if none), opens a
 					// treasury with 140 Mio., sets progressive income tax and customs with their bases, releases
 					// a financed budget, issues a ten-year bond, collects the taxes and spends the lines.
-					if (FParse::Param(FCommandLine::Get(), TEXT("KodBudgetCheck")))
+					if (Checks.IsRequested(TEXT("KodBudgetCheck")))
 					{
+						bool bPassed = true;
 						if (!Polities->Find(Polities->GetActive()))
 						{
-							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+							bPassed = Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
 						}
 						const uint32 State = Polities->GetActive();
-						Budget->OpenTreasury(State, 140000000);
-						Budget->SetTaxBrackets(State, KodTax::Income, {TPair<int64, int32>(0, 0), TPair<int64, int32>(200000000, 1500), TPair<int64, int32>(1000000000, 3000)});
-						Budget->SetTaxRate(State, KodTax::Customs, 800);
-						Budget->SetTaxBase(State, KodTax::Income, 2400000000);
-						Budget->SetTaxBase(State, KodTax::Customs, 1500000000);
+						bPassed &= Budget->OpenTreasury(State, 140000000);
+						bPassed &= Budget->SetTaxBrackets(State, KodTax::Income, {TPair<int64, int32>(0, 0), TPair<int64, int32>(200000000, 1500), TPair<int64, int32>(1000000000, 3000)});
+						bPassed &= Budget->SetTaxRate(State, KodTax::Customs, 800);
+						bPassed &= Budget->SetTaxBase(State, KodTax::Income, 2400000000);
+						bPassed &= Budget->SetTaxBase(State, KodTax::Customs, 1500000000);
 						const int64 Lines[KodSpend::Count] = {180000000, 240000000, 90000000, 40000000, 120000000, 60000000, 20000000};
-						Budget->PlanBudget(State, Lines, 600000000, 200000000);
-						Budget->ReleaseBudget(State);
-						Budget->IssueBond(State, 150000000, 450, 10);
-						Budget->CollectTaxes(State, nullptr);
+						bPassed &= Budget->PlanBudget(State, Lines, 600000000, 200000000);
+						bPassed &= Budget->ReleaseBudget(State);
+						bPassed &= Budget->IssueBond(State, 150000000, 450, 10);
+						bPassed &= Budget->CollectTaxes(State, nullptr);
 						const FString Memo = TEXT("Haushaltsvollzug");
 						for (uint8 C = 1; C < KodSpend::Count; ++C)
 						{
-							Budget->Spend(State, C, Lines[C] * 9 / 10, Memo);
+							bPassed &= Budget->Spend(State, C, Lines[C] * 9 / 10, Memo);
 						}
 						if (FKodAdministrationRegistry* Adm = ViewModel->GetAdministrationRegistry())
 						{
 							if (Adm->Find(State))
 							{
-								Budget->FundAdministration(State, *Adm, Lines[KodSpend::Administration] / 2);
+								bPassed &= Budget->FundAdministration(State, *Adm, Lines[KodSpend::Administration] / 2);
 							}
 						}
+						Checks.Record(TEXT("KodBudgetCheck"), bPassed);
 					}
 				}
 				TSharedPtr<FKodPopulationRegistry> Population = MakeShared<FKodPopulationRegistry>();
@@ -379,11 +485,12 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 					// Packaged-game check of F-19: -KodPopulationCheck founds an exile polity (if none), registers its
 					// provinces or two check regions with model cohorts (marked estimated), moves people internally and
 					// from abroad, closes one year and, with a treasury, sets the income tax base (F-15).
-					if (FParse::Param(FCommandLine::Get(), TEXT("KodPopulationCheck")))
+					if (Checks.IsRequested(TEXT("KodPopulationCheck")))
 					{
+						bool bPassed = true;
 						if (!Polities->Find(Polities->GetActive()))
 						{
-							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+							bPassed = Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
 						}
 						const uint32 State = Polities->GetActive();
 						TArray<FKodPopRegionSeed> Seeds = ViewModel->PopulationSeeds(State);
@@ -393,17 +500,18 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 							// Check data, not historical figures.
 							Seeds = {FKodPopRegionSeed{900001, TEXT("Prüfregion Hauptstadt"), 1800000}, FKodPopRegionSeed{900002, TEXT("Prüfregion Land"), 4960000}};
 						}
-						Population->RegisterFromMap(State, Seeds, Year);
-						Population->Migrate(Seeds[1].Id, Seeds[0].Id, 20000);
-						Population->Migrate(KodPop::Abroad, Seeds[0].Id, 8000);
-						Population->AdvanceYear();
+						bPassed &= Population->RegisterFromMap(State, Seeds, Year) == Seeds.Num() && Population->GetMessage().IsEmpty();
+						bPassed &= Population->Migrate(Seeds[1].Id, Seeds[0].Id, 20000);
+						bPassed &= Population->Migrate(KodPop::Abroad, Seeds[0].Id, 8000);
+						bPassed &= Population->AdvanceYear();
 						if (FKodBudgetRegistry* Bud = ViewModel->GetBudgetRegistry())
 						{
 							if (Bud->View(State).bOpen)
 							{
-								Population->SyncBudget(State, *Bud);
+								bPassed &= Population->SyncBudget(State, *Bud);
 							}
 						}
+						Checks.Record(TEXT("KodPopulationCheck"), bPassed);
 					}
 				}
 				TSharedPtr<FKodMarketRegistry> Markets = MakeShared<FKodMarketRegistry>();
@@ -414,11 +522,12 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 					// its population regions or provinces (else two check markets), seeds stocks and production,
 					// takes household demand from the population (F-19, with -KodPopulationCheck), ships grain,
 					// and settles three months with a grain supply shock in the second (check data, not history).
-					if (FParse::Param(FCommandLine::Get(), TEXT("KodMarketCheck")))
+					if (Checks.IsRequested(TEXT("KodMarketCheck")))
 					{
+						bool bPassed = true;
 						if (!Polities->Find(Polities->GetActive()))
 						{
-							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+							bPassed = Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
 						}
 						const uint32 State = Polities->GetActive();
 						TArray<FKodMarketSeed> Seeds = ViewModel->MarketSeeds(State);
@@ -426,33 +535,36 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						{
 							Seeds = {FKodMarketSeed{900001, TEXT("Prüfmarkt Hauptstadt")}, FKodMarketSeed{900002, TEXT("Prüfmarkt Land")}};
 						}
-						Markets->OpenMarkets(State, Seeds, Year);
+						bPassed &= Markets->OpenMarkets(State, Seeds, Year) == Seeds.Num() && Markets->GetMessage().IsEmpty();
 						const uint32 A = Seeds[0].Id, B = Seeds[1].Id;
 						const uint64 Stock[][3] = {{A, 1, 30000}, {A, 3, 12000}, {A, 2, 3000}, {A, 4, 2000}, {A, 6, 20000}, {B, 1, 60000}, {B, 5, 15000}};
 						for (const auto& S : Stock)
 						{
-							Markets->Seed(static_cast<uint32>(S[0]), static_cast<uint32>(S[1]), S[2]);
+							bPassed &= Markets->Seed(static_cast<uint32>(S[0]), static_cast<uint32>(S[1]), S[2]);
 						}
-						Markets->Ship(B, A, 1, 20000);
+						bPassed &= Markets->Ship(B, A, 1, 20000);
 						for (int32 Month = 0; Month < 3; ++Month)
 						{
 							const uint64 Grain = Month == 1 ? 5000 : 40000;
-							Markets->Supply(B, 1, Grain, KodMkt::Production);
-							Markets->Supply(A, 3, 9000, KodMkt::Production);
-							Markets->Supply(A, 2, 1500, KodMkt::Production);
-							Markets->Supply(A, 4, 400, KodMkt::Import);
+							bPassed &= Markets->Supply(B, 1, Grain, KodMkt::Production);
+							bPassed &= Markets->Supply(A, 3, 9000, KodMkt::Production);
+							bPassed &= Markets->Supply(A, 2, 1500, KodMkt::Production);
+							bPassed &= Markets->Supply(A, 4, 400, KodMkt::Import);
 							// Household demand from the population (F-19); without population data fixed check demand.
-							if (!Population.IsValid() || Markets->SyncPopulation(State, *Population) == 0)
+							const int32 Orders = Population.IsValid() ? Markets->SyncPopulation(State, *Population) : 0;
+							bPassed &= !Population.IsValid() || Markets->GetMessage().IsEmpty();
+							if (Orders == 0)
 							{
-								Markets->Demand(A, 1, 60000, KodMkt::Households);
-								Markets->Demand(B, 1, 15000, KodMkt::Households);
-								Markets->Demand(A, 3, 8000, KodMkt::Households);
+								bPassed &= Markets->Demand(A, 1, 60000, KodMkt::Households);
+								bPassed &= Markets->Demand(B, 1, 15000, KodMkt::Households);
+								bPassed &= Markets->Demand(A, 3, 8000, KodMkt::Households);
 							}
-							Markets->Demand(A, 2, 1800, KodMkt::Industry);
-							Markets->Demand(A, 3, 4000, KodMkt::Industry);
-							Markets->Demand(A, 4, 300, KodMkt::Households);
-							Markets->ClearPeriod();
+							bPassed &= Markets->Demand(A, 2, 1800, KodMkt::Industry);
+							bPassed &= Markets->Demand(A, 3, 4000, KodMkt::Industry);
+							bPassed &= Markets->Demand(A, 4, 300, KodMkt::Households);
+							bPassed &= Markets->ClearPeriod();
 						}
+						Checks.Record(TEXT("KodMarketCheck"), bPassed);
 					}
 				}
 				TSharedPtr<FKodSettlementRegistry> Settlements = MakeShared<FKodSettlementRegistry>();
@@ -464,11 +576,12 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 					// from F-19 where population data exist, sets check funds and building materials, orders housing,
 					// a school, a market square and a factory, and builds seven months (check data, not history).
 					// Before the factory's year (1760) it switches the city building to sandbox so the factory is built (#178).
-					if (FParse::Param(FCommandLine::Get(), TEXT("KodSettlementCheck")))
+					if (Checks.IsRequested(TEXT("KodSettlementCheck")))
 					{
+						bool bPassed = true;
 						if (!Polities->Find(Polities->GetActive()))
 						{
-							Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+							bPassed = Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
 						}
 						const uint32 State = Polities->GetActive();
 						TArray<FKodSettlementSeed> Seeds = ViewModel->SettlementSeeds(State);
@@ -476,18 +589,20 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						{
 							Seeds = {FKodSettlementSeed{900001, TEXT("Prüfstadt"), 12000}, FKodSettlementSeed{900002, TEXT("Prüfdorf"), 900}};
 						}
-						Settlements->FoundSettlements(State, Seeds, Year, ViewModel->GetGeoEditor());
+						bPassed &= Settlements->FoundSettlements(State, Seeds, Year, ViewModel->GetGeoEditor()) == Seeds.Num()
+							&& Settlements->GetMessage().IsEmpty();
 						if (Population.IsValid())
 						{
 							Settlements->SyncPopulation(State, *Population);
+							bPassed &= Settlements->GetMessage().IsEmpty();
 						}
-						Settlements->SetFunds(State, 200000);
-						Settlements->SetGoods(State, 5, 6000);
-						Settlements->SetGoods(State, 2, 500);
+						bPassed &= Settlements->SetFunds(State, 200000);
+						bPassed &= Settlements->SetGoods(State, 5, 6000);
+						bPassed &= Settlements->SetGoods(State, 2, 500);
 						const uint32 Town = Seeds[0].Id, Village = Seeds.Num() > 1 ? Seeds[1].Id : Seeds[0].Id;
 						if (Year < 1760)
 						{
-							Settlements->SetSandbox(true, TEXT("Paketprüfung: Fabrik vor 1760 (Prüfdaten)"));
+							bPassed &= Settlements->SetSandbox(true, TEXT("Paketprüfung: Fabrik vor 1760 (Prüfdaten)"));
 						}
 						// Factory and market square need plains, hills, coast or desert: when an order of the town fails for lack
 						// of such land, the town gets 100 ha of check land on the plains once and the order is repeated (check data, #178).
@@ -508,15 +623,17 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 							}
 							if (!bOrdered)
 							{
+								bPassed = false;
 								UE_LOG(LogKodSimulation, Warning, TEXT("KodSettlementCheck: building %u in settlement %u not ordered: %s"), Order.Value, Order.Key, *Settlements->GetMessage().ToString());
 							}
 						}
 						for (int32 Month = 0; Month < 7; ++Month)
 						{
-							Settlements->AdvanceMonth();
+							bPassed &= Settlements->AdvanceMonth();
 						}
 						Settlements->SetSettlement(Town);
 						Settlements->SetBuilding(2);
+						Checks.Record(TEXT("KodSettlementCheck"), bPassed);
 					}
 					TSharedPtr<FKodFirmRegistry> Firms = MakeShared<FKodFirmRegistry>();
 					if (Firms->Create())
@@ -528,11 +645,12 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						// and runs three months (check data, not history). A town with fewer than 1200 industry jobs or
 						// workers (no factory, small first settlement) gets 1200 of each as check data so the facilities
 						// can work (#199); a month without coal is logged as a warning.
-						if (FParse::Param(FCommandLine::Get(), TEXT("KodFirmCheck")))
+						if (Checks.IsRequested(TEXT("KodFirmCheck")))
 						{
+							bool bPassed = true;
 							if (!Polities->Find(Polities->GetActive()))
 							{
-								Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
+								bPassed = Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {});
 							}
 							const uint32 State = Polities->GetActive();
 							if (Settlements->View(State).Settlements.IsEmpty())
@@ -542,17 +660,19 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 								{
 									Seeds = {FKodSettlementSeed{900001, TEXT("Prüfstadt"), 12000}, FKodSettlementSeed{900002, TEXT("Prüfdorf"), 900}};
 								}
-								Settlements->FoundSettlements(State, Seeds, Year, ViewModel->GetGeoEditor());
+								bPassed &= Settlements->FoundSettlements(State, Seeds, Year, ViewModel->GetGeoEditor()) == Seeds.Num()
+									&& Settlements->GetMessage().IsEmpty();
 								if (Population.IsValid())
 								{
 									Settlements->SyncPopulation(State, *Population);
+									bPassed &= Settlements->GetMessage().IsEmpty();
 								}
 							}
 							Firms->EnsureRecipes(Year, State);
-							Firms->SyncSettlements(State, *Settlements);
+							bPassed &= Firms->SyncSettlements(State, *Settlements) > 0;
 							if (!Markets->View(State).Markets.IsEmpty())
 							{
-								Firms->SyncMarket(State, *Markets);
+								bPassed &= Firms->SyncMarket(State, *Markets);
 							}
 							const FKodSettlementView Places = Settlements->View(State);
 							const uint32 Town = Places.Settlements.IsEmpty() ? 0 : Places.Settlements[0].Id;
@@ -560,7 +680,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 							constexpr uint64 CheckPeople = 1200;
 							if (const FKodSiteInfo* Site = Before.FindSite(Town); Site && (Site->Jobs < CheckPeople || Site->Labour < CheckPeople))
 							{
-								Firms->SetSite(Town, FMath::Max(Site->Labour, CheckPeople), FMath::Max(Site->Jobs, CheckPeople));
+								bPassed &= Firms->SetSite(Town, FMath::Max(Site->Labour, CheckPeople), FMath::Max(Site->Jobs, CheckPeople));
 							}
 							const uint32 Mine = Firms->FoundFirm(TEXT("Staatliche Kohlezeche"), State, {{FKodParty{KodFirmTag::Polity, State}, 20000}}, 3, Year);
 							const uint32 Mill = Firms->FoundFirm(TEXT("Sägewerk der Belegschaft"), State, {{FKodParty{KodFirmTag::Workers, 0}, 6000}}, 2, Year);
@@ -570,12 +690,14 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 							const bool bLoan = Firms->Borrow(Mill, FKodParty{KodFirmTag::Bank, 1}, 1000, 500);
 							if (!Mine || !Mill || !Shaft || !Saw || !bLoan)
 							{
+								bPassed = false;
 								UE_LOG(LogKodSimulation, Warning, TEXT("KodFirmCheck: setup incomplete: %s"), *Firms->GetMessage().ToString());
 							}
 							for (int32 Month = 0; Month < 3; ++Month)
 							{
 								if (!Firms->AdvanceMonth())
 								{
+									bPassed = false;
 									UE_LOG(LogKodSimulation, Warning, TEXT("KodFirmCheck: month not settled: %s"), *Firms->GetMessage().ToString());
 								}
 							}
@@ -587,17 +709,23 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 								Batches += F.Batches;
 							}
 							UE_LOG(LogKodSimulation, Display, TEXT("KodFirmCheck: %d firms, coal mine %llu batches last month, %d invariant errors"), After.Firms.Num(), Batches, After.Errors);
+							if (After.Errors > 0)
+							{
+								bPassed = false;
+							}
 							if (Batches == 0)
 							{
+								bPassed = false;
 								UE_LOG(LogKodSimulation, Warning, TEXT("KodFirmCheck: the coal mine produced nothing last month"));
 							}
+							Checks.Record(TEXT("KodFirmCheck"), bPassed);
 						}
 					}
 				}
 			}
 		}
 	}
-	const bool bCurrencyCheck = FParse::Param(FCommandLine::Get(), TEXT("KodCurrencyCheck"));
+	const bool bCurrencyCheck = Checks.IsRequested(TEXT("KodCurrencyCheck"));
 	bool bCurrencyCheckReady = false;
 	if (FKodPolityRegistry* Polities = ViewModel->GetPolityRegistry())
 	{
@@ -690,6 +818,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						*Result.Code, Result.Year, Result.Month, Result.Quote, static_cast<uint32>(Result.PolicyRateBp));
 					return true;
 				}();
+				Checks.Record(TEXT("KodCurrencyCheck"), bCurrencyCheckReady);
 			}
 		}
 		else
@@ -740,39 +869,39 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		FParse::Value(FCommandLine::Get(), TEXT("KodAtlasLat="), Lat);
 		Panel->SetMapView(StartZoom, FVector2D((Lon + 180.0) / 360.0, (90.0 - Lat) / 180.0));
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("KodPersonCheck")))
+	if (Checks.IsRequested(TEXT("KodPersonCheck")))
 	{
 		Panel->SetPersonEditorOpen(true);
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("KodConstitutionCheck")))
+	if (Checks.IsRequested(TEXT("KodConstitutionCheck")))
 	{
 		Panel->SetConstitutionOpen(true);
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("KodAdministrationCheck")))
+	if (Checks.IsRequested(TEXT("KodAdministrationCheck")))
 	{
 		Panel->SetAdministrationOpen(true);
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("KodLegislationCheck")))
+	if (Checks.IsRequested(TEXT("KodLegislationCheck")))
 	{
 		Panel->SetLegislationOpen(true);
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("KodBudgetCheck")))
+	if (Checks.IsRequested(TEXT("KodBudgetCheck")))
 	{
 		Panel->SetBudgetOpen(true);
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("KodPopulationCheck")))
+	if (Checks.IsRequested(TEXT("KodPopulationCheck")))
 	{
 		Panel->SetPopulationOpen(true);
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("KodMarketCheck")))
+	if (Checks.IsRequested(TEXT("KodMarketCheck")))
 	{
 		Panel->SetMarketOpen(true);
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("KodSettlementCheck")))
+	if (Checks.IsRequested(TEXT("KodSettlementCheck")))
 	{
 		Panel->SetSettlementOpen(true);
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("KodFirmCheck")))
+	if (Checks.IsRequested(TEXT("KodFirmCheck")))
 	{
 		Panel->SetFirmOpen(true);
 	}
@@ -789,20 +918,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	UE_LOG(LogKodSimulation, Display, TEXT("Atlas view shown: %s, %u polities, %u owned cells, %u overlaps"),
 		*FKodAtlasViewModel::YearLabel(ViewModel->GetYear()), ViewModel->GetYearInfo().Polities, ViewModel->GetYearInfo().OwnedCells, ViewModel->GetYearInfo().ConflictCells);
 
-	FString ShotPath;
-	if (FParse::Value(FCommandLine::Get(), TEXT("KodAtlasScreenshot="), ShotPath) && PC->GetWorld())
-	{
-		FTimerHandle Shot, Quit;
-		TWeakObjectPtr<UKodAtlasViewSubsystem> WeakThis(this);
-		PC->GetWorld()->GetTimerManager().SetTimer(Shot, [WeakThis, ShotPath]()
-		{
-			if (WeakThis.IsValid())
-			{
-				KodCaptureWindow(WeakThis->GetLocalPlayer(), ShotPath);
-			}
-		}, 3.f, false);
-		PC->GetWorld()->GetTimerManager().SetTimer(Quit, []() { FPlatformMisc::RequestExit(false); }, 6.f, false);
-	}
+	FinishChecks();
 	return true;
 }
 

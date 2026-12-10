@@ -4977,6 +4977,11 @@ namespace
 		return FText::Format(LOCTEXT("CurrencyReferenceUnits", "{0} Referenzeinheiten"), KodCurrencyNumber(Value, MaxDecimals));
 	}
 
+	FString KodCurrencyCode(const TSharedRef<SEditableTextBox>& Input)
+	{
+		return Input->GetText().ToString().TrimStartAndEnd().ToUpper();
+	}
+
 	FString KodCurrencyDecimal(const TSharedRef<SEditableTextBox>& Input)
 	{
 		const FString Text = Input->GetText().ToString().TrimStartAndEnd();
@@ -5164,12 +5169,23 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCurrencyPanel()
 		Box->AddSlot().AutoHeight()[Section(LOCTEXT("CurrencyPayments", "Zahlungsbilanz"), Payments)];
 	};
 
+	const FText AdoptBarterLabel = LOCTEXT("CurrencyApplyBarter", "Tauschwirtschaft übernehmen");
+	const auto AdoptBarter = WithRegistry([this, PolityId](FKodCurrencyRegistry& Registry)
+	{
+		CurrencyAction = ECurrencyAction::None;
+		Registry.AdoptBarter(PolityId);
+	});
+
 	if (Code.IsEmpty())
 	{
 		const TSharedRef<SVerticalBox> Options = SNew(SVerticalBox);
 		Options->AddSlot().AutoHeight().Padding(2.f)[Note(Data.bHasPolity
 			? LOCTEXT("CurrencyBarterStart", "Dieser Staat nutzt Tauschwirtschaft.")
 			: LOCTEXT("CurrencyNoStart", "Für diesen Staat ist noch keine Währung eingerichtet."))];
+		if (!Data.bHasPolity && Data.bBarterAvailable)
+		{
+			Options->AddSlot().AutoHeight().Padding(2.f)[MakeButton(AdoptBarterLabel, AdoptBarter)];
+		}
 		for (const FString& AdoptableCode : Data.AdoptableCodes)
 		{
 			Options->AddSlot().AutoHeight().Padding(2.f)
@@ -5186,7 +5202,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCurrencyPanel()
 		Options->AddSlot().AutoHeight().Padding(2.f)
 		[MakeButton(LOCTEXT("CurrencyCreate", "Währung erstellen"), WithRegistry([PolityId, CodeInput, NameInput](FKodCurrencyRegistry& Registry)
 		{
-			Registry.CreateCurrency(PolityId, CodeInput->GetText().ToString().TrimStartAndEnd().ToUpper(),
+			Registry.CreateCurrency(PolityId, KodCurrencyCode(CodeInput),
 				NameInput->GetText().ToString().TrimStartAndEnd());
 		}), true)];
 		Box->AddSlot().AutoHeight()[Section(LOCTEXT("CurrencyEmpty", "Keine eigene Währung"), Options)];
@@ -5204,8 +5220,12 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCurrencyPanel()
 	Details->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyCode", "Währungscode"), FText::FromString(Code))];
 	Details->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyName", "Währung"), FText::FromString(Data.Name))];
 	Details->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyQuote", "Kurs"), KodCurrencyReference(Data.Quote, 9))];
+	Details->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyBalance", "Guthaben des Staats"),
+		FText::Format(LOCTEXT("CurrencyWalletAmount", "{0} {1}"), KodCurrencyNumber(Data.Balance / 100.0), FText::FromString(Code)))];
 	Details->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencySupply", "Geldmenge"),
 		FText::Format(LOCTEXT("CurrencyDomesticAmount", "{0} {1}"), KodCurrencyNumber(Data.MoneySupply / 100.0), FText::FromString(Code)))];
+	Details->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyInventory", "Bestand zur Zuteilung"),
+		FText::Format(LOCTEXT("CurrencyDomesticAmount", "{0} {1}"), KodCurrencyNumber(Data.CirculationInventory / 100.0), FText::FromString(Code)))];
 	Details->AddSlot().AutoHeight()[Row(RateLabel, Percent)];
 	Details->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyRegime", "Regime"), KodCurrencyRegimeText(Data.Policy.Regime))];
 	const FText ParityLabel = LOCTEXT("CurrencyParity", "Währungseinheiten je Reserveeinheit");
@@ -5251,6 +5271,14 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCurrencyPanel()
 		+ SUniformGridPanel::Slot(0, 1)[QuoteButton]
 		+ SUniformGridPanel::Slot(1, 1)
 		[MakeButton(ReservesLabel, ToggleAction(ECurrencyAction::Reserves), CurrencyAction == ECurrencyAction::Reserves)]
+		+ SUniformGridPanel::Slot(0, 2)
+		[MakeButton(LOCTEXT("CurrencyExchange", "Umtausch"), ToggleAction(ECurrencyAction::Exchange), CurrencyAction == ECurrencyAction::Exchange)]
+		+ SUniformGridPanel::Slot(1, 2)
+		[MakeButton(LOCTEXT("CurrencyReform", "Währungsreform"), ToggleAction(ECurrencyAction::Reform), CurrencyAction == ECurrencyAction::Reform)]
+		+ SUniformGridPanel::Slot(0, 3)
+		[MakeButton(LOCTEXT("CurrencyUnion", "Währungsunion"), ToggleAction(ECurrencyAction::Union), CurrencyAction == ECurrencyAction::Union)]
+		+ SUniformGridPanel::Slot(1, 3)
+		[MakeButton(LOCTEXT("CurrencyFunding", "Emission & Zuteilung"), ToggleAction(ECurrencyAction::Funding), CurrencyAction == ECurrencyAction::Funding)]
 	];
 	if (!Data.bCanSetQuote)
 	{
@@ -5280,11 +5308,111 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCurrencyPanel()
 		Actions->AddSlot().AutoHeight().Padding(2.f)
 		[Note(LOCTEXT("CurrencyBarterEffect", "Der Staat gibt seine Währungszuordnung auf."))];
 		Actions->AddSlot().AutoHeight().Padding(2.f)
-		[MakeButton(LOCTEXT("CurrencyApplyBarter", "Tauschwirtschaft übernehmen"),
-			WithRegistry([this, PolityId](FKodCurrencyRegistry& Registry)
+		[MakeButton(AdoptBarterLabel, AdoptBarter, true)];
+	}
+	else if (CurrencyAction == ECurrencyAction::Funding)
+	{
+		Actions->AddSlot().AutoHeight().Padding(2.f)[Note(LOCTEXT("CurrencyFundingNote",
+			"Eine Emission erhöht den Bestand der Zentralbank. Bei Metallbindung bestimmen die Reserven die Geldmenge. Eine Zuteilung überträgt Geld aus dem Bestand an den Staat."))];
+		const auto Amount = AddInput(LOCTEXT("CurrencyFundingAmount", "Betrag in der eigenen Währung"));
+		const FText AmountError = LOCTEXT("CurrencyPositiveAmount", "Eine positive Zahl mit bis zu zwei Nachkommastellen eingeben.");
+		auto Submit = [&](bool bIssue)
+		{
+			return WithRegistry([this, PolityId, Code, Amount, AmountError, bIssue](FKodCurrencyRegistry& Registry)
 			{
-				CurrencyAction = ECurrencyAction::None;
-				Registry.AdoptBarter(PolityId);
+				int64 Hundredths = 0;
+				if (!KodCurrencyParseUnits(KodCurrencyDecimal(Amount), 2, Hundredths) || Hundredths == 0)
+				{
+					CurrencyInputError = AmountError;
+					return;
+				}
+				if (bIssue)
+				{
+					Registry.IssueCurrency(Code, Hundredths);
+				}
+				else
+				{
+					Registry.AllocateCurrency(PolityId, Hundredths);
+				}
+			});
+		};
+		const bool bCanIssue = Data.bSupplyAdjustable;
+		const TSharedRef<SWidget> IssueButton = MakeButton(LOCTEXT("CurrencyIssue", "Geld emittieren"), Submit(true), false, bCanIssue);
+		if (!bCanIssue)
+		{
+			IssueButton->SetToolTipText(LOCTEXT("CurrencyIssueMetalBacking", "Bei Metallbindung bestimmen die Reserven die Geldmenge."));
+		}
+		Actions->AddSlot().AutoHeight().Padding(2.f)
+		[
+			SNew(SUniformGridPanel).SlotPadding(2.f)
+			+ SUniformGridPanel::Slot(0, 0)[IssueButton]
+			+ SUniformGridPanel::Slot(1, 0)
+			[MakeButton(LOCTEXT("CurrencyAllocate", "Dem Staat zuteilen"), Submit(false), false, Data.CirculationInventory > 0)]
+		];
+	}
+	else if (CurrencyAction == ECurrencyAction::Exchange)
+	{
+		const auto From = AddInput(LOCTEXT("CurrencyExchangeSource", "Code der Ausgangswährung"), Code);
+		const auto To = AddInput(LOCTEXT("CurrencyExchangeTarget", "Code der Zielwährung"));
+		const auto Amount = AddInput(LOCTEXT("CurrencyExchangeAmount", "Betrag in der Ausgangswährung"));
+		Actions->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(LOCTEXT("CurrencyApplyExchange", "Betrag umtauschen"),
+			WithRegistry([this, PolityId, From, To, Amount, DecimalError](FKodCurrencyRegistry& Registry)
+			{
+				int64 Hundredths = 0;
+				if (!KodCurrencyParseUnits(KodCurrencyDecimal(Amount), 2, Hundredths))
+				{
+					CurrencyInputError = DecimalError;
+					return;
+				}
+				Registry.Exchange(PolityId, KodCurrencyCode(From), KodCurrencyCode(To), Hundredths);
+			}), true)];
+	}
+	else if (CurrencyAction == ECurrencyAction::Reform)
+	{
+		const auto Successor = AddInput(LOCTEXT("CurrencySuccessor", "Code der Nachfolgewährung"));
+		const auto Rate = AddInput(LOCTEXT("CurrencyReformRate", "Neue Währungseinheiten je alter Einheit"), TEXT("1,00"));
+		Actions->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(LOCTEXT("CurrencyApplyReform", "Währungsreform durchführen"),
+			WithRegistry([PolityId, Successor, Rate](FKodCurrencyRegistry& Registry)
+			{
+				Registry.Reform(PolityId, KodCurrencyCode(Successor), KodCurrencyDecimal(Rate));
+			}), true)];
+	}
+	else if (CurrencyAction == ECurrencyAction::Union)
+	{
+		const auto Common = AddInput(LOCTEXT("CurrencyUnionCode", "Code der gemeinsamen Währung"), Code);
+		TArray<FString> States;
+		for (const FKodPolityInfo& Member : Polities.GetPolities())
+		{
+			if (Member.Id != PolityId)
+			{
+				States.Add(FString::Printf(TEXT("%u · %s"), Member.Id, *Member.Name));
+			}
+		}
+		const auto Members = AddInput(LOCTEXT("CurrencyUnionMembers", "Nummern weiterer Mitgliedstaaten (durch Leerzeichen getrennt)"));
+		if (!States.IsEmpty())
+		{
+			Actions->AddSlot().AutoHeight().Padding(2.f)[Note(FText::FromString(FString::Join(States, TEXT("\n"))))];
+		}
+		Actions->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(LOCTEXT("CurrencyApplyUnion", "Währungsunion bilden oder erweitern"),
+			WithRegistry([this, PolityId, Common, Members](FKodCurrencyRegistry& Registry)
+			{
+				TArray<FString> Entries;
+				Members->GetText().ToString().ParseIntoArrayWS(Entries);
+				TArray<uint32> Ids{PolityId};
+				for (const FString& Entry : Entries)
+				{
+					int64 Id = 0;
+					if (!KodCurrencyParseUnits(Entry, 0, Id) || Id == 0 || Id > MAX_uint32)
+					{
+						CurrencyInputError = LOCTEXT("CurrencyBadMember", "Gültige Staatsnummern durch Leerzeichen getrennt eingeben.");
+						return;
+					}
+					Ids.AddUnique(static_cast<uint32>(Id));
+				}
+				Registry.FormUnion(KodCurrencyCode(Common), Ids);
 			}), true)];
 	}
 	else if (CurrencyAction == ECurrencyAction::Rate)

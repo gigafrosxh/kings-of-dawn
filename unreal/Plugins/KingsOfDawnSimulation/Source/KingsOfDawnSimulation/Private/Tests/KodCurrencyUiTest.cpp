@@ -10,6 +10,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "KodSlateTestUtils.h"
+#include "Widgets/IToolTip.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 
@@ -85,6 +86,26 @@ bool FKodCurrencyUiTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("panel open from state actions"), Panel->IsCurrencyOpen());
 	TestTrue(TEXT("empty state"), Has(TEXT("Keine eigene Währung")));
+	const auto NoCurrency = MakeShared<FKodCurrencyRegistry>();
+	if (!TestTrue(TEXT("unassigned barter setup"), NoCurrency->Create(1936)))
+	{
+		return false;
+	}
+	VM->SetCurrencyRegistry(NoCurrency);
+	Panel->SetCurrencyOpen(true);
+	const FKodCurrencyView Unassigned = NoCurrency->View(State);
+	TestTrue(TEXT("Rust permits barter for an unassigned state"), Unassigned.bBarterAvailable && !Unassigned.bHasPolity);
+	TestFalse(TEXT("month settlement hidden before adoption"), KodCurrencyButton(Panel, TEXT("Monat abrechnen")).IsValid());
+	if (!Click(TEXT("Tauschwirtschaft übernehmen")) || !Click(TEXT("Monat abrechnen")))
+	{
+		return false;
+	}
+	const FKodCurrencyView UnassignedClosed = NoCurrency->View(State);
+	TestTrue(TEXT("new state settled February in barter"), UnassignedClosed.Error.IsEmpty()
+		&& UnassignedClosed.bHasPolity && UnassignedClosed.Code.IsEmpty()
+		&& UnassignedClosed.Month == 2 && !UnassignedClosed.Payments.IsSet());
+	VM->SetCurrencyRegistry(Currencies);
+	Panel->SetCurrencyOpen(true);
 	if (!Enter(TEXT("IK")) || !Enter(TEXT("Eisenkrone"), 1) || !Click(TEXT("Währung erstellen")))
 	{
 		return false;
@@ -262,6 +283,115 @@ bool FKodCurrencyUiTest::RunTest(const FString& Parameters)
 		Has(TEXT("Diese Warennummer steht nicht im Warenkatalog. Öffne bei Bedarf zuerst die Märkte.")));
 	const FKodCurrencyPolicy AfterRejection = Sandbox->View(State).Policy;
 	TestTrue(TEXT("registered commodity retained"), AfterRejection.Regime == EKodCurrencyRegime::Commodity && AfterRejection.Value == 42);
+	if (!Click(TEXT("Emission & Zuteilung")))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Rust snapshot permits commodity issuance"), Sandbox->View(State).bSupplyAdjustable);
+	const TSharedPtr<SButton> CommodityIssue = KodCurrencyButton(Panel, TEXT("Geld emittieren"));
+	TestTrue(TEXT("commodity currency enables issuance"), CommodityIssue.IsValid() && CommodityIssue->IsEnabled());
+	for (const EKodCurrencyRegime Regime : {EKodCurrencyRegime::Metal, EKodCurrencyRegime::GoldStandard})
+	{
+		FKodCurrencyPolicy Policy;
+		Policy.Regime = Regime;
+		Policy.Value = 2;
+		if (!TestTrue(TEXT("metal-backed currency setup"), Sandbox->SetRegime(TEXT("IKR"), Policy, nullptr)))
+		{
+			return false;
+		}
+		TestFalse(TEXT("Rust snapshot disallows metal-backed issuance"), Sandbox->View(State).bSupplyAdjustable);
+		const TSharedPtr<SButton> Issue = KodCurrencyButton(Panel, TEXT("Geld emittieren"));
+		TestTrue(TEXT("metal backing disables issuance"), Issue.IsValid() && !Issue->IsEnabled());
+		const TSharedPtr<SWidget> IssueBorder = Issue ? Issue->GetParentWidget() : nullptr;
+		const TSharedPtr<IToolTip> Tooltip = IssueBorder ? IssueBorder->GetToolTip() : nullptr;
+		TestTrue(TEXT("issuance restriction explained in German"), Tooltip.IsValid() && KodSlateTest::HasText(
+			Tooltip->GetContentWidget(), TEXT("Bei Metallbindung bestimmen die Reserven die Geldmenge.")));
+	}
+	TestFalse(TEXT("Rust rejects manual issuance with metal backing"), Sandbox->IssueCurrency(TEXT("IKR"), 100));
+	TestTrue(TEXT("unmapped Rust rejection shown in German"), Has(TEXT("Die Währungsaktion ist fehlgeschlagen.")));
+
+	const auto Actions = MakeShared<FKodCurrencyRegistry>();
+	if (!TestTrue(TEXT("regular realism currency registry"), Actions->Create(1936))
+		|| !TestTrue(TEXT("second state"), Polities->Found(TEXT("Zweiter Prüfstaat"), 1, 0x126633, {})))
+	{
+		return false;
+	}
+	const uint32 Partner = Polities->GetActive();
+	VM->SetCurrencyRegistry(Actions);
+	Panel->SetCurrencyOpen(true);
+	if (!Enter(TEXT("SLR")) || !Enter(TEXT("Silberlorbeer"), 1) || !Click(TEXT("Währung erstellen"))
+		|| !Click(TEXT("Emission & Zuteilung")) || !Enter(TEXT("300,00")) || !Click(TEXT("Geld emittieren"))
+		|| !Enter(TEXT("100,00")) || !Click(TEXT("Dem Staat zuteilen")))
+	{
+		return false;
+	}
+	TestEqual(TEXT("target circulation can settle exchanges"), Actions->View(Partner).CirculationInventory, static_cast<int64>(20000));
+
+	Polities->SetActive(State);
+	Panel->SetCurrencyOpen(true);
+	if (!Enter(TEXT("IKR")) || !Enter(TEXT("Eisenkrone"), 1) || !Click(TEXT("Währung erstellen"))
+		|| !Click(TEXT("Umtausch")) || !Enter(TEXT("SLR"), 1) || !Enter(TEXT("1,24"), 2)
+		|| !Click(TEXT("Betrag umtauschen")))
+	{
+		return false;
+	}
+	TestTrue(TEXT("unfunded exchange rejection shown in German"),
+		Has(TEXT("Die Aktion würde einen Kontostand außerhalb des zulässigen Bereichs bringen.")));
+	TestEqual(TEXT("new state starts without funds"), Actions->View(State).Balance, static_cast<int64>(0));
+	if (!Click(TEXT("Emission & Zuteilung")))
+	{
+		return false;
+	}
+	const TSharedPtr<SButton> EmptyAllocation = KodCurrencyButton(Panel, TEXT("Dem Staat zuteilen"));
+	TestTrue(TEXT("allocation unavailable without inventory"), EmptyAllocation.IsValid() && !EmptyAllocation->IsEnabled());
+	if (!Enter(TEXT("200,00")) || !Click(TEXT("Geld emittieren")))
+	{
+		return false;
+	}
+	const FKodCurrencyView Issued = Actions->View(State);
+	TestTrue(TEXT("emission funds circulation only"), Issued.MoneySupply == 20000
+		&& Issued.CirculationInventory == 20000 && Issued.Balance == 0);
+	if (!Enter(TEXT("100,00")) || !Click(TEXT("Dem Staat zuteilen")))
+	{
+		return false;
+	}
+	const FKodCurrencyView Allocated = Actions->View(State);
+	TestTrue(TEXT("allocation transfers funds without increasing supply"), Allocated.MoneySupply == 20000
+		&& Allocated.CirculationInventory == 10000 && Allocated.Balance == 10000);
+
+	if (!Click(TEXT("Umtausch")) || !Enter(TEXT("XYZ"), 1) || !Enter(TEXT("1,24"), 2)
+		|| !Click(TEXT("Betrag umtauschen")))
+	{
+		return false;
+	}
+	TestTrue(TEXT("exchange reason shown in German"), Has(TEXT("Die angegebene Währung oder der Staat wurde nicht gefunden.")));
+	TestEqual(TEXT("rejected exchange keeps balance"), Actions->View(State).Balance, static_cast<int64>(10000));
+	if (!Enter(TEXT("slr"), 1) || !Click(TEXT("Betrag umtauschen")))
+	{
+		return false;
+	}
+	TestEqual(TEXT("exchange debits German decimal amount"), Actions->View(State).Balance, static_cast<int64>(9876));
+	TestEqual(TEXT("exchange settles from target circulation"), Actions->View(Partner).CirculationInventory, static_cast<int64>(19876));
+
+	if (!Click(TEXT("Währungsunion")) || !Enter(*FString::FromInt(Partner), 1)
+		|| !Click(TEXT("Währungsunion bilden oder erweitern")))
+	{
+		return false;
+	}
+	const FKodCurrencyView UnionPartner = Actions->View(Partner);
+	TestTrue(TEXT("union uses common currency for both states"), Actions->View(State).Policy.Regime == EKodCurrencyRegime::Union
+		&& UnionPartner.Policy.Regime == EKodCurrencyRegime::Union && UnionPartner.Code == TEXT("IKR"));
+	TestEqual(TEXT("union converted partner holdings"), UnionPartner.Balance, static_cast<int64>(10000));
+
+	if (!Click(TEXT("Währungsreform")) || !Enter(TEXT("SLR")) || !Enter(TEXT("1,50"), 1)
+		|| !Click(TEXT("Währungsreform durchführen")))
+	{
+		return false;
+	}
+	const FKodCurrencyView Reformed = Actions->View(State);
+	TestEqual(TEXT("successor assigned"), Reformed.Code, FString(TEXT("SLR")));
+	TestEqual(TEXT("reform converts balance and keeps existing foreign holdings"), Reformed.Balance, static_cast<int64>(14938));
+
 	Panel->SetCurrencyOpen(false);
 	TestFalse(TEXT("panel closed"), Panel->IsCurrencyOpen());
 	return true;

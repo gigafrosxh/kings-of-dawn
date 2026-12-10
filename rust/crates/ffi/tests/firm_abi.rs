@@ -608,3 +608,50 @@ fn unrelated_sync_clears_a_schema_one_site_missing_its_settlement() {
         kod_settlement_destroy(s);
     }
 }
+
+#[test]
+fn unrelated_sync_marks_missing_foreign_facility_site_without_a_site_entry() {
+    use kod_core::SaveFile;
+    use kod_firm::{FirmDomain, MISSING_SETTLEMENT_POLITY};
+
+    let h = create();
+    let mut s = ptr::null_mut();
+    let missing = 999;
+    assert_eq!(
+        unsafe { kod_settlement_create_fixture(KOD_ABI_VERSION, &mut s) },
+        KodStatus::Ok
+    );
+    coal_mine(h);
+    assert_eq!(found(h, 1, 7, &[POLITY], &[7], &[10_000]), 0);
+    let mut facility = 0;
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_build_facility(h, 1, missing, 1, 1, c, &mut facility) }),
+        0
+    );
+    let save = || bytes(|b, c, l| unsafe { kod_firm_save(h, b, c, l) });
+    let before = SaveFile::load::<FirmDomain>(&save()).unwrap();
+    assert!(!before.state().sites.contains_key(&missing));
+
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_sync_settlement(h, s, 1, c, ptr::null_mut()) }),
+        0
+    );
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_build_facility(h, 1, missing, 1, 1, c, ptr::null_mut()) }),
+        4
+    );
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_invest(h, facility, 1, c) }),
+        4
+    );
+    let error = bytes(|b, c, l| unsafe { kod_ffi::kod_last_error(b, c, l) });
+    assert_eq!(error, b"conflict: settlement no longer exists");
+    let after = SaveFile::load::<FirmDomain>(&save()).unwrap();
+    let site = after.state().sites[&missing];
+    assert_eq!(site.polity, MISSING_SETTLEMENT_POLITY);
+    assert_eq!((site.labour, site.jobs), (0, 0));
+    unsafe {
+        kod_firm_destroy(h);
+        kod_settlement_destroy(s);
+    }
+}
