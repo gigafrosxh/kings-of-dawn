@@ -5,7 +5,12 @@ Die Kartenansicht zeigt den ausgelieferten Atlas (`Content/Atlas/cliopatria.koda
 ## Aufruf
 
 - Im Spiel: Nach „Szenario starten“ öffnet sich die Karte im gewählten Startjahr.
-- Direkt: `KingsOfDawn -KodAtlasView [-KodAtlasYear=476] [-KodAtlasScreenshot=datei.png]`. Jahre werden astronomisch angegeben, 100 v. Chr. ist also `-99`. Mit Screenshot wird nach 3 s das Fensterbild geschrieben und das Spiel nach 6 s beendet. Der Exit-Code ist 0 bei Erfolg und 1, wenn mindestens eine der angeforderten Atlas-Paketprüfungen (`-Kod*Check`) fehlschlägt. Ohne Screenshot beendet ein Prüffehler das Spiel mit Exit-Code 1.
+- Direkt: `KingsOfDawn -KodAtlasView [-KodAtlasYear=476] [-KodAtlasScreenshot=datei.png]`. Jahre werden astronomisch angegeben, 100 v. Chr. ist also `-99`. Mit Screenshot wartet das Spiel 3 s, schreibt das Fensterbild und beendet sich anschließend. Der Exit-Code ist 0 bei Erfolg und 1, wenn mindestens eine der angeforderten Atlas-Paketprüfungen (`-Kod*Check`) fehlschlägt. Ohne Screenshot beendet ein Prüffehler das Spiel mit Exit-Code 1.
+
+## Paketprüfung
+
+- `-KodAdministrationCheck` und `-KodBudgetCheck` starten den Atlas für den gesamten Prüflauf im Jahr 1936. Ihre Prüfdaten verwenden moderne Ressorts und die Einkommensteuer im Realismus-Modus. Das gilt auch bei einem abweichenden `-KodAtlasYear`.
+- Das Log meldet das Prüfjahr auf Stufe `Display`. Fehlgeschlagene Schritte der Verwaltungs- und Haushaltsprüfung erscheinen als Warnungen mit Prüfname, Schritt und verfügbarer Fehlermeldung. Für einen Währungs-Negativtest mit `-KodAtlasYear=1935 -KodCurrencyCheck` die beiden anderen Prüfflags weglassen.
 
 ## Bedienung
 

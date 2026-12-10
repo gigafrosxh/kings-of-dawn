@@ -66,6 +66,7 @@ struct FKodCurrencyView
 	int64 MoneySupply = 0;
 	int64 CirculationInventory = 0;
 	int64 Balance = 0;
+	TArray<TPair<FString, int64>> Wallet;
 	uint16 PolicyRateBp = 0;
 	TArray<FKodCurrencyReserveInfo> Reserves;
 	TOptional<FKodCurrencyPayments> Payments;

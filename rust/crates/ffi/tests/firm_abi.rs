@@ -610,6 +610,60 @@ fn unrelated_sync_clears_a_schema_one_site_missing_its_settlement() {
 }
 
 #[test]
+fn settlement_sync_rejects_build_at_previously_unseen_site() {
+    let h = create();
+    let mut s = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_settlement_create_fixture(KOD_ABI_VERSION, &mut s) },
+        KodStatus::Ok
+    );
+    coal_mine(h);
+    assert_eq!(found(h, 1, 1, &[POLITY], &[1], &[10_000]), 0);
+
+    // The standalone registry can build and expand at an ownerless site.
+    let mut facility = 0;
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_build_facility(h, 1, 900, 1, 1, c, &mut facility) }),
+        0
+    );
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_invest(h, facility, 1, c) }),
+        0
+    );
+
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_sync_settlement(h, s, 1, c, ptr::null_mut()) }),
+        0
+    );
+    let save = || bytes(|b, c, l| unsafe { kod_firm_save(h, b, c, l) });
+    let before = save();
+    let mut built = u32::MAX;
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_build_facility(h, 1, 901, 1, 1, c, &mut built) }),
+        4
+    );
+    assert_eq!(built, 0);
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_invest(h, facility, 1, c) }),
+        4
+    );
+    let error = bytes(|b, c, l| unsafe { kod_ffi::kod_last_error(b, c, l) });
+    assert_eq!(error, b"conflict: settlement no longer exists");
+    assert_eq!(save(), before);
+
+    assert_eq!(
+        code_of(|c| unsafe { kod_firm_build_facility(h, 1, 1, 1, 1, c, &mut built) }),
+        0
+    );
+    assert_ne!(built, 0);
+    assert_eq!(code_of(|c| unsafe { kod_firm_invest(h, built, 1, c) }), 0);
+    unsafe {
+        kod_firm_destroy(h);
+        kod_settlement_destroy(s);
+    }
+}
+
+#[test]
 fn unrelated_sync_marks_missing_foreign_facility_site_without_a_site_entry() {
     use kod_core::SaveFile;
     use kod_firm::{FirmDomain, MISSING_SETTLEMENT_POLITY};

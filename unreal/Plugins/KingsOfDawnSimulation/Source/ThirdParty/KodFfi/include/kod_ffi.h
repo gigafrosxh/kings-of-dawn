@@ -150,6 +150,7 @@ typedef enum KodCurrencyErrorReason {
   KOD_CURRENCY_ERROR_REASON_MONETARY_LIMIT = 17,
   KOD_CURRENCY_ERROR_REASON_SHARED_CURRENCY = 18,
   KOD_CURRENCY_ERROR_REASON_ACCOUNT_BALANCE = 19,
+  KOD_CURRENCY_ERROR_REASON_SUCCESSOR_IN_USE = 20,
 } KodCurrencyErrorReason;
 
 /**
@@ -1871,7 +1872,8 @@ enum KodStatus kod_currency_advance_month(struct KodCurrency *h,
  * (`supply_adjustable`), reference quotes and manual quote permissions
  * (`can_set_quote` and `set_quote_reason`), bank regime tags available
  * in the current mode and era (excluding union and barter), separate barter
- * availability (`barter_available`), the selected polity's currency and
+ * availability (`barter_available`), the selected polity's balance for each
+ * currency, its domestic currency and
  * latest balance of payments, and the most recent typed
  * command's events. Events are empty after create, load or domain rejection.
  *
@@ -2159,6 +2161,8 @@ enum KodStatus kod_firm_set_mode(struct KodFirm *h,
  * inhabitants as labour and its completed industry capacity as jobs; sites the
  * polity used outside its settlements go to their current owner (#194).
  * All known sites without a matching settlement are marked unavailable.
+ * After a successful sync, construction requires a settlement from that
+ * snapshot. Loaders should sync again to restore the runtime link.
  * `out_count` receives the number of sites set; `out_code` the first
  * rejection.
  *

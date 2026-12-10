@@ -175,7 +175,7 @@ fn empty_registry_commands_and_save_roundtrip() {
     let save = h.save();
     let snapshot = concat!(
         r#"{"period":[1500,7],"mode":1,"polity":1,"available_bank_regimes":[0,1,2,3,4],"barter_available":true,"currencies":[{"code":"IKR","name":"Krone \"Nord\" \\ Süd","#,
-        r#""adoptable":false,"denominations":{"100":{"kind":"coin"},"1000":{"kind":"banknote","design":{"obverse":"Berg","reverse":"Brücke"}}}}],"#,
+        r#""adoptable":false,"balance":200,"denominations":{"100":{"kind":"coin"},"1000":{"kind":"banknote","design":{"obverse":"Berg","reverse":"Brücke"}}}}],"#,
         r#""banks":[{"currency":"IKR","regime":{"kind":"flexible"},"supply_adjustable":true,"policy_rate_bp":250,"money_supply":1000,"#,
         r#""circulation_inventory":800,"reserves":[],"quote":{"currency":"IKR","reference_per_unit":1.234567891},"can_set_quote":true,"set_quote_reason":null}],"#,
         r#""selected":{"polity":1,"currency":"IKR","regime":{"kind":"flexible"},"balance":200,"#,
@@ -199,7 +199,11 @@ fn empty_registry_commands_and_save_roundtrip() {
     assert!(restored.view(2).contains(r#""adoptable":false"#));
     restored.apply(|h, out| unsafe { kod_currency_adopt_barter(h, 1, out) });
     assert!(restored.view(1).contains(r#""selected":{"polity":1,"currency":null,"regime":{"kind":"barter"},"balance":0,"quote":null}"#));
-    assert!(restored.view(1).contains(r#""adoptable":true"#));
+    assert!(
+        restored
+            .view(1)
+            .contains(r#""adoptable":true,"balance":200,"denominations""#)
+    );
     restored.apply(|h, out| unsafe { kod_currency_adopt(h, 1, IKR.as_ptr(), IKR.len(), out) });
     assert!(restored.view(1).contains(
         r#""selected":{"polity":1,"currency":"IKR","regime":{"kind":"flexible"},"balance":200,"#
@@ -585,6 +589,28 @@ fn peg_break_appears_with_reserve_drawdown_and_payments() {
 #[test]
 fn exchange_reform_and_union_report_typed_events() {
     let h = Currency::seed();
+    let rate = b"1.5";
+    let before = h.save();
+    assert_eq!(
+        h.command(|h, out| unsafe {
+            kod_currency_reform(
+                h,
+                1,
+                SLR.as_ptr(),
+                SLR.len(),
+                rate.as_ptr(),
+                rate.len(),
+                out,
+            )
+        }),
+        4
+    );
+    assert_eq!(
+        kod_currency_last_error_reason(),
+        KodCurrencyErrorReason::SuccessorInUse
+    );
+    assert_eq!(h.save(), before);
+
     h.apply(|h, out| unsafe {
         kod_currency_exchange(
             h,
@@ -597,9 +623,12 @@ fn exchange_reform_and_union_report_typed_events() {
             out,
         )
     });
-    assert!(h.view(1).contains(
+    let view = h.view(1);
+    assert!(view.contains(
         r#"{"kind":"exchanged","polity":1,"from":"IKR","to":"SLR","paid":100,"received":100}"#
     ));
+    assert!(view.contains(r#","balance":9900,"denominations":{"#));
+    assert!(view.contains(r#","balance":100,"denominations":{"#));
 
     let successor = b"NCR";
     let name = b"New Crown";
@@ -633,7 +662,6 @@ fn exchange_reform_and_union_report_typed_events() {
     h.apply(|h, out| unsafe {
         kod_currency_adjust_supply(h, successor.as_ptr(), successor.len(), 20_000, out)
     });
-    let rate = b"1.5";
     h.apply(|h, out| unsafe {
         kod_currency_reform(
             h,
