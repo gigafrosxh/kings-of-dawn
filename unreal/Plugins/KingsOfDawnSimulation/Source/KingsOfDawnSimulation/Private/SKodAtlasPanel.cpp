@@ -5906,7 +5906,8 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildNetworkPanel()
 			FText::AsNumber(Edge.EffectiveCapacity), FText::AsNumber(Edge.Condition / 10));
 		if (!bOpen)
 		{
-			State = LOCTEXT("NetEdgeClosed", "gesperrt");
+			// Keep flow, effective capacity and condition visible (#248).
+			State = FText::Format(LOCTEXT("NetEdgeClosed", "{0} · gesperrt"), State);
 		}
 		else if (Edge.bBottleneck)
 		{
