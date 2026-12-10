@@ -5,7 +5,7 @@ Die Kartenansicht zeigt den ausgelieferten Atlas (`Content/Atlas/cliopatria.koda
 ## Aufruf
 
 - Im Spiel: Nach „Szenario starten“ öffnet sich die Karte im gewählten Startjahr.
-- Direkt: `KingsOfDawn -KodAtlasView [-KodAtlasYear=476] [-KodAtlasScreenshot=datei.png]`. Jahre werden astronomisch angegeben, 100 v. Chr. ist also `-99`. Mit Screenshot wird nach 3 s das Fensterbild geschrieben und das Spiel nach 6 s beendet.
+- Direkt: `KingsOfDawn -KodAtlasView [-KodAtlasYear=476] [-KodAtlasScreenshot=datei.png]`. Jahre werden astronomisch angegeben, 100 v. Chr. ist also `-99`. Mit Screenshot wird nach 3 s das Fensterbild geschrieben und das Spiel nach 6 s beendet. Der Exit-Code ist 0 bei Erfolg und 1, wenn mindestens eine der angeforderten Atlas-Paketprüfungen (`-Kod*Check`) fehlschlägt. Ohne Screenshot beendet ein Prüffehler das Spiel mit Exit-Code 1.
 
 ## Bedienung
 

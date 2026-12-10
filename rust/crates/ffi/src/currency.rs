@@ -11,7 +11,7 @@ use kod_core::{CommandError, Fixed, SaveFile, SimDate, Simulation};
 use kod_currency::{
     Currency, CurrencyCode, CurrencyCommand, CurrencyDomain, CurrencyEvent, CurrencyState,
     Denomination, ExternalFlows, FxQuote, Mode, MonetaryRegime, NoteDesign, QuoteRestriction,
-    ReserveAsset,
+    ReserveAsset, supply_adjustable,
 };
 
 use super::market::{self, KodMarket};
@@ -415,9 +415,10 @@ fn view_json(handle: &KodCurrency, polity: u32) -> String {
         json_str(&mut o, bank.currency.as_str());
         o.push_str(r#","regime":"#);
         regime_json(&mut o, bank.regime);
+        let supply_adjustable = supply_adjustable(bank.regime);
         let _ = write!(
             o,
-            r#","policy_rate_bp":{},"money_supply":{},"circulation_inventory":{},"reserves":["#,
+            r#","supply_adjustable":{supply_adjustable},"policy_rate_bp":{},"money_supply":{},"circulation_inventory":{},"reserves":["#,
             bank.policy_rate_bp, bank.money_supply, bank.circulation_inventory
         );
         for (i, (asset, amount)) in bank.reserves.into_iter().enumerate() {
@@ -1103,7 +1104,8 @@ pub unsafe extern "C" fn kod_currency_advance_month(
 }
 
 /// Copies the read-only JSON view (two-call pattern). Includes all currencies
-/// and central banks with their reference quotes and manual quote permissions
+/// and central banks with manual supply adjustment permission
+/// (`supply_adjustable`), reference quotes and manual quote permissions
 /// (`can_set_quote` and `set_quote_reason`), bank regime tags available
 /// in the current mode and era (excluding union and barter), separate barter
 /// availability (`barter_available`), the selected polity's currency and

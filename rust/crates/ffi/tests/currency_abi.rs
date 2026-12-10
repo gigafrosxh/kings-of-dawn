@@ -176,7 +176,7 @@ fn empty_registry_commands_and_save_roundtrip() {
     let snapshot = concat!(
         r#"{"period":[1500,7],"mode":1,"polity":1,"available_bank_regimes":[0,1,2,3,4],"barter_available":true,"currencies":[{"code":"IKR","name":"Krone \"Nord\" \\ Süd","#,
         r#""adoptable":false,"denominations":{"100":{"kind":"coin"},"1000":{"kind":"banknote","design":{"obverse":"Berg","reverse":"Brücke"}}}}],"#,
-        r#""banks":[{"currency":"IKR","regime":{"kind":"flexible"},"policy_rate_bp":250,"money_supply":1000,"#,
+        r#""banks":[{"currency":"IKR","regime":{"kind":"flexible"},"supply_adjustable":true,"policy_rate_bp":250,"money_supply":1000,"#,
         r#""circulation_inventory":800,"reserves":[],"quote":{"currency":"IKR","reference_per_unit":1.234567891},"can_set_quote":true,"set_quote_reason":null}],"#,
         r#""selected":{"polity":1,"currency":"IKR","regime":{"kind":"flexible"},"balance":200,"#,
         r#""quote":{"currency":"IKR","reference_per_unit":1.234567891}},"payments":null,"events":["#,
@@ -417,10 +417,10 @@ fn sandbox_snapshot_and_command_agree_on_fixed_parity() {
         )
     });
 
-    for (regime, value, anchor, parity) in [
-        (0, 2, b"".as_slice(), b"".as_slice()),
-        (1, 3, b"".as_slice(), b"".as_slice()),
-        (4, 0, SLR, b"1".as_slice()),
+    for (regime, value, anchor, parity, adjustable) in [
+        (0, 2, b"".as_slice(), b"".as_slice(), false),
+        (1, 3, b"".as_slice(), b"".as_slice(), false),
+        (4, 0, SLR, b"1".as_slice(), true),
     ] {
         h.apply(|h, out| unsafe {
             kod_currency_set_regime(
@@ -438,7 +438,13 @@ fn sandbox_snapshot_and_command_agree_on_fixed_parity() {
             )
         });
         let view = h.view(1);
-        let (first_bank, _) = view.split_once(r#",{"currency":"SLR","regime":"#).unwrap();
+        let (_, banks) = view
+            .split_once(r#""banks":[{"currency":"IKR","regime":"#)
+            .unwrap();
+        let (first_bank, second_bank) =
+            banks.split_once(r#",{"currency":"SLR","regime":"#).unwrap();
+        assert!(first_bank.contains(&format!(r#""supply_adjustable":{adjustable}"#)));
+        assert!(second_bank.contains(r#""supply_adjustable":true"#));
         assert!(first_bank.contains(r#""can_set_quote":false,"set_quote_reason":"regime_parity""#));
         assert_eq!(
             h.command(|h, out| unsafe {
@@ -449,6 +455,12 @@ fn sandbox_snapshot_and_command_agree_on_fixed_parity() {
         assert_eq!(
             kod_currency_last_error_reason(),
             KodCurrencyErrorReason::RegimeParity
+        );
+        assert_eq!(
+            h.command(|h, out| unsafe {
+                kod_currency_adjust_supply(h, IKR.as_ptr(), IKR.len(), 100, out)
+            }),
+            if adjustable { 0 } else { 4 }
         );
     }
 }

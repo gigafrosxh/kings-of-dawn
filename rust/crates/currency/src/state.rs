@@ -492,6 +492,11 @@ fn metallic(regime: MonetaryRegime) -> Option<(ReserveAsset, u32)> {
     }
 }
 
+/// Whether the regime permits manual adjustments to its money supply.
+pub fn supply_adjustable(regime: MonetaryRegime) -> bool {
+    metallic(regime).is_none()
+}
+
 fn quote_permission(mode: Mode, regime: MonetaryRegime) -> Result<(), QuoteRestriction> {
     if mode == Mode::Realism {
         return Err(QuoteRestriction::Realism);
@@ -741,7 +746,7 @@ impl Transaction {
                 amount,
             } => self.set_reserve(*currency, *asset, *amount)?,
             C::AdjustSupply { currency, change } => {
-                if metallic(self.economy.lookup(*currency)?.regime).is_some() {
+                if !supply_adjustable(self.economy.lookup(*currency)?.regime) {
                     return Err(conflict("money supply follows backing metal"));
                 }
                 self.adjust_supply(*currency, *change)?;

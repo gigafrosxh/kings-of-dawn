@@ -34,8 +34,7 @@ namespace
 		case KOD_CURRENCY_ERROR_REASON_SHARED_CURRENCY: return LOCTEXT("SharedCurrency", "Diese Änderung erfordert eine Währungsreform oder eine Währungsunion.");
 		case KOD_CURRENCY_ERROR_REASON_ACCOUNT_BALANCE: return LOCTEXT("AccountBalance", "Die Aktion würde einen Kontostand außerhalb des zulässigen Bereichs bringen.");
 		default:
-			return FText::Format(LOCTEXT("Rejected", "Die Währungsaktion ist fehlgeschlagen ({0})."),
-				FText::FromString(FKodSimulationHandle::LastError()));
+			return LOCTEXT("Rejected", "Die Währungsaktion ist fehlgeschlagen.");
 		}
 	}
 
@@ -226,6 +225,7 @@ FKodCurrencyView FKodCurrencyRegistry::View(uint32 Polity) const
 	{
 		Out.bHasPolity = true;
 		Out.Code = CurrencyString(*Selected, TEXT("currency"));
+		Out.Balance = CurrencyInteger(*Selected, TEXT("balance"));
 	}
 	if (const TSharedPtr<FJsonObject> Payments = CurrencyObject(*Root, TEXT("payments")))
 	{
@@ -269,7 +269,9 @@ FKodCurrencyView FKodCurrencyRegistry::View(uint32 Polity) const
 	if (!Definition || !Bank || !Regime || !Quote
 		|| !Bank->TryGetArrayField(TEXT("reserves"), Reserves)
 		|| !Bank->TryGetBoolField(TEXT("can_set_quote"), Out.bCanSetQuote)
+		|| !Bank->TryGetBoolField(TEXT("supply_adjustable"), Out.bSupplyAdjustable)
 		|| !ReadCurrencyInteger(*Bank, TEXT("money_supply"), Out.MoneySupply)
+		|| !ReadCurrencyInteger(*Bank, TEXT("circulation_inventory"), Out.CirculationInventory)
 		|| !Quote->TryGetNumberField(TEXT("reference_per_unit"), Out.Quote))
 	{
 		Out.Error = LOCTEXT("InvalidBank", "Die Zentralbankdaten sind unvollständig.");
@@ -385,11 +387,53 @@ bool FKodCurrencyRegistry::SetReserve(const FString& Code, EKodCurrencyReserve A
 	return Finish(static_cast<EKodStatus>(Status), Result);
 }
 
+bool FKodCurrencyRegistry::IssueCurrency(const FString& Code, int64 Amount)
+{
+	const FCurrencyUtf8 Id(Code);
+	uint32 Result = 0;
+	const KodStatus Status = kod_currency_adjust_supply(Handle, Id.Data(), Id.Num(), Amount, &Result);
+	return Finish(static_cast<EKodStatus>(Status), Result);
+}
+
+bool FKodCurrencyRegistry::AllocateCurrency(uint32 Polity, int64 Amount)
+{
+	uint32 Result = 0;
+	const KodStatus Status = kod_currency_allocate(Handle, Polity, Amount, &Result);
+	return Finish(static_cast<EKodStatus>(Status), Result);
+}
+
 bool FKodCurrencyRegistry::SetQuote(const FString& Code, const FString& Rate)
 {
 	const FCurrencyUtf8 Id(Code), Quote(Rate);
 	uint32 Result = 0;
 	const KodStatus Status = kod_currency_set_quote(Handle, Id.Data(), Id.Num(), Quote.Data(), Quote.Num(), &Result);
+	return Finish(static_cast<EKodStatus>(Status), Result);
+}
+
+bool FKodCurrencyRegistry::Exchange(uint32 Polity, const FString& From, const FString& To, int64 Amount)
+{
+	const FCurrencyUtf8 Source(From), Target(To);
+	uint32 Result = 0;
+	const KodStatus Status = kod_currency_exchange(Handle, Polity, Source.Data(), Source.Num(),
+		Target.Data(), Target.Num(), Amount, &Result);
+	return Finish(static_cast<EKodStatus>(Status), Result);
+}
+
+bool FKodCurrencyRegistry::Reform(uint32 Polity, const FString& Successor, const FString& Rate)
+{
+	const FCurrencyUtf8 Target(Successor), Conversion(Rate);
+	uint32 Result = 0;
+	const KodStatus Status = kod_currency_reform(Handle, Polity, Target.Data(), Target.Num(),
+		Conversion.Data(), Conversion.Num(), &Result);
+	return Finish(static_cast<EKodStatus>(Status), Result);
+}
+
+bool FKodCurrencyRegistry::FormUnion(const FString& Code, const TArray<uint32>& Members)
+{
+	const FCurrencyUtf8 Id(Code);
+	uint32 Result = 0;
+	const KodStatus Status = kod_currency_form_union(Handle, Id.Data(), Id.Num(), Members.GetData(),
+		static_cast<size_t>(Members.Num()), &Result);
 	return Finish(static_cast<EKodStatus>(Status), Result);
 }
 
