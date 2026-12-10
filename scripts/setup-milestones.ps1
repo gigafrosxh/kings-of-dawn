@@ -34,29 +34,29 @@ $Plans = @(
     @{ Title = 'v0.17'; Description = 'F-22 - Verkehr, Energie und Versorgung. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(32) }
     @{ Title = 'v0.18'; Description = 'F-27 - Beziehungen, Anerkennung und Verhandlungen. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(37) }
     @{ Title = 'v0.19'; Description = 'F-35 - Autonome KI und Entscheidungssystem. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(45) }
-    @{ Title = 'v0.20'; Description = 'F-39 - Spielmodi, Zeitsteuerung und Speichern. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(49) }
-    @{ Title = 'v0.21'; Description = 'F-42 - UX, Einstellungen und Onboarding. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(52) }
-    @{ Title = 'v0.22'; Description = 'F-38 - Statistiken, Ranglisten und Analyse. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(48) }
-    @{ Title = 'v0.23'; Description = 'F-09 - Dynastien, Erbfolge und Biografien. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(19) }
-    @{ Title = 'v0.24'; Description = 'F-11 - Parteien, Ideologien und Wahlen. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(21) }
-    @{ Title = 'v0.25'; Description = 'F-13 - Justiz, Sicherheit und Buergerrechte. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(23) }
-    @{ Title = 'v0.26'; Description = 'F-20 - Kultur, Religion und Sprache. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(30) }
-    @{ Title = 'v0.27'; Description = 'F-23 - Bildung, Gesundheit und Sozialstaat. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(33) }
-    @{ Title = 'v0.28'; Description = 'F-24 - Oeffentliche Meinung, Medien und Unruhen. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(34) }
-    @{ Title = 'v0.29'; Description = 'F-25 - Umwelt, Klima und Landwirtschaft. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(35) }
-    @{ Title = 'v0.30'; Description = 'F-26 - Forschung, Erfindungen und Wissenstransfer. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(36) }
-    @{ Title = 'v0.31'; Description = 'F-28 - Vertraege, Buendnisse und internationale Organisationen. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(38) }
-    @{ Title = 'v0.32'; Description = 'F-18 - Handel, Banken und Kapitalmarkt. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(28) }
-    @{ Title = 'v0.33'; Description = 'F-29 - Streitkraefte, Organisation und Personal. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(39) }
-    @{ Title = 'v0.34'; Description = 'F-30 - Ausruestung, Ruestung und Militaerdoktrin. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(40) }
-    @{ Title = 'v0.35'; Description = 'F-32 - Nachschub, Transport und Mobilisierung. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(42) }
-    @{ Title = 'v0.36'; Description = 'F-31 - Krieg, Fronten und Konfliktsimulation. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(41) }
-    @{ Title = 'v0.37'; Description = 'F-33 - Besatzung, Friedenskonferenz und Wiederaufbau. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(43) }
-    @{ Title = 'v0.38'; Description = 'F-34 - Nachrichtendienste und Informationslage. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(44) }
-    @{ Title = 'v0.39'; Description = 'F-36 - Ereignisse, Missionen und Szenarioeditor. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(46) }
-    @{ Title = 'v0.40'; Description = 'F-37 - Zeitung, Chronik und Geschichtsarchiv. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(47) }
-    @{ Title = 'v0.41'; Description = 'F-40 - Modding und benutzerdefinierte Inhalte. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(50) }
-    @{ Title = 'v0.42'; Description = 'F-41 - Multiplayer und Rollenverwaltung. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(51) }
+    @{ Title = 'v1.0'; Description = 'F-39 - Spielmodi, Zeitsteuerung und Speichern. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(49) }
+    @{ Title = 'v1.1'; Description = 'F-42 - UX, Einstellungen und Onboarding. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(52) }
+    @{ Title = 'v1.2'; Description = 'F-38 - Statistiken, Ranglisten und Analyse. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(48) }
+    @{ Title = 'v1.3'; Description = 'F-09 - Dynastien, Erbfolge und Biografien. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(19) }
+    @{ Title = 'v1.4'; Description = 'F-11 - Parteien, Ideologien und Wahlen. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(21) }
+    @{ Title = 'v1.5'; Description = 'F-13 - Justiz, Sicherheit und Buergerrechte. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(23) }
+    @{ Title = 'v1.6'; Description = 'F-20 - Kultur, Religion und Sprache. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(30) }
+    @{ Title = 'v1.7'; Description = 'F-23 - Bildung, Gesundheit und Sozialstaat. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(33) }
+    @{ Title = 'v1.8'; Description = 'F-24 - Oeffentliche Meinung, Medien und Unruhen. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(34) }
+    @{ Title = 'v1.9'; Description = 'F-25 - Umwelt, Klima und Landwirtschaft. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(35) }
+    @{ Title = 'v1.10'; Description = 'F-26 - Forschung, Erfindungen und Wissenstransfer. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(36) }
+    @{ Title = 'v1.11'; Description = 'F-28 - Vertraege, Buendnisse und internationale Organisationen. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(38) }
+    @{ Title = 'v1.12'; Description = 'F-18 - Handel, Banken und Kapitalmarkt. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(28) }
+    @{ Title = 'v1.13'; Description = 'F-29 - Streitkraefte, Organisation und Personal. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(39) }
+    @{ Title = 'v1.14'; Description = 'F-30 - Ausruestung, Ruestung und Militaerdoktrin. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(40) }
+    @{ Title = 'v1.15'; Description = 'F-32 - Nachschub, Transport und Mobilisierung. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(42) }
+    @{ Title = 'v1.16'; Description = 'F-31 - Krieg, Fronten und Konfliktsimulation. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(41) }
+    @{ Title = 'v1.17'; Description = 'F-33 - Besatzung, Friedenskonferenz und Wiederaufbau. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(43) }
+    @{ Title = 'v1.18'; Description = 'F-34 - Nachrichtendienste und Informationslage. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(44) }
+    @{ Title = 'v1.19'; Description = 'F-36 - Ereignisse, Missionen und Szenarioeditor. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(46) }
+    @{ Title = 'v1.20'; Description = 'F-37 - Zeitung, Chronik und Geschichtsarchiv. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(47) }
+    @{ Title = 'v1.21'; Description = 'F-40 - Modding und benutzerdefinierte Inhalte. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(50) }
+    @{ Title = 'v2.0'; Description = 'F-41 - Multiplayer und Rollenverwaltung. Feature release .0; P0-P4 patches .1-.5; .6+ until stable. See INFO.md.'; Issues = @(51) }
 )
 
 $Labels = @(

@@ -4,9 +4,9 @@ Diese Datei ist die maßgebliche Prozess- und Versionsvorgabe für Menschen, Cod
 
 ## 1. Versionsmodell
 
-- Genau ein neues Feature-Modul je Minor-Version: v0.1.0 bis v0.42.0. Versionsnummern sind numerisch, nicht lexikografisch zu sortieren.
-- Ein nativer GitHub-Milestone `v0.N` umfasst das Feature, seine erste Veröffentlichung und sämtliche anschließenden Patches bis zur Stabilisierung.
-- `v0.N.0` ist das Feature-Release. `v0.N.1` bis `v0.N.5` sind die fünf festen Prioritäts-Patches. Danach folgen bei Bedarf `v0.N.6`, `v0.N.7` usw. Keine neue Feature-Entwicklung während der Stabilisierung.
+- Genau ein neues Feature-Modul je Version: v0.1.0 bis v0.19.0, dann **v1.0.0** (F-39, erste wirklich spielbare Version), danach die Minor-Versionen v1.1.0 bis v1.21.0 und als letzte Version im Plan **v2.0.0** (F-41). Versionsnummern sind numerisch, nicht lexikografisch zu sortieren. (Entscheidung des Eigentümers vom 10.12.2026; bis dahin hießen v1.0.0–v1.21.0 v0.20.0–v0.41.0 und v2.0.0 v0.42.0.)
+- Ein nativer GitHub-Milestone `vX.N` umfasst das Feature, seine erste Veröffentlichung und sämtliche anschließenden Patches bis zur Stabilisierung.
+- `vX.N.0` ist das Feature-Release. `vX.N.1` bis `vX.N.5` sind die fünf festen Prioritäts-Patches. Danach folgen bei Bedarf `vX.N.6`, `vX.N.7` usw. Keine neue Feature-Entwicklung während der Stabilisierung.
 - Die technischen Grundlagen #1 und #6–#10 sind Voraussetzungen der ersten Version; kein zusätzliches Feature und keine zusätzliche Minor-Version. Die alten Tracking-Issues #2–#5 bleiben als historische Übersicht erhalten.
 - Jedes Release erhält einen eindeutigen Git-Tag, Release Notes und einen reproduzierbaren Build. Eine Veröffentlichung ist keine Freigabe für das nächste Feature.
 
@@ -25,13 +25,13 @@ Diese Datei ist die maßgebliche Prozess- und Versionsvorgabe für Menschen, Cod
 
 | Release | Pflichtumfang |
 |---|---|
-| v0.N.0 | Ein neues Feature |
-| v0.N.1 | P0 aus dem initialen Test |
-| v0.N.2 | P1 aus dem initialen Test + sämtliche neuen Bugs aus .1 |
-| v0.N.3 | P2 aus dem initialen Test + sämtliche neuen Bugs aus .2 |
-| v0.N.4 | P3 aus dem initialen Test + sämtliche neuen Bugs aus .3 |
-| v0.N.5 | P4 aus dem initialen Test + sämtliche neuen Bugs aus .4 |
-| v0.N.6 und höher | Alle noch offenen und neu gefundenen Bugs, unabhängig von P0–P4 |
+| vX.N.0 | Ein neues Feature |
+| vX.N.1 | P0 aus dem initialen Test |
+| vX.N.2 | P1 aus dem initialen Test + sämtliche neuen Bugs aus .1 |
+| vX.N.3 | P2 aus dem initialen Test + sämtliche neuen Bugs aus .2 |
+| vX.N.4 | P3 aus dem initialen Test + sämtliche neuen Bugs aus .3 |
+| vX.N.5 | P4 aus dem initialen Test + sämtliche neuen Bugs aus .4 |
+| vX.N.6 und höher | Alle noch offenen und neu gefundenen Bugs, unabhängig von P0–P4 |
 
 Die fünf Patch-Stufen werden auch bei leeren Prioritätsgruppen durchlaufen: ein unveränderter, verifizierter Build darf veröffentlicht werden; keine künstlichen Codeänderungen oder erfundenen Bugs. Vorhandene Bugs dürfen bei dringendem Bedarf früher behoben werden; der nächste reguläre Patch darf P0/P1 aus neuen Tests nicht auf eine spätere Stufe verschieben. Fehlgeschlagene Tests ohne reproduzierbaren Befund werden dokumentiert und erneut geprüft, nicht ignoriert. Keine neuen Features in Patch-Releases. Kein behaupteter absoluter Bugfreiheitsbeweis: Freigabe bedeutet null bekannte offene bestätigte Bugs und bestandener dokumentierter Testumfang.
 
@@ -50,9 +50,9 @@ Genau eine Priorität pro Bug, nach Auswirkung, nicht nach geschätzter Implemen
 ### Bug-Issue-Vorlage
 
 ```markdown
-Titel: [v0.N.P][P#] Kurze Fehlerbeschreibung
+Titel: [vX.N.P][P#] Kurze Fehlerbeschreibung
 Labels: bug, P#
-Milestone: v0.N
+Milestone: vX.N
 Betroffene Version:
 Geplanter Fix-Release:
 Plattform / Build / Commit:
@@ -82,7 +82,7 @@ Abnahmekriterium / Regressionstest:
 3. Unter **Actions → Spielrelease → Run workflow** auf `main` den Tag und die SHA-256 des lokal geprüften DMG eintragen. Der Standardlauf prüft den Entwurf und lädt die Anhänge zur Kontrolle herunter. Das Ergebnis steht in der Laufzusammenfassung.
 4. Sobald die Freigabe gemäß Abschnitt 5 für die jeweilige Stufe vorliegt, den Workflow mit **Nach erfolgreicher Prüfung veröffentlichen** starten. Anschließend den veröffentlichten Download gemäß Abschnitt 2 testen und Befunde im Versions-Milestone dokumentieren.
 
-## 6. Roadmap v0.1–v0.42
+## 6. Roadmap v0.1–v2.0
 
 Reihenfolge nach Abhängigkeiten, nicht nach F-ID. Vorwärtsabhängigkeiten werden ausschließlich über klar begrenzte Schnittstellen und Test-Fixtures entkoppelt (kein vorgezogener Vollausbau eines späteren Features). Dazu zählen insbesondere F-01/F-02, F-12/F-15, F-19/F-16 und F-16/F-21. M0 stellt außerdem die minimale Simulationsuhr/Persistenz und UI-Basis bereit; der vollständige Funktionsumfang folgt in der jeweiligen Feature-Version. Beim späteren Anschluss muss der echte Adapter die Fixtures ersetzen und Regressionstests bestehen. Ein nicht erfülltes Abnahmekriterium darf nicht als bestanden deklariert werden; falls ein Feature ohne spätere Abhängigkeit nicht vollständig abnehmbar ist, vor Release den Umfang/Vertrag transparent dokumentieren und klären.
 
@@ -107,29 +107,29 @@ Reihenfolge nach Abhängigkeiten, nicht nach F-ID. Vorwärtsabhängigkeiten werd
 | v0.17.0 | F-22 – Verkehr, Energie und Versorgung | [#32](https://github.com/gigafrosxh/kings-of-dawn/issues/32) |
 | v0.18.0 | F-27 – Beziehungen, Anerkennung und Verhandlungen | [#37](https://github.com/gigafrosxh/kings-of-dawn/issues/37) |
 | v0.19.0 | F-35 – Autonome KI und Entscheidungssystem | [#45](https://github.com/gigafrosxh/kings-of-dawn/issues/45) |
-| v0.20.0 | F-39 – Spielmodi, Zeitsteuerung und Speichern | [#49](https://github.com/gigafrosxh/kings-of-dawn/issues/49) |
-| v0.21.0 | F-42 – UX, Einstellungen und Onboarding | [#52](https://github.com/gigafrosxh/kings-of-dawn/issues/52) |
-| v0.22.0 | F-38 – Statistiken, Ranglisten und Analyse | [#48](https://github.com/gigafrosxh/kings-of-dawn/issues/48) |
-| v0.23.0 | F-09 – Dynastien, Erbfolge und Biografien | [#19](https://github.com/gigafrosxh/kings-of-dawn/issues/19) |
-| v0.24.0 | F-11 – Parteien, Ideologien und Wahlen | [#21](https://github.com/gigafrosxh/kings-of-dawn/issues/21) |
-| v0.25.0 | F-13 – Justiz, Sicherheit und Bürgerrechte | [#23](https://github.com/gigafrosxh/kings-of-dawn/issues/23) |
-| v0.26.0 | F-20 – Kultur, Religion und Sprache | [#30](https://github.com/gigafrosxh/kings-of-dawn/issues/30) |
-| v0.27.0 | F-23 – Bildung, Gesundheit und Sozialstaat | [#33](https://github.com/gigafrosxh/kings-of-dawn/issues/33) |
-| v0.28.0 | F-24 – Öffentliche Meinung, Medien und Unruhen | [#34](https://github.com/gigafrosxh/kings-of-dawn/issues/34) |
-| v0.29.0 | F-25 – Umwelt, Klima und Landwirtschaft | [#35](https://github.com/gigafrosxh/kings-of-dawn/issues/35) |
-| v0.30.0 | F-26 – Forschung, Erfindungen und Wissenstransfer | [#36](https://github.com/gigafrosxh/kings-of-dawn/issues/36) |
-| v0.31.0 | F-28 – Verträge, Bündnisse und internationale Organisationen | [#38](https://github.com/gigafrosxh/kings-of-dawn/issues/38) |
-| v0.32.0 | F-18 – Handel, Banken und Kapitalmarkt | [#28](https://github.com/gigafrosxh/kings-of-dawn/issues/28) |
-| v0.33.0 | F-29 – Streitkräfte, Organisation und Personal | [#39](https://github.com/gigafrosxh/kings-of-dawn/issues/39) |
-| v0.34.0 | F-30 – Ausrüstung, Rüstung und Militärdoktrin | [#40](https://github.com/gigafrosxh/kings-of-dawn/issues/40) |
-| v0.35.0 | F-32 – Nachschub, Transport und Mobilisierung | [#42](https://github.com/gigafrosxh/kings-of-dawn/issues/42) |
-| v0.36.0 | F-31 – Krieg, Fronten und Konfliktsimulation | [#41](https://github.com/gigafrosxh/kings-of-dawn/issues/41) |
-| v0.37.0 | F-33 – Besatzung, Friedenskonferenz und Wiederaufbau | [#43](https://github.com/gigafrosxh/kings-of-dawn/issues/43) |
-| v0.38.0 | F-34 – Nachrichtendienste und Informationslage | [#44](https://github.com/gigafrosxh/kings-of-dawn/issues/44) |
-| v0.39.0 | F-36 – Ereignisse, Missionen und Szenarioeditor | [#46](https://github.com/gigafrosxh/kings-of-dawn/issues/46) |
-| v0.40.0 | F-37 – Zeitung, Chronik und Geschichtsarchiv | [#47](https://github.com/gigafrosxh/kings-of-dawn/issues/47) |
-| v0.41.0 | F-40 – Modding und benutzerdefinierte Inhalte | [#50](https://github.com/gigafrosxh/kings-of-dawn/issues/50) |
-| v0.42.0 | F-41 – Multiplayer und Rollenverwaltung | [#51](https://github.com/gigafrosxh/kings-of-dawn/issues/51) |
+| v1.0.0 | F-39 – Spielmodi, Zeitsteuerung und Speichern | [#49](https://github.com/gigafrosxh/kings-of-dawn/issues/49) |
+| v1.1.0 | F-42 – UX, Einstellungen und Onboarding | [#52](https://github.com/gigafrosxh/kings-of-dawn/issues/52) |
+| v1.2.0 | F-38 – Statistiken, Ranglisten und Analyse | [#48](https://github.com/gigafrosxh/kings-of-dawn/issues/48) |
+| v1.3.0 | F-09 – Dynastien, Erbfolge und Biografien | [#19](https://github.com/gigafrosxh/kings-of-dawn/issues/19) |
+| v1.4.0 | F-11 – Parteien, Ideologien und Wahlen | [#21](https://github.com/gigafrosxh/kings-of-dawn/issues/21) |
+| v1.5.0 | F-13 – Justiz, Sicherheit und Bürgerrechte | [#23](https://github.com/gigafrosxh/kings-of-dawn/issues/23) |
+| v1.6.0 | F-20 – Kultur, Religion und Sprache | [#30](https://github.com/gigafrosxh/kings-of-dawn/issues/30) |
+| v1.7.0 | F-23 – Bildung, Gesundheit und Sozialstaat | [#33](https://github.com/gigafrosxh/kings-of-dawn/issues/33) |
+| v1.8.0 | F-24 – Öffentliche Meinung, Medien und Unruhen | [#34](https://github.com/gigafrosxh/kings-of-dawn/issues/34) |
+| v1.9.0 | F-25 – Umwelt, Klima und Landwirtschaft | [#35](https://github.com/gigafrosxh/kings-of-dawn/issues/35) |
+| v1.10.0 | F-26 – Forschung, Erfindungen und Wissenstransfer | [#36](https://github.com/gigafrosxh/kings-of-dawn/issues/36) |
+| v1.11.0 | F-28 – Verträge, Bündnisse und internationale Organisationen | [#38](https://github.com/gigafrosxh/kings-of-dawn/issues/38) |
+| v1.12.0 | F-18 – Handel, Banken und Kapitalmarkt | [#28](https://github.com/gigafrosxh/kings-of-dawn/issues/28) |
+| v1.13.0 | F-29 – Streitkräfte, Organisation und Personal | [#39](https://github.com/gigafrosxh/kings-of-dawn/issues/39) |
+| v1.14.0 | F-30 – Ausrüstung, Rüstung und Militärdoktrin | [#40](https://github.com/gigafrosxh/kings-of-dawn/issues/40) |
+| v1.15.0 | F-32 – Nachschub, Transport und Mobilisierung | [#42](https://github.com/gigafrosxh/kings-of-dawn/issues/42) |
+| v1.16.0 | F-31 – Krieg, Fronten und Konfliktsimulation | [#41](https://github.com/gigafrosxh/kings-of-dawn/issues/41) |
+| v1.17.0 | F-33 – Besatzung, Friedenskonferenz und Wiederaufbau | [#43](https://github.com/gigafrosxh/kings-of-dawn/issues/43) |
+| v1.18.0 | F-34 – Nachrichtendienste und Informationslage | [#44](https://github.com/gigafrosxh/kings-of-dawn/issues/44) |
+| v1.19.0 | F-36 – Ereignisse, Missionen und Szenarioeditor | [#46](https://github.com/gigafrosxh/kings-of-dawn/issues/46) |
+| v1.20.0 | F-37 – Zeitung, Chronik und Geschichtsarchiv | [#47](https://github.com/gigafrosxh/kings-of-dawn/issues/47) |
+| v1.21.0 | F-40 – Modding und benutzerdefinierte Inhalte | [#50](https://github.com/gigafrosxh/kings-of-dawn/issues/50) |
+| v2.0.0 | F-41 – Multiplayer und Rollenverwaltung | [#51](https://github.com/gigafrosxh/kings-of-dawn/issues/51) |
 
 ## 7. Arbeitsregeln für Coding-Agenten
 
