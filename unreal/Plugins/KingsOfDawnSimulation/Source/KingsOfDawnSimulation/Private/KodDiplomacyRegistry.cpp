@@ -17,7 +17,7 @@ namespace
 	const TCHAR* const SideKeys[] = {TEXT("proposer"), TEXT("addressee")};
 
 	template <typename T, int32 N>
-	bool FromKey(const FString& Key, const TCHAR* const (&Keys)[N], T& Out)
+	bool DipFromKey(const FString& Key, const TCHAR* const (&Keys)[N], T& Out)
 	{
 		for (int32 Index = 0; Index < N; ++Index)
 		{
@@ -69,15 +69,15 @@ namespace
 		}
 	}
 
-	bool ReadNumber(const FJsonObject& Object, const TCHAR* Key, double Min, double Max, double& Out)
+	bool DipReadNumber(const FJsonObject& Object, const TCHAR* Key, double Min, double Max, double& Out)
 	{
 		return Object.TryGetNumberField(Key, Out) && FMath::IsFinite(Out) && Out >= Min && Out <= Max && Out == FMath::FloorToDouble(Out);
 	}
 
-	bool ReadU32(const FJsonObject& Object, const TCHAR* Key, uint32& Out)
+	bool DipReadU32(const FJsonObject& Object, const TCHAR* Key, uint32& Out)
 	{
 		double Value = 0;
-		if (!ReadNumber(Object, Key, 0, MAX_uint32, Value))
+		if (!DipReadNumber(Object, Key, 0, MAX_uint32, Value))
 		{
 			return false;
 		}
@@ -85,10 +85,10 @@ namespace
 		return true;
 	}
 
-	bool ReadU8(const FJsonObject& Object, const TCHAR* Key, uint8& Out)
+	bool DipReadU8(const FJsonObject& Object, const TCHAR* Key, uint8& Out)
 	{
 		double Value = 0;
-		if (!ReadNumber(Object, Key, 0, MAX_uint8, Value))
+		if (!DipReadNumber(Object, Key, 0, MAX_uint8, Value))
 		{
 			return false;
 		}
@@ -96,7 +96,7 @@ namespace
 		return true;
 	}
 
-	bool ReadPeriod(const FJsonObject& Object, const TCHAR* Key, int32& Year, int32& Month)
+	bool DipReadPeriod(const FJsonObject& Object, const TCHAR* Key, int32& Year, int32& Month)
 	{
 		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
 		if (!Object.TryGetArrayField(Key, Values) || Values->Num() != 2)
@@ -108,7 +108,7 @@ namespace
 		return Month >= 1 && Month <= 12;
 	}
 
-	TArray<TSharedPtr<FJsonObject>> Objects(const FJsonObject& Root, const TCHAR* Key, bool& bOk)
+	TArray<TSharedPtr<FJsonObject>> DipObjects(const FJsonObject& Root, const TCHAR* Key, bool& bOk)
 	{
 		TArray<TSharedPtr<FJsonObject>> Out;
 		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
@@ -131,7 +131,7 @@ namespace
 	}
 
 	/** Reads an embassy object or null. */
-	bool ReadEmbassy(const FJsonObject& Object, const TCHAR* Key, FKodEmbassyInfo& Out)
+	bool DipReadEmbassy(const FJsonObject& Object, const TCHAR* Key, FKodEmbassyInfo& Out)
 	{
 		const TSharedPtr<FJsonValue> Value = Object.TryGetField(Key);
 		if (!Value.IsValid())
@@ -144,11 +144,11 @@ namespace
 		}
 		const TSharedPtr<FJsonObject> Embassy = Value->AsObject();
 		Out.bOpen = true;
-		return Embassy && ReadU32(*Embassy, TEXT("envoy"), Out.Envoy) && ReadPeriod(*Embassy, TEXT("since"), Out.SinceYear, Out.SinceMonth);
+		return Embassy && DipReadU32(*Embassy, TEXT("envoy"), Out.Envoy) && DipReadPeriod(*Embassy, TEXT("since"), Out.SinceYear, Out.SinceMonth);
 	}
 
 	/** Reads a claim object or null. */
-	bool ReadClaim(const FJsonObject& Object, const TCHAR* Key, FKodClaimInfo& Out)
+	bool DipReadClaim(const FJsonObject& Object, const TCHAR* Key, FKodClaimInfo& Out)
 	{
 		const TSharedPtr<FJsonValue> Value = Object.TryGetField(Key);
 		if (!Value.IsValid())
@@ -161,7 +161,7 @@ namespace
 		}
 		const TSharedPtr<FJsonObject> Claim = Value->AsObject();
 		const TArray<TSharedPtr<FJsonValue>>* Regions = nullptr;
-		if (!Claim || !ReadU8(*Claim, TEXT("tension"), Out.Tension) || !Claim->TryGetArrayField(TEXT("regions"), Regions))
+		if (!Claim || !DipReadU8(*Claim, TEXT("tension"), Out.Tension) || !Claim->TryGetArrayField(TEXT("regions"), Regions))
 		{
 			return false;
 		}
@@ -172,7 +172,7 @@ namespace
 		return true;
 	}
 
-	bool ReadJson(KodDiplomacy* Handle, TFunctionRef<KodStatus(uint8*, size_t, size_t*)> Call, FString& Out)
+	bool DipReadJson(KodDiplomacy* Handle, TFunctionRef<KodStatus(uint8*, size_t, size_t*)> Call, FString& Out)
 	{
 		size_t Length = 0;
 		if (!Handle || Call(nullptr, 0, &Length) != KOD_STATUS_BUFFER_TOO_SMALL || Length == 0 || Length > static_cast<size_t>(MAX_int32))
@@ -228,9 +228,9 @@ FKodDiplomacyView FKodDiplomacyRegistry::View(uint32 Polity) const
 	}
 	FString Json;
 	TSharedPtr<FJsonObject> Root;
-	if (!ReadJson(Handle, [this, Polity](uint8* Buf, size_t Cap, size_t* Len) { return kod_diplomacy_view_json(Handle, Polity, Buf, Cap, Len); }, Json)
+	if (!DipReadJson(Handle, [this, Polity](uint8* Buf, size_t Cap, size_t* Len) { return kod_diplomacy_view_json(Handle, Polity, Buf, Cap, Len); }, Json)
 		|| !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) || !Root
-		|| !ReadPeriod(*Root, TEXT("period"), Out.Year, Out.Month))
+		|| !DipReadPeriod(*Root, TEXT("period"), Out.Year, Out.Month))
 	{
 		Out.Error = LOCTEXT("InvalidView", "Die Diplomatieansicht konnte nicht gelesen werden.");
 		return Out;
@@ -239,59 +239,59 @@ FKodDiplomacyView FKodDiplomacyRegistry::View(uint32 Polity) const
 	double EmbassyYear = 0;
 	bool bOk = Root->TryGetStringField(TEXT("mode"), Mode)
 		&& Root->TryGetBoolField(TEXT("embassies_available"), Out.bEmbassiesAvailable)
-		&& ReadNumber(*Root, TEXT("embassy_year"), -10000, 10000, EmbassyYear)
-		&& ReadU32(*Root, TEXT("polity"), Out.Polity);
+		&& DipReadNumber(*Root, TEXT("embassy_year"), -10000, 10000, EmbassyYear)
+		&& DipReadU32(*Root, TEXT("polity"), Out.Polity);
 	Out.bSandbox = Mode == TEXT("sandbox");
 	Out.EmbassyYear = static_cast<int32>(EmbassyYear);
-	for (const TSharedPtr<FJsonObject>& Object : Objects(*Root, TEXT("partners"), bOk))
+	for (const TSharedPtr<FJsonObject>& Object : DipObjects(*Root, TEXT("partners"), bOk))
 	{
 		FKodDiplomacyPartner P;
 		double Opinion = 0;
 		FString Status, Interest, Block;
-		bOk &= ReadU32(*Object, TEXT("partner"), P.Partner)
-			&& ReadNumber(*Object, TEXT("opinion"), -100, 100, Opinion)
-			&& ReadU8(*Object, TEXT("trust"), P.Trust)
+		bOk &= DipReadU32(*Object, TEXT("partner"), P.Partner)
+			&& DipReadNumber(*Object, TEXT("opinion"), -100, 100, Opinion)
+			&& DipReadU8(*Object, TEXT("trust"), P.Trust)
 			&& Object->TryGetBoolField(TEXT("relations"), P.bRelations)
 			&& Object->TryGetBoolField(TEXT("trade_agreement"), P.bTradeAgreement)
-			&& Object->TryGetStringField(TEXT("status"), Status) && FromKey(Status, StatusKeys, P.Status)
-			&& ReadU32(*Object, TEXT("trade_factor"), P.TradeFactor)
-			&& Object->TryGetStringField(TEXT("trade_interest"), Interest) && FromKey(Interest, InterestKeys, P.TradeInterest)
-			&& Object->TryGetStringField(TEXT("treaty_block"), Block) && FromKey(Block, BlockKeys, P.TreatyBlock)
+			&& Object->TryGetStringField(TEXT("status"), Status) && DipFromKey(Status, StatusKeys, P.Status)
+			&& DipReadU32(*Object, TEXT("trade_factor"), P.TradeFactor)
+			&& Object->TryGetStringField(TEXT("trade_interest"), Interest) && DipFromKey(Interest, InterestKeys, P.TradeInterest)
+			&& Object->TryGetStringField(TEXT("treaty_block"), Block) && DipFromKey(Block, BlockKeys, P.TreatyBlock)
 			&& Object->TryGetBoolField(TEXT("recognizes"), P.bRecognizes)
 			&& Object->TryGetBoolField(TEXT("recognized_by"), P.bRecognizedBy)
 			&& Object->TryGetBoolField(TEXT("accredited_out"), P.bAccreditedOut)
 			&& Object->TryGetBoolField(TEXT("accredited_in"), P.bAccreditedIn)
-			&& ReadU8(*Object, TEXT("tension"), P.Tension)
-			&& ReadEmbassy(*Object, TEXT("embassy_out"), P.EmbassyOut)
-			&& ReadEmbassy(*Object, TEXT("embassy_in"), P.EmbassyIn)
-			&& ReadClaim(*Object, TEXT("claim_out"), P.ClaimOut)
-			&& ReadClaim(*Object, TEXT("claim_in"), P.ClaimIn);
+			&& DipReadU8(*Object, TEXT("tension"), P.Tension)
+			&& DipReadEmbassy(*Object, TEXT("embassy_out"), P.EmbassyOut)
+			&& DipReadEmbassy(*Object, TEXT("embassy_in"), P.EmbassyIn)
+			&& DipReadClaim(*Object, TEXT("claim_out"), P.ClaimOut)
+			&& DipReadClaim(*Object, TEXT("claim_in"), P.ClaimIn);
 		P.Opinion = static_cast<int32>(Opinion);
 		Out.Partners.Add(MoveTemp(P));
 	}
-	for (const TSharedPtr<FJsonObject>& Object : Objects(*Root, TEXT("proposals"), bOk))
+	for (const TSharedPtr<FJsonObject>& Object : DipObjects(*Root, TEXT("proposals"), bOk))
 	{
 		FKodDiplomacyProposal P;
 		FString Status;
-		bOk &= ReadU32(*Object, TEXT("id"), P.Id)
-			&& ReadU32(*Object, TEXT("from"), P.From)
-			&& ReadU32(*Object, TEXT("to"), P.To)
-			&& ReadU32(*Object, TEXT("negotiation"), P.Negotiation)
-			&& ReadU32(*Object, TEXT("counters"), P.Counters)
-			&& ReadPeriod(*Object, TEXT("created"), P.CreatedYear, P.CreatedMonth)
-			&& Object->TryGetStringField(TEXT("status"), Status) && FromKey(Status, ProposalKeys, P.Status);
-		for (const TSharedPtr<FJsonObject>& TermObject : Objects(*Object, TEXT("terms"), bOk))
+		bOk &= DipReadU32(*Object, TEXT("id"), P.Id)
+			&& DipReadU32(*Object, TEXT("from"), P.From)
+			&& DipReadU32(*Object, TEXT("to"), P.To)
+			&& DipReadU32(*Object, TEXT("negotiation"), P.Negotiation)
+			&& DipReadU32(*Object, TEXT("counters"), P.Counters)
+			&& DipReadPeriod(*Object, TEXT("created"), P.CreatedYear, P.CreatedMonth)
+			&& Object->TryGetStringField(TEXT("status"), Status) && DipFromKey(Status, ProposalKeys, P.Status);
+		for (const TSharedPtr<FJsonObject>& TermObject : DipObjects(*Object, TEXT("terms"), bOk))
 		{
 			FKodDiplomacyTerm Term;
 			FString Kind, Side;
-			bOk &= TermObject->TryGetStringField(TEXT("kind"), Kind) && FromKey(Kind, TermKeys, Term.Kind);
+			bOk &= TermObject->TryGetStringField(TEXT("kind"), Kind) && DipFromKey(Kind, TermKeys, Term.Kind);
 			if (TermObject->TryGetStringField(TEXT("side"), Side))
 			{
-				bOk &= FromKey(Side, SideKeys, Term.Side);
+				bOk &= DipFromKey(Side, SideKeys, Term.Side);
 			}
 			if (Term.Kind == EKodTermKind::DropClaim)
 			{
-				bOk &= ReadU32(*TermObject, TEXT("region"), Term.Region);
+				bOk &= DipReadU32(*TermObject, TEXT("region"), Term.Region);
 			}
 			P.Terms.Add(Term);
 		}

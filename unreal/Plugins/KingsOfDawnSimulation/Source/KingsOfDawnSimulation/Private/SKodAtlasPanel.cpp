@@ -6507,11 +6507,11 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 			}, (DipDraft & Bit) != 0, Toggles[Index].bEnabled || (DipDraft & Bit) != 0)];
 		}
 		Draft->AddSlot().AutoHeight()[Grid];
-		auto ClaimToggles = [&](const FKodClaimInfo& Claim, uint64 Side, const FText& Format)
+		auto ClaimToggles = [&](const FKodClaimInfo& Claim, uint64 ClaimSide, const FText& Format)
 		{
 			for (const uint32 Region : Claim.Regions)
 			{
-				const uint64 Key = (Side << 32) | Region;
+				const uint64 Key = (ClaimSide << 32) | Region;
 				Draft->AddSlot().AutoHeight().Padding(2.f)[MakeButton(FText::Format(Format, FText::AsNumber(Region)), [this, Key]()
 				{
 					if (DipClaims.Remove(Key) == 0)
