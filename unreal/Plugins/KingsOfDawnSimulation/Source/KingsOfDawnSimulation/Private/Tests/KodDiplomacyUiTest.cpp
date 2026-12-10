@@ -144,7 +144,16 @@ bool FKodDiplomacyUiTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("trade interest"), Texts[3].ToString(), FString(TEXT("Hoch")));
 	TestEqual(TEXT("trust"), Texts[4].ToString(), FString(TEXT("55 %")));
 	TestEqual(TEXT("treaties possible"), Texts[5].ToString(), FString(TEXT("Möglich")));
-	TestTrue(TEXT("trade factor shown"), Has(TEXT("Hoch · Faktor 1.300 ‰")) || Has(TEXT("Hoch · Faktor 1,300 ‰")) || Has(TEXT("Hoch · Faktor 1300 ‰")));
+	// The factor is grouped by the active culture (1,300 / 1.300 / 1 300).
+	TestTrue(TEXT("trade factor shown"), KodSlateTest::FindWidget(Panel, [](const TSharedRef<SWidget>& Widget)
+	{
+		if (Widget->GetType() != TEXT("STextBlock"))
+		{
+			return false;
+		}
+		const FString Text = StaticCastSharedRef<STextBlock>(Widget)->GetText().ToString();
+		return Text.StartsWith(TEXT("Hoch · Faktor 1")) && Text.EndsWith(TEXT("300 ‰"));
+	}).IsValid());
 
 	// A border dispute raised by the neighbour turns into a crisis and ends the trade agreement.
 	TestTrue(TEXT("dispute 1"), Diplomacy->RaiseDispute(Neighbour, Me, 7));
