@@ -221,6 +221,7 @@ FKodCurrencyView FKodCurrencyRegistry::View(uint32 Polity) const
 		}
 	}
 	Out.bSandbox = CurrencyInteger(*Root, TEXT("mode")) == 1;
+	Root->TryGetBoolField(TEXT("barter_available"), Out.bBarterAvailable);
 	if (const TSharedPtr<FJsonObject> Selected = CurrencyObject(*Root, TEXT("selected")))
 	{
 		Out.bHasPolity = true;
@@ -245,6 +246,19 @@ FKodCurrencyView FKodCurrencyRegistry::View(uint32 Polity) const
 	}
 	if (Out.Code.IsEmpty())
 	{
+		const TArray<TSharedPtr<FJsonValue>>* Currencies = nullptr;
+		if (Root->TryGetArrayField(TEXT("currencies"), Currencies))
+		{
+			for (const TSharedPtr<FJsonValue>& Entry : *Currencies)
+			{
+				const TSharedPtr<FJsonObject> Definition = Entry->AsObject();
+				bool bAdoptable = false;
+				if (Definition && Definition->TryGetBoolField(TEXT("adoptable"), bAdoptable) && bAdoptable)
+				{
+					Out.AdoptableCodes.Add(CurrencyString(*Definition, TEXT("code")));
+				}
+			}
+		}
 		return Out;
 	}
 	const FJsonObject* Definition = CurrencyFind(*Root, TEXT("currencies"), TEXT("code"), Out.Code);
@@ -319,8 +333,22 @@ bool FKodCurrencyRegistry::CreateCurrency(uint32 Polity, const FString& Code, co
 	{
 		return Finish(static_cast<EKodStatus>(Defined), Result);
 	}
-	const KodStatus Adopted = kod_currency_adopt(Handle, Polity, Id.Data(), Id.Num(), &Result);
-	return Finish(static_cast<EKodStatus>(Adopted), Result);
+	return AdoptCurrency(Polity, Code);
+}
+
+bool FKodCurrencyRegistry::AdoptCurrency(uint32 Polity, const FString& Code)
+{
+	const FCurrencyUtf8 Id(Code);
+	uint32 Result = 0;
+	const KodStatus Status = kod_currency_adopt(Handle, Polity, Id.Data(), Id.Num(), &Result);
+	return Finish(static_cast<EKodStatus>(Status), Result);
+}
+
+bool FKodCurrencyRegistry::AdoptBarter(uint32 Polity)
+{
+	uint32 Result = 0;
+	const KodStatus Status = kod_currency_adopt_barter(Handle, Polity, &Result);
+	return Finish(static_cast<EKodStatus>(Status), Result);
 }
 
 bool FKodCurrencyRegistry::SetRegime(const FString& Code, const FKodCurrencyPolicy& Policy, const FKodMarketRegistry* Markets)

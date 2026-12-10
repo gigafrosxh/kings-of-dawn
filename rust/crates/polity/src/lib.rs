@@ -337,6 +337,15 @@ impl PolityState {
 
     /// Validates without side effects.
     pub fn validate(&self, c: &PolityCommand) -> Result<(), CommandError> {
+        // The maximum ID is reserved by the firm domain for missing settlements.
+        if self.next_id == u32::MAX
+            && matches!(
+                c,
+                PolityCommand::Found { .. } | PolityCommand::Secede { .. }
+            )
+        {
+            return Err(CommandError::Conflict("no polity ids left".into()));
+        }
         match c {
             PolityCommand::Found {
                 name,
@@ -815,7 +824,11 @@ impl Encode for PolityId {
 }
 impl Decode for PolityId {
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        Ok(Self(dec.get()?))
+        let id = dec.get()?;
+        if id == u32::MAX {
+            return Err(DecodeError::Invalid("reserved polity id"));
+        }
+        Ok(Self(id))
     }
 }
 impl Encode for Holiday {

@@ -248,7 +248,7 @@ private:
 	bool bFirm = false;
 	TSharedRef<SWidget> BuildCurrencyPanel();
 	bool bCurrency = false;
-	enum class ECurrencyAction : uint8 { None, Rate, Regime, Quote, Reserves };
+	enum class ECurrencyAction : uint8 { None, Rate, Regime, Quote, Reserves, Barter };
 	ECurrencyAction CurrencyAction = ECurrencyAction::None;
 	TOptional<EKodCurrencyRegime> CurrencyRegime;
 	FText CurrencyInputError;

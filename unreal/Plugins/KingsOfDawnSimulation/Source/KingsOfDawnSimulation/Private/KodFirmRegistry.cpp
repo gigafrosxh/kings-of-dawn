@@ -343,9 +343,15 @@ bool FKodFirmRegistry::Finish(EKodStatus Status, const uint32& Code)
 	if (Status != EKodStatus::Ok || Code != 0)
 	{
 		const FString Reason = FKodSimulationHandle::LastError();
-		const FText Why = Reason == TEXT("conflict: settlement belongs to another polity")
-			? LOCTEXT("ForeignSettlement", "Die Siedlung gehört zu einem anderen Staat.")
-			: FText::FromString(Reason);
+		FText Why = FText::FromString(Reason);
+		if (Reason == TEXT("conflict: settlement belongs to another polity"))
+		{
+			Why = LOCTEXT("ForeignSettlement", "Die Siedlung gehört zu einem anderen Staat.");
+		}
+		else if (Reason == TEXT("conflict: settlement no longer exists"))
+		{
+			Why = LOCTEXT("MissingSettlement", "Diese Siedlung existiert nicht mehr.");
+		}
 		Message = Code == 1 ? FText::Format(LOCTEXT("Unauthorized", "Nicht erlaubt: {0}"), Why)
 			: Code == 4 ? FText::Format(LOCTEXT("Conflict", "Konflikt: {0}"), Why)
 			: FText::Format(LOCTEXT("Rejected", "Abgelehnt: {0}"), Why);

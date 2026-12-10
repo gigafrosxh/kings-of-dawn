@@ -755,6 +755,129 @@ fn realism_epoch_locked_facility_leaves_workers_and_pays_no_wages() {
     assert_eq!(replayed.state_hash(), sim.state_hash());
 }
 
+#[test]
+fn epoch_locked_recipes_do_not_reserve_output_for_inputs_in_realism() {
+    use kod_core::{ActorId, CommandEnvelope, CommandOutcome, Replay, SimDate, Simulation, Tick};
+
+    let mut sandbox = base_at((1759, 12));
+    ok(
+        &mut sandbox,
+        C::SetMode {
+            mode: Mode::Sandbox,
+            reason: "Test".into(),
+        },
+    );
+    build(&mut sandbox, 1, 1, 1);
+    let steelworks = build(&mut sandbox, 1, 4, 1);
+    ok(
+        &mut sandbox,
+        C::Hire {
+            facility: steelworks,
+            workers: 0,
+        },
+    );
+    let mut realism = sandbox.clone();
+    ok(
+        &mut realism,
+        C::SetMode {
+            mode: Mode::Realism,
+            reason: "Test".into(),
+        },
+    );
+
+    let sim = Simulation::<FirmDomain>::new(0, SimDate::new(1759, 12, 1).unwrap(), realism);
+    let mut replay = Replay::new(sim, 1);
+    let actor = ActorId::new(1);
+    replay
+        .submit(CommandEnvelope {
+            actor,
+            sequence: 1,
+            execute_at: Tick(0),
+            command: C::AdvanceMonth,
+        })
+        .unwrap();
+    assert_eq!(
+        replay.step().commands,
+        [(actor, 1, CommandOutcome::Applied)]
+    );
+    let (sim, log) = replay.finish();
+    let realism = sim.state();
+    assert_eq!(
+        log.verify::<FirmDomain>().unwrap().state_hash(),
+        sim.state_hash()
+    );
+    assert_eq!(realism.facilities[&steelworks].limit, Some(Limit::Epoch));
+    assert!(!realism.firms[&1].stock.contains_key(&COAL));
+    assert_eq!(realism.view(1).unwrap().statement.revenue, 3_200);
+    assert!(realism.ledger.iter().any(|entry| {
+        entry.kind == BookingKind::Sale && entry.commodity == COAL && entry.units == 100
+    }));
+
+    ok(&mut sandbox, C::AdvanceMonth);
+    assert_eq!(sandbox.firms[&1].stock[&COAL], 100);
+    assert_eq!(sandbox.view(1).unwrap().statement.revenue, 0);
+}
+
+#[test]
+fn construction_rejects_missing_settlement_but_allows_empty_sites() {
+    let mut s = base();
+    let facility = build(&mut s, 1, 1, 1);
+    let invest = C::Invest {
+        facility,
+        machines: 1,
+    };
+    ok(
+        &mut s,
+        C::SetSite {
+            settlement: 1,
+            labour: 0,
+            jobs: 0,
+        },
+    );
+    ok(&mut s, invest.clone());
+
+    let site_of = |polity, labour| C::SetSiteOf {
+        settlement: 1,
+        polity,
+        labour,
+        jobs: 0,
+    };
+    invalid(&s, site_of(0, 0));
+    invalid(&s, site_of(MISSING_SETTLEMENT_POLITY, 1));
+    invalid(
+        &s,
+        C::Found {
+            id: 2,
+            name: "Werk".into(),
+            polity: MISSING_SETTLEMENT_POLITY,
+            owners: vec![(Party::polity(1), 10_000)],
+            wage: 4,
+        },
+    );
+    ok(&mut s, site_of(1, 0));
+    ok(&mut s, invest.clone());
+    ok(&mut s, site_of(MISSING_SETTLEMENT_POLITY, 0));
+    assert!(!s.sites[&1].open_to(MISSING_SETTLEMENT_POLITY));
+    roundtrip(&s);
+
+    let before = s.clone();
+    for command in [
+        C::BuildFacility {
+            firm: 1,
+            settlement: 1,
+            recipe: 1,
+            machines: 1,
+        },
+        invest,
+    ] {
+        assert_eq!(
+            s.execute(&command),
+            Err(CommandError::Conflict("settlement no longer exists".into()))
+        );
+        assert_eq!(s, before);
+    }
+}
+
 /// #198: closing is refused when the sale cannot be booked in full.
 #[test]
 fn closing_needs_room_for_the_sale() {

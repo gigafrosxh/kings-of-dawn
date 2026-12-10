@@ -45,6 +45,39 @@ fn founding_needs_territory_or_explicit_exile() {
 }
 
 #[test]
+fn founding_and_secession_cannot_allocate_the_reserved_polity_id() {
+    let mut s = PolityState::new(1..=3);
+    s.next_id = u32::MAX - 1;
+    let from = found(&mut s, "Nordland", vec![1, 2]);
+    assert_eq!(from.0, u32::MAX - 1);
+    let before = s.clone();
+    for command in [
+        PolityCommand::Found {
+            name: "Westmark".into(),
+            form: GovernmentForm::Republic,
+            color: 0,
+            territory: vec![3],
+            exile: false,
+        },
+        PolityCommand::Secede {
+            from,
+            territory: vec![1],
+            name: "Südmark".into(),
+            form: GovernmentForm::Republic,
+            color: 0,
+        },
+    ] {
+        assert_eq!(
+            s.execute(&command),
+            Err(kod_core::CommandError::Conflict(
+                "no polity ids left".into()
+            ))
+        );
+        assert_eq!(s, before);
+    }
+}
+
+#[test]
 fn merge_balances_assets_and_debts() {
     let mut s = PolityState::new(1..=10);
     let a = found(&mut s, "Alpha", vec![1, 2]);

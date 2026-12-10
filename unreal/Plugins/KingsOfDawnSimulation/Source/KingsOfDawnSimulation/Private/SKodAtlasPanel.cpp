@@ -5135,26 +5135,65 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCurrencyPanel()
 		})
 	];
 
+	auto AddPaymentsSection = [&]()
+	{
+		const TSharedRef<SVerticalBox> Payments = SNew(SVerticalBox);
+		if (Data.Payments.IsSet())
+		{
+			const FKodCurrencyPayments& RowData = Data.Payments.GetValue();
+			Payments->AddSlot().AutoHeight()[Note(FText::Format(LOCTEXT("CurrencyPaymentPeriod", "{0} · {1}"),
+				FKodMarketRegistry::PeriodText(RowData.Year, RowData.Month), FText::FromString(RowData.Currency)))];
+			Payments->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyTrade", "Handelsbilanz"), KodCurrencyReference(RowData.Trade / 100.0))];
+			Payments->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyCapital", "Gemeldeter Kapitalfluss"), KodCurrencyReference(RowData.ReportedCapital / 100.0))];
+			Payments->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyClearing", "Kapitalausgleich"), KodCurrencyReference(RowData.SettlementCapital / 100.0))];
+			Payments->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyReserveChange", "Reserveänderung"), KodCurrencyReference(RowData.ReserveChange / 100.0))];
+			Payments->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyPaymentTotal", "Saldo"), KodCurrencyReference(RowData.Total / 100.0), RowData.Total != 0)];
+		}
+		else
+		{
+			Payments->AddSlot().AutoHeight().Padding(2.f)[Note(Code.IsEmpty() ? LOCTEXT("CurrencyNoBarterPayments", "Keine Zahlungsbilanz vorhanden.")
+				: LOCTEXT("CurrencyNoPayments", "Noch kein Monat abgerechnet."))];
+		}
+		Payments->AddSlot().AutoHeight().Padding(2.f, 5.f)
+		[MakeButton(LOCTEXT("CurrencyCloseMonth", "Monat abrechnen"), WithRegistry([Data](FKodCurrencyRegistry& Registry)
+		{
+			Registry.AdvanceMonth(Data);
+		}), true)];
+		Payments->AddSlot().AutoHeight().Padding(2.f)
+		[Note(LOCTEXT("CurrencyNoFlowFeed", "Atlas-Abrechnung ohne externe Handels- und Kapitalflüsse."))];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("CurrencyPayments", "Zahlungsbilanz"), Payments)];
+	};
+
 	if (Code.IsEmpty())
 	{
+		const TSharedRef<SVerticalBox> Options = SNew(SVerticalBox);
+		Options->AddSlot().AutoHeight().Padding(2.f)[Note(Data.bHasPolity
+			? LOCTEXT("CurrencyBarterStart", "Dieser Staat nutzt Tauschwirtschaft.")
+			: LOCTEXT("CurrencyNoStart", "Für diesen Staat ist noch keine Währung eingerichtet."))];
+		for (const FString& AdoptableCode : Data.AdoptableCodes)
+		{
+			Options->AddSlot().AutoHeight().Padding(2.f)
+			[MakeButton(FText::Format(LOCTEXT("CurrencyAdoptExisting", "{0} übernehmen"), FText::FromString(AdoptableCode)),
+				WithRegistry([PolityId, AdoptableCode](FKodCurrencyRegistry& Registry)
+				{
+					Registry.AdoptCurrency(PolityId, AdoptableCode);
+				}), true)];
+		}
 		const TSharedRef<SEditableTextBox> CodeInput = SNew(SEditableTextBox).HintText(LOCTEXT("CurrencyCodeHint", "Währungscode (z. B. IKR)"));
 		const TSharedRef<SEditableTextBox> NameInput = SNew(SEditableTextBox).HintText(LOCTEXT("CurrencyNameHint", "Name der Währung"));
-		Box->AddSlot().AutoHeight()
-		[
-			Section(LOCTEXT("CurrencyEmpty", "Keine eigene Währung"),
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().Padding(2.f)[Note(Data.bHasPolity
-					? LOCTEXT("CurrencyBarterStart", "Dieser Staat nutzt Tauschwirtschaft.")
-					: LOCTEXT("CurrencyNoStart", "Für diesen Staat ist noch keine Währung eingerichtet."))]
-				+ SVerticalBox::Slot().AutoHeight().Padding(2.f)[CodeInput]
-				+ SVerticalBox::Slot().AutoHeight().Padding(2.f)[NameInput]
-				+ SVerticalBox::Slot().AutoHeight().Padding(2.f)
-				[MakeButton(LOCTEXT("CurrencyCreate", "Währung erstellen"), WithRegistry([PolityId, CodeInput, NameInput](FKodCurrencyRegistry& Registry)
-				{
-					Registry.CreateCurrency(PolityId, CodeInput->GetText().ToString().TrimStartAndEnd().ToUpper(),
-						NameInput->GetText().ToString().TrimStartAndEnd());
-				}), true)])
-		];
+		Options->AddSlot().AutoHeight().Padding(2.f)[CodeInput];
+		Options->AddSlot().AutoHeight().Padding(2.f)[NameInput];
+		Options->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(LOCTEXT("CurrencyCreate", "Währung erstellen"), WithRegistry([PolityId, CodeInput, NameInput](FKodCurrencyRegistry& Registry)
+		{
+			Registry.CreateCurrency(PolityId, CodeInput->GetText().ToString().TrimStartAndEnd().ToUpper(),
+				NameInput->GetText().ToString().TrimStartAndEnd());
+		}), true)];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("CurrencyEmpty", "Keine eigene Währung"), Options)];
+		if (Data.bHasPolity)
+		{
+			AddPaymentsSection();
+		}
 		return Box;
 	}
 
@@ -5221,6 +5260,12 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCurrencyPanel()
 	{
 		Actions->AddSlot().AutoHeight().Padding(2.f)[Note(LOCTEXT("CurrencyUnionLocked", "Ein Regimewechsel der gemeinsamen Währung erfordert eine Währungsreform."))];
 	}
+	if (Data.bBarterAvailable)
+	{
+		Actions->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(LOCTEXT("CurrencyChooseBarter", "Zur Tauschwirtschaft wechseln"),
+			ToggleAction(ECurrencyAction::Barter), CurrencyAction == ECurrencyAction::Barter)];
+	}
 
 	auto AddInput = [&Actions, &Note](const FText& Label, const FString& Initial = FString())
 	{
@@ -5230,7 +5275,19 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCurrencyPanel()
 		return Input;
 	};
 	const FText DecimalError = LOCTEXT("CurrencyBadDecimal", "Eine nichtnegative Zahl mit bis zu zwei Nachkommastellen eingeben.");
-	if (CurrencyAction == ECurrencyAction::Rate)
+	if (CurrencyAction == ECurrencyAction::Barter && Data.bBarterAvailable)
+	{
+		Actions->AddSlot().AutoHeight().Padding(2.f)
+		[Note(LOCTEXT("CurrencyBarterEffect", "Der Staat gibt seine Währungszuordnung auf."))];
+		Actions->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(LOCTEXT("CurrencyApplyBarter", "Tauschwirtschaft übernehmen"),
+			WithRegistry([this, PolityId](FKodCurrencyRegistry& Registry)
+			{
+				CurrencyAction = ECurrencyAction::None;
+				Registry.AdoptBarter(PolityId);
+			}), true)];
+	}
+	else if (CurrencyAction == ECurrencyAction::Rate)
 	{
 		const auto Input = AddInput(LOCTEXT("CurrencyRateInput", "Leitzins in Prozent"), FString::Printf(TEXT("%.2f"), Data.PolicyRateBp / 100.0).Replace(TEXT("."), TEXT(",")));
 		Actions->AddSlot().AutoHeight().Padding(2.f)
@@ -5370,30 +5427,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCurrencyPanel()
 	}
 	Box->AddSlot().AutoHeight()[Section(LOCTEXT("CurrencyActions", "Aktionen"), Actions)];
 
-	const TSharedRef<SVerticalBox> Payments = SNew(SVerticalBox);
-	if (Data.Payments.IsSet())
-	{
-		const FKodCurrencyPayments& RowData = Data.Payments.GetValue();
-		Payments->AddSlot().AutoHeight()[Note(FText::Format(LOCTEXT("CurrencyPaymentPeriod", "{0} · {1}"),
-			FKodMarketRegistry::PeriodText(RowData.Year, RowData.Month), FText::FromString(RowData.Currency)))];
-		Payments->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyTrade", "Handelsbilanz"), KodCurrencyReference(RowData.Trade / 100.0))];
-		Payments->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyCapital", "Gemeldeter Kapitalfluss"), KodCurrencyReference(RowData.ReportedCapital / 100.0))];
-		Payments->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyClearing", "Kapitalausgleich"), KodCurrencyReference(RowData.SettlementCapital / 100.0))];
-		Payments->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyReserveChange", "Reserveänderung"), KodCurrencyReference(RowData.ReserveChange / 100.0))];
-		Payments->AddSlot().AutoHeight()[Row(LOCTEXT("CurrencyPaymentTotal", "Saldo"), KodCurrencyReference(RowData.Total / 100.0), RowData.Total != 0)];
-	}
-	else
-	{
-		Payments->AddSlot().AutoHeight().Padding(2.f)[Note(LOCTEXT("CurrencyNoPayments", "Noch kein Monat abgerechnet."))];
-	}
-	Payments->AddSlot().AutoHeight().Padding(2.f, 5.f)
-	[MakeButton(LOCTEXT("CurrencyCloseMonth", "Monat abrechnen"), WithRegistry([Data](FKodCurrencyRegistry& Registry)
-	{
-		Registry.AdvanceMonth(Data);
-	}), true)];
-	Payments->AddSlot().AutoHeight().Padding(2.f)
-	[Note(LOCTEXT("CurrencyNoFlowFeed", "Atlas-Abrechnung ohne externe Handels- und Kapitalflüsse."))];
-	Box->AddSlot().AutoHeight()[Section(LOCTEXT("CurrencyPayments", "Zahlungsbilanz"), Payments)];
+	AddPaymentsSection();
 	return Box;
 }
 

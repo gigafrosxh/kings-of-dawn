@@ -42,6 +42,8 @@ use kod_core::{
 
 /// Polity identifier (from `kod-polity`).
 pub type PolityRef = u32;
+/// Reserved site owner for a settlement missing from F-21.
+pub const MISSING_SETTLEMENT_POLITY: PolityRef = PolityRef::MAX;
 /// Settlement identifier (from `kod-settlement`).
 pub type SettlementRef = u32;
 /// Commodity identifier (from `kod-market`).
@@ -189,6 +191,7 @@ impl Party {
     fn valid(self) -> bool {
         match self.kind {
             PartyKind::Workers | PartyKind::Market => self.id == 0,
+            PartyKind::Polity => self.id != 0 && self.id != MISSING_SETTLEMENT_POLITY,
             _ => self.id > 0,
         }
     }
@@ -426,7 +429,7 @@ pub struct Site {
     /// Industry jobs (completed industry buildings).
     pub jobs: u64,
     /// Polity the settlement belongs to; 0 = not assigned (saves of schema 1,
-    /// [`FirmCommand::SetSite`]): firms of every polity may use it.
+    /// [`FirmCommand::SetSite`]). [`MISSING_SETTLEMENT_POLITY`] marks a missing settlement.
     pub polity: PolityRef,
 }
 
@@ -438,7 +441,7 @@ impl Site {
 
     /// Whether firms of `polity` may build and employ here (#194).
     pub fn open_to(&self, polity: PolityRef) -> bool {
-        self.polity == 0 || self.polity == polity
+        self.polity != MISSING_SETTLEMENT_POLITY && (self.polity == 0 || self.polity == polity)
     }
 }
 
@@ -598,7 +601,7 @@ pub enum FirmCommand {
     SetSiteOf {
         /// Settlement (> 0).
         settlement: SettlementRef,
-        /// Polity the settlement belongs to (> 0).
+        /// Owner (> 0), or [`MISSING_SETTLEMENT_POLITY`] with zero labour and jobs.
         polity: PolityRef,
         /// Labour force.
         labour: u64,
@@ -929,6 +932,22 @@ impl FirmState {
             .ok_or_else(|| CommandError::UnknownTarget(format!("facility {id}")))
     }
 
+    fn check_construction_site(
+        &self,
+        settlement: SettlementRef,
+        polity: PolityRef,
+    ) -> Result<(), CommandError> {
+        if let Some(site) = self.sites.get(&settlement) {
+            if site.polity == MISSING_SETTLEMENT_POLITY {
+                return Err(conflict("settlement no longer exists"));
+            }
+            if !site.open_to(polity) {
+                return Err(conflict("settlement belongs to another polity"));
+            }
+        }
+        Ok(())
+    }
+
     /// Workers wanted by all facilities of a firm, except `skip`.
     fn hired_of(&self, firm: FirmId, skip: FacilityId) -> u64 {
         self.facilities
@@ -1008,8 +1027,8 @@ impl FirmState {
                     return Err(invalid("firm id must be new and > 0"));
                 }
                 check_text(name)?;
-                if *polity == 0 {
-                    return Err(invalid("polity must be > 0"));
+                if *polity == 0 || *polity == MISSING_SETTLEMENT_POLITY {
+                    return Err(invalid("polity out of range"));
                 }
                 if owners.is_empty() || owners.len() > MAX_OWNERS {
                     return Err(invalid("a firm needs 1 to 16 owners"));
@@ -1049,6 +1068,11 @@ impl FirmState {
                 if *settlement == 0 || *labour > MAX_PEOPLE || *jobs > MAX_PEOPLE {
                     return Err(invalid("settlement, labour or jobs out of range"));
                 }
+                if self.sites.get(settlement).is_some_and(|site| {
+                    site.polity == MISSING_SETTLEMENT_POLITY && (*labour != 0 || *jobs != 0)
+                }) {
+                    return Err(conflict("settlement no longer exists"));
+                }
             }
             C::SetSiteOf {
                 settlement,
@@ -1056,7 +1080,12 @@ impl FirmState {
                 labour,
                 jobs,
             } => {
-                if *settlement == 0 || *polity == 0 || *labour > MAX_PEOPLE || *jobs > MAX_PEOPLE {
+                if *settlement == 0
+                    || *polity == 0
+                    || (*polity == MISSING_SETTLEMENT_POLITY && (*labour != 0 || *jobs != 0))
+                    || *labour > MAX_PEOPLE
+                    || *jobs > MAX_PEOPLE
+                {
                     return Err(invalid("settlement, polity, labour or jobs out of range"));
                 }
             }
@@ -1086,13 +1115,7 @@ impl FirmState {
                 if self.mode == Mode::Realism && self.period.0 < r.from_year {
                     return Err(conflict("recipe not yet available in this epoch"));
                 }
-                if self
-                    .sites
-                    .get(settlement)
-                    .is_some_and(|x| !x.open_to(f.polity))
-                {
-                    return Err(conflict("settlement belongs to another polity"));
-                }
+                self.check_construction_site(*settlement, f.polity)?;
                 if self
                     .machine_price(*recipe, *machines)
                     .is_none_or(|cost| f.cash < cost)
@@ -1110,13 +1133,7 @@ impl FirmState {
                 if self.mode == Mode::Realism && self.period.0 < self.recipe(x.recipe)?.from_year {
                     return Err(conflict("recipe not yet available in this epoch"));
                 }
-                if self
-                    .sites
-                    .get(&x.settlement)
-                    .is_some_and(|site| !site.open_to(f.polity))
-                {
-                    return Err(conflict("settlement belongs to another polity"));
-                }
+                self.check_construction_site(x.settlement, f.polity)?;
                 if self
                     .machine_price(x.recipe, *machines)
                     .is_none_or(|cost| f.cash < cost)
@@ -1231,8 +1248,8 @@ impl FirmState {
                 price,
             } => {
                 let f = self.active_firm(*firm)?;
-                if *polity == 0 {
-                    return Err(invalid("polity must be > 0"));
+                if *polity == 0 || *polity == MISSING_SETTLEMENT_POLITY {
+                    return Err(invalid("polity out of range"));
                 }
                 if !f.owners.iter().any(|o| o.owner.kind != PartyKind::Polity) {
                     return Err(conflict("firm has no private shares"));
@@ -1866,7 +1883,9 @@ impl FirmState {
                 .facilities
                 .values()
                 .filter(|x| x.firm == firm)
-                .flat_map(|x| self.recipes[&x.recipe].inputs.iter().map(|(c, _)| *c))
+                .map(|x| &self.recipes[&x.recipe])
+                .filter(|r| self.mode != Mode::Realism || self.period.0 >= r.from_year)
+                .flat_map(|r| r.inputs.iter().map(|(c, _)| *c))
                 .collect();
             let goods: Vec<CommodityRef> = self.firms[&firm]
                 .stock
@@ -2048,7 +2067,7 @@ impl FirmState {
             }
         }
         for (id, f) in &self.firms {
-            if *id != f.id || *id == 0 || f.polity == 0 {
+            if *id != f.id || *id == 0 || f.polity == 0 || f.polity == MISSING_SETTLEMENT_POLITY {
                 e.push(format!("firm {id}: id or polity invalid"));
             }
             if !(0..=MAX_MONEY).contains(&f.cash) {

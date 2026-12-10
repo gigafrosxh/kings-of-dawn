@@ -846,8 +846,8 @@ impl SettlementState {
                     return Err(invalid("settlement id must be new and > 0"));
                 }
                 check_text(name)?;
-                if *polity == 0 {
-                    return Err(invalid("polity must be > 0"));
+                if *polity == 0 || *polity == PolityRef::MAX {
+                    return Err(invalid("polity out of range"));
                 }
                 if *population > MAX_PEOPLE {
                     return Err(invalid("population out of range"));
@@ -918,8 +918,8 @@ impl SettlementState {
             }
             C::Transfer { settlement, polity } => {
                 let s = self.settlement(*settlement)?;
-                if *polity == 0 {
-                    return Err(invalid("polity must be > 0"));
+                if *polity == 0 || *polity == PolityRef::MAX {
+                    return Err(invalid("polity out of range"));
                 }
                 if s.polity == *polity {
                     return Err(conflict("settlement already belongs to this polity"));
@@ -1439,7 +1439,12 @@ impl SettlementState {
             }
         }
         for (id, s) in &self.settlements {
-            if *id != s.id || *id == 0 || s.polity == 0 || s.population > MAX_PEOPLE {
+            if *id != s.id
+                || *id == 0
+                || s.polity == 0
+                || s.polity == PolityRef::MAX
+                || s.population > MAX_PEOPLE
+            {
                 e.push(format!("settlement {id}: id, polity or population invalid"));
             }
         }
