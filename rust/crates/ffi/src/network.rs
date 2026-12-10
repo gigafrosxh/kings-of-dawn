@@ -140,8 +140,8 @@ unsafe fn run(
                     (0, id)
                 }
                 Err(error) => {
+                    // The events of the latest successful command stay (#246).
                     set_error(error.to_string());
-                    handle.events.clear();
                     (error.code(), None)
                 }
             };

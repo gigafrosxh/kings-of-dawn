@@ -966,16 +966,25 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 						static_cast<int32>(bRail), static_cast<int32>(bPowerLine), static_cast<int32>(bPlant));
 					return false;
 				}
-				// Month end: maintenance is charged and the period advances.
+				// Month end: exactly the maintenance of the maintained edges is charged
+				// to the start node's state and the period advances (#245).
+				const FKodNetworkView BeforeClose = Networks->View(1);
+				int64 Maintenance = 0;
+				for (const FKodNetworkEdgeInfo& E : BeforeClose.Edges)
+				{
+					const FKodNetworkNodeInfo* Start = BeforeClose.FindNode(E.From);
+					Maintenance += E.bMaintained && Start && Start->Polity == 1 ? E.MaintenanceCost : 0;
+				}
 				if (!Networks->AdvanceMonth(Open))
 				{
 					UE_LOG(LogKodSimulation, Warning, TEXT("KodNetworkCheck: month close failed: %s"), *Networks->GetMessage().ToString());
 					return false;
 				}
 				const FKodNetworkView Closed = Networks->View(1);
-				if (Closed.Year != 1936 || Closed.Month != 2 || Closed.Spending <= 0)
+				if (Closed.Year != 1936 || Closed.Month != 2 || Maintenance <= 0 || Closed.Spending != BeforeClose.Spending + Maintenance)
 				{
-					UE_LOG(LogKodSimulation, Warning, TEXT("KodNetworkCheck: month end %d-%02d, spending %lld"), Closed.Year, Closed.Month, Closed.Spending);
+					UE_LOG(LogKodSimulation, Warning, TEXT("KodNetworkCheck: month end %d-%02d, spending %lld -> %lld, expected maintenance %lld"),
+						Closed.Year, Closed.Month, BeforeClose.Spending, Closed.Spending, Maintenance);
 					return false;
 				}
 				UE_LOG(LogKodSimulation, Display, TEXT("KodNetworkCheck: %d edges within capacity, %d bottlenecks, interruption cuts reachability, power lines from 1882, spending %lld"),
