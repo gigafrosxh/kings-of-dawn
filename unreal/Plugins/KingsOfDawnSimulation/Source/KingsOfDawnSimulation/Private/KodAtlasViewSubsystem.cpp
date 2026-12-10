@@ -20,6 +20,7 @@
 #include "KodFirmRegistry.h"
 #include "KodCurrencyRegistry.h"
 #include "KodNetworkRegistry.h"
+#include "KodDiplomacyRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -71,7 +72,8 @@ namespace
 				TEXT("KodSymbolCheck"), TEXT("KodPersonCheck"), TEXT("KodConstitutionCheck"),
 				TEXT("KodAdministrationCheck"), TEXT("KodLegislationCheck"), TEXT("KodBudgetCheck"),
 				TEXT("KodPopulationCheck"), TEXT("KodMarketCheck"), TEXT("KodSettlementCheck"),
-				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck"), TEXT("KodNetworkCheck")
+				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck"), TEXT("KodNetworkCheck"),
+				TEXT("KodDiplomacyCheck")
 			};
 			for (const TCHAR* Name : Names)
 			{
@@ -996,6 +998,107 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 			Checks.Record(TEXT("KodNetworkCheck"), bPassed);
 		}
 	}
+	// F-27 diplomacy (#37): standalone registry for the current year (-KodDiplomacySandbox: sandbox);
+	// the package check runs on the deterministic seed fixture (polities 1-3, January 1936).
+	const bool bDiplomacyCheck = Checks.IsRequested(TEXT("KodDiplomacyCheck"));
+	{
+		const TSharedRef<FKodDiplomacyRegistry> Diplomacy = MakeShared<FKodDiplomacyRegistry>();
+		const bool bDiplomacySandbox = FParse::Param(FCommandLine::Get(), TEXT("KodDiplomacySandbox"));
+		if (bDiplomacyCheck ? Diplomacy->CreateFixture() : Diplomacy->Create(ViewModel->GetYear(), bDiplomacySandbox))
+		{
+			ViewModel->SetDiplomacyRegistry(Diplomacy);
+		}
+		else
+		{
+			UE_LOG(LogKodSimulation, Warning, TEXT("Diplomacy registry could not be created: %s"), *Diplomacy->GetMessage().ToString());
+		}
+		if (bDiplomacyCheck)
+		{
+			const bool bPassed = [&Diplomacy]()
+			{
+				auto Fail = [](const TCHAR* What)
+				{
+					UE_LOG(LogKodSimulation, Warning, TEXT("KodDiplomacyCheck: %s"), What);
+					return false;
+				};
+				const FKodDiplomacyView Seed = Diplomacy->View(1);
+				const FKodDiplomacyPartner* Two = Seed.FindPartner(2);
+				const FKodDiplomacyPartner* Three = Seed.FindPartner(3);
+				if (!Seed.Error.IsEmpty() || !Two || !Three || Seed.Year != 1936 || Seed.Month != 1)
+				{
+					return Fail(TEXT("fixture snapshot invalid"));
+				}
+				if (Two->Status != EKodDiplomaticStatus::Cordial || Two->TradeFactor != 1300 || Two->TreatyBlock != EKodTreatyBlock::None
+					|| !Two->EmbassyOut.bOpen || !Two->EmbassyIn.bOpen || Three->Status != EKodDiplomaticStatus::NoRelations
+					|| Three->TradeFactor != 0 || Three->TreatyBlock != EKodTreatyBlock::NoRelations)
+				{
+					return Fail(TEXT("fixture relations differ"));
+				}
+				const FKodDiplomacyProposal* Offer = Seed.Proposals.FindByPredicate([](const FKodDiplomacyProposal& P)
+				{
+					return P.From == 3 && P.To == 1 && P.Status == EKodProposalStatus::Open;
+				});
+				if (!Offer)
+				{
+					return Fail(TEXT("open offer of polity 3 missing"));
+				}
+				const uint32 OfferId = Offer->Id;
+
+				// Unilateral offers bind nobody; only the addressee answers; acceptance is all or nothing.
+				FKodDiplomacyTerm Trade;
+				Trade.Kind = EKodTermKind::Trade;
+				uint32 TradeId = 0;
+				if (!Diplomacy->Propose(1, 3, {Trade}, 0, &TradeId) || Diplomacy->View(3).FindPartner(1)->bTradeAgreement)
+				{
+					return Fail(TEXT("offer was binding or rejected"));
+				}
+				if (Diplomacy->Respond(1, TradeId, true) || Diplomacy->Respond(2, OfferId, true))
+				{
+					return Fail(TEXT("a polity other than the addressee answered"));
+				}
+				if (Diplomacy->Respond(3, TradeId, true) || Diplomacy->View(1).FindPartner(3)->bTradeAgreement)
+				{
+					return Fail(TEXT("trade agreement without relations was accepted"));
+				}
+
+				// Accepting polity 3's offer: relations, but the border dispute is a crisis.
+				if (!Diplomacy->Respond(1, OfferId, true))
+				{
+					return Fail(TEXT("addressee could not accept"));
+				}
+				const FKodDiplomacyView Crisis = Diplomacy->View(1);
+				const FKodDiplomacyPartner* InCrisis = Crisis.FindPartner(3);
+				if (!InCrisis->bRelations || InCrisis->Status != EKodDiplomaticStatus::Crisis || InCrisis->TradeFactor != 300
+					|| InCrisis->TreatyBlock != EKodTreatyBlock::Crisis || Diplomacy->Respond(3, TradeId, true))
+				{
+					return Fail(TEXT("crisis does not limit trade and treaties"));
+				}
+
+				// Month end eases the tension; the treaty becomes possible and raises the trade factor.
+				if (!Diplomacy->AdvanceMonth(Crisis))
+				{
+					return Fail(TEXT("month close failed"));
+				}
+				const FKodDiplomacyPartner After = *Diplomacy->View(1).FindPartner(3);
+				if (After.Tension != 45 || After.TreatyBlock != EKodTreatyBlock::None || After.TradeFactor != 1000)
+				{
+					return Fail(TEXT("month end did not ease the crisis"));
+				}
+				if (!Diplomacy->Respond(3, TradeId, true))
+				{
+					return Fail(TEXT("trade agreement could not be concluded"));
+				}
+				const FKodDiplomacyPartner Final = *Diplomacy->View(1).FindPartner(3);
+				if (!Final.bTradeAgreement || Final.TradeFactor != 1200)
+				{
+					return Fail(TEXT("trade agreement does not raise the trade factor"));
+				}
+				UE_LOG(LogKodSimulation, Display, TEXT("KodDiplomacyCheck: offers non-binding, only the addressee accepts, crisis blocks treaties (trade 300 permille), month end 1936-02, trade agreement 1200 permille"));
+				return true;
+			}();
+			Checks.Record(TEXT("KodDiplomacyCheck"), bPassed);
+		}
+	}
 	ViewModel->SetHighlightPolity(HighlightPolity);
 	UpdateTexture();
 	ChangedHandle = ViewModel->OnChanged().AddUObject(this, &UKodAtlasViewSubsystem::UpdateTexture);
@@ -1023,7 +1126,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	{
 		ViewModel->SetMapMode(EKodAtlasMapMode::Admin);
 	}
-	else if (MapModeArg.Equals(TEXT("states"), ESearchCase::IgnoreCase) || (MapModeArg.IsEmpty() && (bSymbolCheckReady || bCurrencyCheckReady || bNetworkCheck)))
+	else if (MapModeArg.Equals(TEXT("states"), ESearchCase::IgnoreCase) || (MapModeArg.IsEmpty() && (bSymbolCheckReady || bCurrencyCheckReady || bNetworkCheck || bDiplomacyCheck)))
 	{
 		ViewModel->SetMapMode(EKodAtlasMapMode::States);
 	}
@@ -1078,6 +1181,10 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (bNetworkCheck)
 	{
 		Panel->SetNetworkOpen(true);
+	}
+	if (bDiplomacyCheck)
+	{
+		Panel->SetDiplomacyOpen(true);
 	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);

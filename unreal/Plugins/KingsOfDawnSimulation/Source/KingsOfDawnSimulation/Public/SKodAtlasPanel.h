@@ -143,6 +143,13 @@ public:
 	bool IsNetworkOpen() const { return bNetwork; }
 	/** Detail values of the network panel's active tab, for tests (capacity/utility, bottleneck, costs). */
 	TArray<FText> GetNetworkTexts() const;
+	/** F-27 diplomacy panel (replaces the side panel in states mode while open). */
+	void SetDiplomacyOpen(bool bOpen);
+	bool IsDiplomacyOpen() const { return bDiplomacy; }
+	/** Selects the diplomacy tab (0 relations, 1 negotiations, 2 embassies) and partner (0 = first). */
+	void SetDiplomacyTab(uint8 Tab, uint32 Partner = 0);
+	/** Detail values of the relations tab, for tests: Partner, Beziehung, Anerkennung, Handelsinteresse, Vertrauen, Verträge. */
+	TArray<FText> GetDiplomacyTexts() const;
 	/** Visible detail lines of the firms panel, for tests: Unternehmen, Eigentümer, Beschäftigte, Kapazität, Gewinn. */
 	TArray<FText> GetFirmTexts() const;
 	/** Square close button of the editors ("X"); sized to its label (#119). */
@@ -269,6 +276,18 @@ private:
 	FString NetName;
 	FString NetCapacity = TEXT("100");
 	FText NetInputError;
+	TSharedRef<SWidget> BuildDiplomacyPanel();
+	bool bDiplomacy = false;
+	/** Diplomacy panel state: tab (0 relations, 1 negotiations, 2 embassies), partner, draft terms and inputs. */
+	uint8 DipTab = 0;
+	uint32 DipPartner = 0;
+	/** Draft bits: 0 relations, 1 we recognize, 2 partner recognizes, 3 our embassy, 4 partner embassy, 5 trade. */
+	uint32 DipDraft = 0;
+	/** Draft claim waivers as (side << 32 | region); side 0 = we, 1 = partner. */
+	TArray<uint64> DipClaims;
+	FString DipRegion = TEXT("1");
+	FString DipEnvoy = TEXT("0");
+	FText DipInputError;
 	bool bPopDetails = false;
 	bool bPopRegions = false;
 	uint32 PopTarget = 0;

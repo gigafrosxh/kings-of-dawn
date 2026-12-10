@@ -12,6 +12,7 @@
 #include "KodFirmRegistry.h"
 #include "KodCurrencyRegistry.h"
 #include "KodNetworkRegistry.h"
+#include "KodDiplomacyRegistry.h"
 #include "Internationalization/Internationalization.h"
 #include "Widgets/Input/SSlider.h"
 #include "KodGeoEditor.h"
@@ -721,6 +722,12 @@ void SKodAtlasPanel::Rebuild()
 		Side->AddSlot().AutoHeight()[BuildNetworkPanel()];
 		return;
 	}
+	// F-27: the diplomacy panel likewise replaces the side panel (mockup F-27).
+	if (bDiplomacy && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetDiplomacyRegistry() && VM.GetPolityRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildDiplomacyPanel()];
+		return;
+	}
 	// F-17: the firms panel likewise replaces the side panel (mockup F-17).
 	if (bFirm && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetFirmRegistry() && VM.GetPolityRegistry())
 	{
@@ -1325,6 +1332,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		{
 			Actions->AddSlot(0, 7)[MakeButton(LOCTEXT("POpenNetwork", "Infrastruktur"), [Self]() { Self->SetNetworkOpen(true); })];
 		}
+		if (VM.GetDiplomacyRegistry() && Active)
+		{
+			Actions->AddSlot(1, 7)[MakeButton(LOCTEXT("POpenDiplomacy", "Diplomatie"), [Self]() { Self->SetDiplomacyOpen(true); })];
+		}
 		break;
 	case EKodPolityTab::Identity:
 		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
@@ -1672,6 +1683,7 @@ void SKodAtlasPanel::SetPersonEditorOpen(bool bOpen)
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
+	bDiplomacy = bDiplomacy && !bOpen;
 	PersonMessage.Reset();
 	Rebuild();
 }
@@ -1985,6 +1997,7 @@ void SKodAtlasPanel::SetConstitutionOpen(bool bOpen)
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
+	bDiplomacy = bDiplomacy && !bOpen;
 	Rebuild();
 }
 
@@ -2321,6 +2334,7 @@ void SKodAtlasPanel::SetAdministrationOpen(bool bOpen)
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
+	bDiplomacy = bDiplomacy && !bOpen;
 	Rebuild();
 }
 
@@ -2651,6 +2665,7 @@ void SKodAtlasPanel::SetLegislationOpen(bool bOpen)
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
+	bDiplomacy = bDiplomacy && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3090,6 +3105,7 @@ void SKodAtlasPanel::SetBudgetOpen(bool bOpen)
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
+	bDiplomacy = bDiplomacy && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3473,6 +3489,7 @@ void SKodAtlasPanel::SetPopulationOpen(bool bOpen)
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
+	bDiplomacy = bDiplomacy && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3820,6 +3837,7 @@ void SKodAtlasPanel::SetMarketOpen(bool bOpen)
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
+	bDiplomacy = bDiplomacy && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -4116,6 +4134,7 @@ void SKodAtlasPanel::SetSettlementOpen(bool bOpen)
 	bFirm = bFirm && !bOpen;
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
+	bDiplomacy = bDiplomacy && !bOpen;
 	bMarket = bMarket && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
@@ -4494,6 +4513,7 @@ void SKodAtlasPanel::SetFirmOpen(bool bOpen)
 	bFirm = bOpen;
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
+	bDiplomacy = bDiplomacy && !bOpen;
 	bSettlement = bSettlement && !bOpen;
 	bMarket = bMarket && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
@@ -4948,6 +4968,7 @@ void SKodAtlasPanel::SetCurrencyOpen(bool bOpen)
 {
 	bCurrency = bOpen;
 	bNetwork = bNetwork && !bOpen;
+	bDiplomacy = bDiplomacy && !bOpen;
 	bFirm = bFirm && !bOpen;
 	bSettlement = bSettlement && !bOpen;
 	bMarket = bMarket && !bOpen;
@@ -5719,6 +5740,7 @@ void SKodAtlasPanel::SetNetworkOpen(bool bOpen)
 	bLegislation = bLegislation && !bOpen;
 	bBudget = bBudget && !bOpen;
 	bPopulation = bPopulation && !bOpen;
+	bDiplomacy = bDiplomacy && !bOpen;
 	NetInputError = FText::GetEmpty();
 	Rebuild();
 }
@@ -6146,6 +6168,526 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildNetworkPanel()
 	Costs->AddSlot().AutoHeight().Padding(2.f)
 	[MakeButton(LOCTEXT("NetCloseMonth", "Monat abschließen"), WithRegistry([Data](FKodNetworkRegistry& R) { R.AdvanceMonth(Data); }))];
 	Box->AddSlot().AutoHeight()[Section(LOCTEXT("NetCosts", "Kosten"), Costs)];
+	return Box;
+}
+
+namespace
+{
+	FText KodDipName(const FKodPolityRegistry& Polities, uint32 Id)
+	{
+		const FKodPolityInfo* Info = Polities.Find(Id);
+		return Info ? FText::FromString(Info->Name) : FText::Format(LOCTEXT("DipPolityId", "Staat {0}"), FText::AsNumber(Id));
+	}
+
+	FText KodDipOpinion(int32 Opinion)
+	{
+		return Opinion > 0 ? FText::Format(LOCTEXT("DipPlus", "+{0}"), FText::AsNumber(Opinion)) : FText::AsNumber(Opinion);
+	}
+
+	FText KodDipYesNo(bool bValue)
+	{
+		return bValue ? LOCTEXT("DipYes", "Ja") : LOCTEXT("DipNo", "Nein");
+	}
+
+	/** Partners to choose from: every other polity of the registry plus any with a diplomatic record, ascending. */
+	TArray<uint32> KodDipCandidates(const FKodPolityRegistry& Polities, const FKodDiplomacyView& View, uint32 Self)
+	{
+		TArray<uint32> Out;
+		for (const FKodPolityInfo& Info : Polities.GetPolities())
+		{
+			if (Info.Id != Self && Info.Id != 0)
+			{
+				Out.AddUnique(Info.Id);
+			}
+		}
+		for (const FKodDiplomacyPartner& P : View.Partners)
+		{
+			Out.AddUnique(P.Partner);
+		}
+		Out.Sort();
+		return Out;
+	}
+
+	TOptional<uint32> KodDipNumber(const FString& Text, bool bAllowZero)
+	{
+		const FString Trimmed = Text.TrimStartAndEnd();
+		if (Trimmed.IsEmpty() || Trimmed.Len() > 10)
+		{
+			return {};
+		}
+		for (const TCHAR C : Trimmed)
+		{
+			if (!FChar::IsDigit(C))
+			{
+				return {};
+			}
+		}
+		const uint64 Value = FCString::Strtoui64(*Trimmed, nullptr, 10);
+		if (Value > MAX_uint32 || (!bAllowZero && Value == 0))
+		{
+			return {};
+		}
+		return static_cast<uint32>(Value);
+	}
+}
+
+void SKodAtlasPanel::SetDiplomacyOpen(bool bOpen)
+{
+	bDiplomacy = bOpen;
+	bNetwork = bNetwork && !bOpen;
+	bCurrency = bCurrency && !bOpen;
+	bFirm = bFirm && !bOpen;
+	bSettlement = bSettlement && !bOpen;
+	bMarket = bMarket && !bOpen;
+	bPersonEditor = bPersonEditor && !bOpen;
+	bConstitution = bConstitution && !bOpen;
+	bAdministration = bAdministration && !bOpen;
+	bLegislation = bLegislation && !bOpen;
+	bBudget = bBudget && !bOpen;
+	bPopulation = bPopulation && !bOpen;
+	DipInputError = FText::GetEmpty();
+	Rebuild();
+}
+
+void SKodAtlasPanel::SetDiplomacyTab(uint8 Tab, uint32 Partner)
+{
+	DipTab = FMath::Min<uint8>(Tab, 2);
+	if (Partner != 0)
+	{
+		DipPartner = Partner;
+	}
+	DipInputError = FText::GetEmpty();
+	Rebuild();
+}
+
+TArray<FText> SKodAtlasPanel::GetDiplomacyTexts() const
+{
+	TArray<FText> Out;
+	const FKodDiplomacyRegistry* Registry = ViewModel.IsValid() ? ViewModel->GetDiplomacyRegistry() : nullptr;
+	const FKodPolityRegistry* Polities = ViewModel.IsValid() ? ViewModel->GetPolityRegistry() : nullptr;
+	if (!Registry || !Polities || DipPartner == 0)
+	{
+		return Out;
+	}
+	const FKodDiplomacyView V = Registry->View(Polities->GetActive());
+	if (!V.Error.IsEmpty())
+	{
+		return Out;
+	}
+	const FKodDiplomacyPartner Empty;
+	const FKodDiplomacyPartner* P = V.FindPartner(DipPartner);
+	const FKodDiplomacyPartner& R = P ? *P : Empty;
+	Out.Add(KodDipName(*Polities, DipPartner));
+	Out.Add(FText::Format(LOCTEXT("DipRelationValue", "{0} · {1}"), KodDipOpinion(R.Opinion), FKodDiplomacyRegistry::StatusName(R.Status)));
+	Out.Add(FText::Format(LOCTEXT("DipRecognitionValue", "{0} / {1}"), KodDipYesNo(R.bRecognizes), KodDipYesNo(R.bRecognizedBy)));
+	Out.Add(FKodDiplomacyRegistry::InterestName(R.TradeInterest));
+	Out.Add(FText::Format(LOCTEXT("DipTrustValue", "{0} %"), FText::AsNumber(P ? R.Trust : 50)));
+	Out.Add(FKodDiplomacyRegistry::BlockName(P ? R.TreatyBlock : EKodTreatyBlock::NoRelations));
+	return Out;
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
+{
+	FKodAtlasViewModel& VM = *ViewModel;
+	const FKodPolityRegistry& Polities = *VM.GetPolityRegistry();
+	const FKodPolityInfo* Polity = Polities.Find(Polities.GetActive());
+	const uint32 Me = Polity ? Polity->Id : 0;
+	const FKodDiplomacyView Data = VM.GetDiplomacyRegistry()->View(Me);
+	DipTab = FMath::Min<uint8>(DipTab, 2);
+	const TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	auto WithRegistry = [this, Weak](TFunction<void(FKodDiplomacyRegistry&)> Command)
+	{
+		return [this, Weak, Command]()
+		{
+			DipInputError = FText::GetEmpty();
+			if (const TSharedPtr<FKodAtlasViewModel> Model = Weak.Pin())
+			{
+				if (FKodDiplomacyRegistry* Registry = Model->GetDiplomacyRegistry())
+				{
+					Command(*Registry);
+				}
+			}
+		};
+	};
+	auto Note = [](const FText& Text, bool bWarning = false)
+	{
+		return SNew(STextBlock).Text(Text).Font(KodStyle::Font(10))
+			.ColorAndOpacity(bWarning ? KodStyle::Warning : KodStyle::TextDim).AutoWrapText(true);
+	};
+
+	const TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight()
+	[
+		SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[SNew(STextBlock).Text(LOCTEXT("DipTitle", "Diplomatie")).Font(KodStyle::Font(13, true)).ColorAndOpacity(KodStyle::Brass)]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[MakeCloseButton([this]() { SetDiplomacyOpen(false); })]
+		]
+	];
+	if (!Polity || !Data.Error.IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(4.f, 6.f)
+		[Note(Polity ? Data.Error : LOCTEXT("DipNoPolity", "Zuerst einen Staat wählen."), Polity != nullptr)];
+		return Box;
+	}
+
+	// Tabs (mockup: Beziehungen, Verhandlungen, Botschaften).
+	const TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+	const FText TabLabels[] = {LOCTEXT("DipTabRelations", "Beziehungen"), LOCTEXT("DipTabNegotiations", "Verhandlungen"), LOCTEXT("DipTabEmbassies", "Botschaften")};
+	for (uint8 Index = 0; Index < 3; ++Index)
+	{
+		Tabs->AddSlot(Index, 0)[MakeButton(TabLabels[Index], [this, Index]() { SetDiplomacyTab(Index); }, DipTab == Index)];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Tabs];
+	Box->AddSlot().AutoHeight().Padding(4.f, 2.f)
+	[Note(FText::Format(LOCTEXT("DipScope", "{0} · {1} · {2}"), FText::FromString(Polity->Name),
+		FKodMarketRegistry::PeriodText(Data.Year, Data.Month),
+		Data.bSandbox ? LOCTEXT("DipSandbox", "Sandkasten") : LOCTEXT("DipRealism", "Realismus")))];
+	Box->AddSlot().AutoHeight().Padding(4.f, 1.f)
+	[
+		SNew(STextBlock).Font(KodStyle::Font(10)).ColorAndOpacity(KodStyle::Warning).AutoWrapText(true)
+		.Text_Lambda([this, Weak]()
+		{
+			if (!DipInputError.IsEmpty())
+			{
+				return DipInputError;
+			}
+			const TSharedPtr<FKodAtlasViewModel> Model = Weak.Pin();
+			const FKodDiplomacyRegistry* Registry = Model ? Model->GetDiplomacyRegistry() : nullptr;
+			return Registry ? Registry->GetMessage() : FText::GetEmpty();
+		})
+		.Visibility_Lambda([this, Weak]()
+		{
+			const TSharedPtr<FKodAtlasViewModel> Model = Weak.Pin();
+			const FKodDiplomacyRegistry* Registry = Model ? Model->GetDiplomacyRegistry() : nullptr;
+			return DipInputError.IsEmpty() && (!Registry || Registry->GetMessage().IsEmpty()) ? EVisibility::Collapsed : EVisibility::Visible;
+		})
+	];
+
+	// Partner picker cycles through the other polities.
+	const TArray<uint32> Candidates = KodDipCandidates(Polities, Data, Me);
+	if (Candidates.IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(4.f, 6.f)[Note(LOCTEXT("DipNoPartners", "Es gibt keinen anderen Staat für diplomatische Beziehungen."))];
+		return Box;
+	}
+	if (!Candidates.Contains(DipPartner))
+	{
+		DipPartner = Candidates[0];
+		DipDraft = 0;
+		DipClaims.Reset();
+	}
+	const uint32 Partner = DipPartner;
+	Box->AddSlot().AutoHeight().Padding(2.f)
+	[MakeButton(FText::Format(LOCTEXT("DipPartnerPick", "Partner: {0}"), KodDipName(Polities, Partner)), [this, Candidates, Partner]()
+	{
+		const int32 At = Candidates.IndexOfByKey(Partner);
+		DipPartner = Candidates[(At + 1) % Candidates.Num()];
+		DipDraft = 0;
+		DipClaims.Reset();
+		DipInputError = FText::GetEmpty();
+		Rebuild();
+	}, false, Candidates.Num() > 1)];
+	const FKodDiplomacyPartner Empty;
+	const FKodDiplomacyPartner* Found = Data.FindPartner(Partner);
+	const FKodDiplomacyPartner& R = Found ? *Found : Empty;
+	const EKodTreatyBlock Block = Found ? R.TreatyBlock : EKodTreatyBlock::NoRelations;
+	const uint8 Trust = Found ? R.Trust : 50;
+
+	if (DipTab == 0)
+	{
+		// Details (mockup: Partner, Beziehung, Anerkennung, Handelsinteresse, Vertrauen).
+		const TSharedRef<SVerticalBox> Details = SNew(SVerticalBox);
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("DipPartner", "Partner"), KodDipName(Polities, Partner))];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("DipRelation", "Beziehung"),
+			FText::Format(LOCTEXT("DipRelationValue", "{0} · {1}"), KodDipOpinion(R.Opinion), FKodDiplomacyRegistry::StatusName(R.Status)),
+			R.Status == EKodDiplomaticStatus::Hostile || R.Status == EKodDiplomaticStatus::Crisis)];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("DipRecognition", "Anerkennung (wir / Partner)"),
+			FText::Format(LOCTEXT("DipRecognitionValue", "{0} / {1}"), KodDipYesNo(R.bRecognizes), KodDipYesNo(R.bRecognizedBy)), false, true)];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("DipTrade", "Handelsinteresse"),
+			FText::Format(LOCTEXT("DipTradeValue", "{0} · Faktor {1} ‰"), FKodDiplomacyRegistry::InterestName(R.TradeInterest), FText::AsNumber(R.TradeFactor)),
+			R.TradeInterest == EKodTradeInterest::None)];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("DipTrust", "Vertrauen"), FText::Format(LOCTEXT("DipTrustValue", "{0} %"), FText::AsNumber(Trust)))];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("DipTreaties", "Verträge"), FKodDiplomacyRegistry::BlockName(Block), Block != EKodTreatyBlock::None)];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("DipTradeAgreement", "Handelsabkommen"), KodDipYesNo(R.bTradeAgreement))];
+		if (R.Tension > 0)
+		{
+			Details->AddSlot().AutoHeight()[Row(LOCTEXT("DipTension", "Grenzspannung"), FText::AsNumber(R.Tension), R.Tension >= 50)];
+		}
+		auto Claims = [](const FKodClaimInfo& Claim)
+		{
+			TArray<FString> Parts;
+			for (const uint32 Region : Claim.Regions)
+			{
+				Parts.Add(FString::FromInt(static_cast<int32>(Region)));
+			}
+			return FText::FromString(FString::Join(Parts, TEXT(", ")));
+		};
+		if (!R.ClaimOut.Regions.IsEmpty())
+		{
+			Details->AddSlot().AutoHeight()[Row(LOCTEXT("DipClaimOut", "Unsere Ansprüche (Regionen)"), Claims(R.ClaimOut), false, true)];
+		}
+		if (!R.ClaimIn.Regions.IsEmpty())
+		{
+			Details->AddSlot().AutoHeight()[Row(LOCTEXT("DipClaimIn", "Ansprüche des Partners (Regionen)"), Claims(R.ClaimIn), true, true)];
+		}
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("DipDetails", "Details"), Details)];
+
+		// Quick actions (mockup: Gespräch, Handel, Botschaft, Abkommen) prepare a draft in the negotiations tab.
+		const TSharedRef<SUniformGridPanel> Quick = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+		auto Preset = [this](uint32 Bits) { return [this, Bits]() { DipDraft = Bits; DipClaims.Reset(); SetDiplomacyTab(1); }; };
+		Quick->AddSlot(0, 0)[MakeButton(LOCTEXT("DipTalk", "Gespräch"), Preset((R.bRelations ? 0u : 1u) | (R.bRecognizes ? 0u : 2u) | (R.bRecognizedBy ? 0u : 4u)))];
+		Quick->AddSlot(1, 0)[MakeButton(LOCTEXT("DipTradeBtn", "Handel"), Preset(32))];
+		Quick->AddSlot(2, 0)[MakeButton(LOCTEXT("DipEmbassyBtn", "Botschaft"), Preset((R.bAccreditedOut ? 0u : 8u) | (R.bAccreditedIn ? 0u : 16u)))];
+		Quick->AddSlot(3, 0)[MakeButton(LOCTEXT("DipTreatyBtn", "Abkommen"), Preset(0))];
+		const TSharedRef<SVerticalBox> Actions = SNew(SVerticalBox);
+		Actions->AddSlot().AutoHeight()[Quick];
+		const bool bRecognizes = R.bRecognizes;
+		Actions->AddSlot().AutoHeight().Padding(2.f, 4.f, 2.f, 2.f)
+		[MakeButton(bRecognizes ? LOCTEXT("DipUnrecognize", "Anerkennung entziehen") : LOCTEXT("DipRecognize", "Partner anerkennen"),
+			WithRegistry([Me, Partner, bRecognizes](FKodDiplomacyRegistry& Reg) { Reg.SetRecognition(Me, Partner, !bRecognizes); }))];
+		if (R.bRelations)
+		{
+			Actions->AddSlot().AutoHeight().Padding(2.f)
+			[MakeButton(LOCTEXT("DipSever", "Beziehungen abbrechen"), WithRegistry([Me, Partner](FKodDiplomacyRegistry& Reg) { Reg.SeverRelations(Me, Partner); }))];
+		}
+		Actions->AddSlot().AutoHeight().Padding(2.f)[Note(LOCTEXT("DipRegionNote", "Region (F-04-Kennung) für einen Grenzstreit"))];
+		Actions->AddSlot().AutoHeight().Padding(2.f)
+		[
+			SNew(SEditableTextBox).HintText(LOCTEXT("DipRegionHint", "Region …")).Text(FText::FromString(DipRegion))
+			.OnTextChanged_Lambda([this](const FText& T) { DipRegion = T.ToString(); })
+		];
+		Actions->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(LOCTEXT("DipDispute", "Grenzstreit erheben"), WithRegistry([this, Me, Partner](FKodDiplomacyRegistry& Reg)
+		{
+			const TOptional<uint32> Region = KodDipNumber(DipRegion, false);
+			if (!Region)
+			{
+				DipInputError = LOCTEXT("DipBadRegion", "Eine positive ganze Zahl als Region eingeben.");
+				return;
+			}
+			Reg.RaiseDispute(Me, Partner, *Region);
+		}))];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("DipActions", "Aktionen"), Actions)];
+
+		const TSharedRef<SVerticalBox> Month = SNew(SVerticalBox);
+		Month->AddSlot().AutoHeight().Padding(2.f)[Note(LOCTEXT("DipMonthNote",
+			"Zum Monatsende nähert sich die Meinung dem Ausgleich, Grenzspannungen lassen nach, gegenseitige Botschaften stärken das Vertrauen und unbeantwortete Angebote verfallen nach sechs Monaten."))];
+		Month->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(LOCTEXT("DipCloseMonth", "Monat abschließen"), WithRegistry([Data](FKodDiplomacyRegistry& Reg) { Reg.AdvanceMonth(Data); }))];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("DipMonth", "Monatsende"), Month)];
+		return Box;
+	}
+
+	if (DipTab == 1)
+	{
+		// Draft: toggles for each term; claim waivers for each contested region.
+		const TSharedRef<SVerticalBox> Draft = SNew(SVerticalBox);
+		struct FToggle { uint32 Bit; FText Label; bool bEnabled; };
+		const FToggle Toggles[] = {
+			{1, LOCTEXT("DipTermRelations", "Beziehungen aufnehmen"), !R.bRelations},
+			{2, LOCTEXT("DipTermWeRecognize", "Wir erkennen an"), !R.bRecognizes},
+			{4, LOCTEXT("DipTermTheyRecognize", "Partner erkennt uns an"), !R.bRecognizedBy},
+			{8, LOCTEXT("DipTermOurEmbassy", "Unsere Botschaft dort"), Data.bEmbassiesAvailable && !R.bAccreditedOut},
+			{16, LOCTEXT("DipTermTheirEmbassy", "Seine Botschaft bei uns"), Data.bEmbassiesAvailable && !R.bAccreditedIn},
+			{32, LOCTEXT("DipTermTrade", "Handelsabkommen"), !R.bTradeAgreement},
+		};
+		const TSharedRef<SUniformGridPanel> Grid = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+		for (int32 Index = 0; Index < static_cast<int32>(UE_ARRAY_COUNT(Toggles)); ++Index)
+		{
+			const uint32 Bit = Toggles[Index].Bit;
+			Grid->AddSlot(Index % 2, Index / 2)[MakeButton(Toggles[Index].Label, [this, Bit]()
+			{
+				DipDraft ^= Bit;
+				DipInputError = FText::GetEmpty();
+				Rebuild();
+			}, (DipDraft & Bit) != 0, Toggles[Index].bEnabled || (DipDraft & Bit) != 0)];
+		}
+		Draft->AddSlot().AutoHeight()[Grid];
+		auto ClaimToggles = [&](const FKodClaimInfo& Claim, uint64 ClaimSide, const FText& Format)
+		{
+			for (const uint32 Region : Claim.Regions)
+			{
+				const uint64 Key = (ClaimSide << 32) | Region;
+				Draft->AddSlot().AutoHeight().Padding(2.f)[MakeButton(FText::Format(Format, FText::AsNumber(Region)), [this, Key]()
+				{
+					if (DipClaims.Remove(Key) == 0)
+					{
+						DipClaims.Add(Key);
+					}
+					DipInputError = FText::GetEmpty();
+					Rebuild();
+				}, DipClaims.Contains(Key))];
+			}
+		};
+		ClaimToggles(R.ClaimOut, 0, LOCTEXT("DipTermWeWaive", "Wir verzichten auf Region {0}"));
+		ClaimToggles(R.ClaimIn, 1, LOCTEXT("DipTermTheyWaive", "Partner verzichtet auf Region {0}"));
+		if (Block != EKodTreatyBlock::None && (DipDraft & 32) != 0)
+		{
+			Draft->AddSlot().AutoHeight().Padding(2.f)[Note(FText::Format(LOCTEXT("DipTreatyWarn",
+				"Handelsabkommen sind ein Vertrag: derzeit gesperrt ({0}), außer das Angebot räumt das Hindernis aus."), FKodDiplomacyRegistry::BlockName(Block)), true)];
+		}
+		Draft->AddSlot().AutoHeight().Padding(2.f)[Note(LOCTEXT("DipBindingNote",
+			"Ein Angebot bindet niemanden, bis der Partner es annimmt. Die Annahme setzt alle Bedingungen gemeinsam um oder keine."))];
+		TArray<FKodDiplomacyTerm> Terms;
+		struct FDraftTerm { uint32 Bit; EKodTermKind Kind; EKodTermSide Side; };
+		const FDraftTerm Map[] = {
+			{1, EKodTermKind::Relations, EKodTermSide::Proposer},
+			{2, EKodTermKind::Recognize, EKodTermSide::Proposer},
+			{4, EKodTermKind::Recognize, EKodTermSide::Addressee},
+			{8, EKodTermKind::Embassy, EKodTermSide::Proposer},
+			{16, EKodTermKind::Embassy, EKodTermSide::Addressee},
+			{32, EKodTermKind::Trade, EKodTermSide::Proposer},
+		};
+		for (const FDraftTerm& Entry : Map)
+		{
+			if ((DipDraft & Entry.Bit) != 0)
+			{
+				FKodDiplomacyTerm Term;
+				Term.Kind = Entry.Kind;
+				Term.Side = Entry.Side;
+				Terms.Add(Term);
+			}
+		}
+		for (const uint64 Key : DipClaims)
+		{
+			FKodDiplomacyTerm Term;
+			Term.Kind = EKodTermKind::DropClaim;
+			Term.Side = (Key >> 32) != 0 ? EKodTermSide::Addressee : EKodTermSide::Proposer;
+			Term.Region = static_cast<uint32>(Key & MAX_uint32);
+			Terms.Add(Term);
+		}
+		auto Send = [this, Me, Partner, Terms](uint32 Counters)
+		{
+			return [this, Me, Partner, Terms, Counters](FKodDiplomacyRegistry& Reg)
+			{
+				if (Terms.IsEmpty())
+				{
+					DipInputError = LOCTEXT("DipNoTerms", "Mindestens eine Bedingung wählen.");
+					return;
+				}
+				if (Reg.Propose(Me, Partner, Terms, Counters))
+				{
+					DipDraft = 0;
+					DipClaims.Reset();
+					Rebuild();
+				}
+			};
+		};
+		Draft->AddSlot().AutoHeight().Padding(2.f, 6.f, 2.f, 2.f)
+		[MakeButton(LOCTEXT("DipSend", "Angebot senden"), WithRegistry(Send(0)), true, !Terms.IsEmpty())];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("DipDraft", "Neues Angebot"), Draft)];
+
+		// Proposals with this partner, newest first.
+		const TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+		for (int32 Index = Data.Proposals.Num() - 1; Index >= 0; --Index)
+		{
+			const FKodDiplomacyProposal& P = Data.Proposals[Index];
+			if (P.From != Partner && P.To != Partner)
+			{
+				continue;
+			}
+			const bool bIncoming = P.To == Me;
+			List->AddSlot().AutoHeight()[Row(FText::Format(LOCTEXT("DipProposalRow", "Angebot {0} · {1} · {2}"), FText::AsNumber(P.Id),
+				bIncoming ? LOCTEXT("DipIncoming", "an uns") : LOCTEXT("DipOutgoing", "von uns"), FKodMarketRegistry::PeriodText(P.CreatedYear, P.CreatedMonth)),
+				FKodDiplomacyRegistry::ProposalStatusName(P.Status), P.Status == EKodProposalStatus::Open && bIncoming, true)];
+			for (const FKodDiplomacyTerm& Term : P.Terms)
+			{
+				List->AddSlot().AutoHeight().Padding(12.f, 0.f, 2.f, 0.f)[Note(FKodDiplomacyRegistry::TermText(Term, P.From, P.To))];
+			}
+			if (P.Counters != 0)
+			{
+				List->AddSlot().AutoHeight().Padding(12.f, 0.f, 2.f, 0.f)[Note(FText::Format(LOCTEXT("DipCounters", "Gegenangebot zu Angebot {0}"), FText::AsNumber(P.Counters)))];
+			}
+			if (P.Status != EKodProposalStatus::Open)
+			{
+				continue;
+			}
+			const uint32 Id = P.Id;
+			const TSharedRef<SUniformGridPanel> Answer = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+			if (bIncoming)
+			{
+				Answer->AddSlot(0, 0)[MakeButton(LOCTEXT("DipAccept", "Annehmen"), WithRegistry([Me, Id](FKodDiplomacyRegistry& Reg) { Reg.Respond(Me, Id, true); }), true)];
+				Answer->AddSlot(1, 0)[MakeButton(LOCTEXT("DipReject", "Ablehnen"), WithRegistry([Me, Id](FKodDiplomacyRegistry& Reg) { Reg.Respond(Me, Id, false); }))];
+				Answer->AddSlot(2, 0)[MakeButton(LOCTEXT("DipCounter", "Gegenangebot"), WithRegistry(Send(Id)), false, !Terms.IsEmpty())];
+			}
+			else
+			{
+				Answer->AddSlot(0, 0)[MakeButton(LOCTEXT("DipWithdraw", "Zurückziehen"), WithRegistry([Me, Id](FKodDiplomacyRegistry& Reg) { Reg.Withdraw(Me, Id); }))];
+			}
+			List->AddSlot().AutoHeight().Padding(0.f, 2.f, 0.f, 6.f)[Answer];
+		}
+		if (List->NumSlots() == 0)
+		{
+			List->AddSlot().AutoHeight()[Note(LOCTEXT("DipNoProposals", "Noch keine Angebote mit diesem Staat."))];
+		}
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("DipProposals", "Verhandlungen"), List)];
+		return Box;
+	}
+
+	// Embassies: ours in the partner's capital and the partner's with us.
+	const TSharedRef<SVerticalBox> Ours = SNew(SVerticalBox);
+	if (!Data.bEmbassiesAvailable)
+	{
+		Ours->AddSlot().AutoHeight().Padding(2.f)[Note(FText::Format(LOCTEXT("DipEmbassyEpoch", "Ständige Botschaften: verfügbar ab {0}"),
+			FText::AsNumber(Data.EmbassyYear, &FNumberFormattingOptions::DefaultNoGrouping())), true)];
+	}
+	auto EmbassyText = [](const FKodEmbassyInfo& E)
+	{
+		if (!E.bOpen)
+		{
+			return LOCTEXT("DipEmbassyNone", "Keine");
+		}
+		return E.Envoy != 0
+			? FText::Format(LOCTEXT("DipEmbassyEnvoy", "Seit {0} · Gesandter {1}"), FKodMarketRegistry::PeriodText(E.SinceYear, E.SinceMonth), FText::AsNumber(E.Envoy))
+			: FText::Format(LOCTEXT("DipEmbassyNoEnvoy", "Seit {0} · ohne Gesandten"), FKodMarketRegistry::PeriodText(E.SinceYear, E.SinceMonth));
+	};
+	Ours->AddSlot().AutoHeight()[Row(LOCTEXT("DipOurEmbassy", "Unsere Botschaft"), EmbassyText(R.EmbassyOut), false, true)];
+	Ours->AddSlot().AutoHeight()[Row(LOCTEXT("DipAccreditedOut", "Akkreditiert"), KodDipYesNo(R.bAccreditedOut))];
+	if (R.EmbassyOut.bOpen)
+	{
+		Ours->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(LOCTEXT("DipCloseOurs", "Botschaft schließen"), WithRegistry([Me, Partner](FKodDiplomacyRegistry& Reg) { Reg.CloseEmbassy(Me, Me, Partner); }))];
+	}
+	else
+	{
+		Ours->AddSlot().AutoHeight().Padding(2.f)[Note(LOCTEXT("DipEnvoyNote", "Gesandter (F-08-Person, 0 = keiner)"))];
+		Ours->AddSlot().AutoHeight().Padding(2.f)
+		[
+			SNew(SEditableTextBox).HintText(LOCTEXT("DipEnvoyHint", "Gesandter …")).Text(FText::FromString(DipEnvoy))
+			.OnTextChanged_Lambda([this](const FText& T) { DipEnvoy = T.ToString(); })
+		];
+		const bool bCanOpen = Data.bEmbassiesAvailable && R.bRelations && R.bRecognizedBy && R.bAccreditedOut;
+		if (!bCanOpen && Data.bEmbassiesAvailable)
+		{
+			Ours->AddSlot().AutoHeight().Padding(2.f)[Note(LOCTEXT("DipEmbassyNeeds",
+				"Eine Botschaft braucht diplomatische Beziehungen, die Anerkennung durch den Gaststaat und eine vereinbarte Akkreditierung."), true)];
+		}
+		Ours->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(LOCTEXT("DipOpenOurs", "Botschaft eröffnen"), WithRegistry([this, Me, Partner](FKodDiplomacyRegistry& Reg)
+		{
+			const TOptional<uint32> Envoy = KodDipNumber(DipEnvoy, true);
+			if (!Envoy)
+			{
+				DipInputError = LOCTEXT("DipBadEnvoy", "Eine nichtnegative ganze Zahl als Gesandten eingeben.");
+				return;
+			}
+			Reg.OpenEmbassy(Me, Partner, *Envoy);
+		}), true, bCanOpen)];
+	}
+	Box->AddSlot().AutoHeight()[Section(LOCTEXT("DipOurs", "Bei diesem Staat"), Ours)];
+	const TSharedRef<SVerticalBox> Theirs = SNew(SVerticalBox);
+	Theirs->AddSlot().AutoHeight()[Row(LOCTEXT("DipTheirEmbassy", "Seine Botschaft"), EmbassyText(R.EmbassyIn), false, true)];
+	Theirs->AddSlot().AutoHeight()[Row(LOCTEXT("DipAccreditedIn", "Akkreditiert"), KodDipYesNo(R.bAccreditedIn))];
+	if (R.EmbassyIn.bOpen)
+	{
+		Theirs->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(LOCTEXT("DipExpel", "Botschaft ausweisen"), WithRegistry([Me, Partner](FKodDiplomacyRegistry& Reg) { Reg.CloseEmbassy(Me, Partner, Me); }))];
+	}
+	Box->AddSlot().AutoHeight()[Section(LOCTEXT("DipTheirs", "Bei uns"), Theirs)];
 	return Box;
 }
 

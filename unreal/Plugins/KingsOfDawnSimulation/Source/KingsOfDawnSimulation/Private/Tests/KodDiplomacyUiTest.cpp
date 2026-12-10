@@ -1,0 +1,214 @@
+#include "KodAtlas.h"
+#include "KodAtlasViewModel.h"
+#include "KodDiplomacyRegistry.h"
+#include "KodGeoEditor.h"
+#include "KodPolityRegistry.h"
+#include "Misc/AutomationTest.h"
+#include "SKodAtlasPanel.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "KodSlateTestUtils.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
+
+namespace
+{
+	TSharedPtr<SButton> KodDiplomacyButton(const TSharedRef<SWidget>& Root, const FString& Label)
+	{
+		return StaticCastSharedPtr<SButton>(KodSlateTest::FindWidget(Root, [&Label](const TSharedRef<SWidget>& Widget)
+		{
+			return Widget->GetType() == TEXT("SButton") && KodSlateTest::HasText(Widget, Label);
+		}));
+	}
+
+	TSharedPtr<SEditableTextBox> KodDiplomacyInput(const TSharedRef<SWidget>& Root)
+	{
+		return StaticCastSharedPtr<SEditableTextBox>(KodSlateTest::FindWidget(Root, [](const TSharedRef<SWidget>& Widget)
+		{
+			return Widget->GetType() == TEXT("SEditableTextBox");
+		}));
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodDiplomacyUiTest, "KingsOfDawn.Diplomacy.EditorUi",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FKodDiplomacyUiTest::RunTest(const FString& Parameters)
+{
+	const auto Geo = MakeShared<FKodGeoEditor>();
+	const auto Polities = MakeShared<FKodPolityRegistry>();
+	const auto Diplomacy = MakeShared<FKodDiplomacyRegistry>();
+	if (!TestTrue(TEXT("registries"), Geo->CreateSeed(false) && Polities->Create() && Diplomacy->Create(1936))
+		|| !TestTrue(TEXT("neighbour"), Polities->Found(TEXT("Nachbarstaat"), 1, 0x2E6BC8, {}))
+		|| !TestTrue(TEXT("polity"), Polities->Found(TEXT("Prüfstaat"), 1, 0xC8102E, {})))
+	{
+		return false;
+	}
+	const uint32 Me = Polities->GetActive();
+	const FKodPolityInfo* NeighbourInfo = Polities->GetPolities().FindByPredicate([Me](const FKodPolityInfo& P) { return P.Id != Me; });
+	if (!TestNotNull(TEXT("neighbour id"), NeighbourInfo))
+	{
+		return false;
+	}
+	const uint32 Neighbour = NeighbourInfo->Id;
+	const auto VM = MakeShared<FKodAtlasViewModel>(2026);
+	FKodAtlas Atlas;
+	Atlas.LoadFile(FKodAtlas::DefaultPath());
+	VM->Initialize(MoveTemp(Atlas), 1936);
+	VM->SetGeoEditor(Geo);
+	VM->SetPolityRegistry(Polities);
+	VM->SetDiplomacyRegistry(Diplomacy);
+	VM->SetMapMode(EKodAtlasMapMode::States);
+	const TSharedRef<SKodAtlasPanel> Panel = SNew(SKodAtlasPanel).ViewModel(VM);
+
+	auto Click = [this, &Panel](const TCHAR* Label)
+	{
+		const TSharedPtr<SButton> Button = KodDiplomacyButton(Panel, Label);
+		if (!TestTrue(FString::Printf(TEXT("enabled button %s"), Label), Button.IsValid() && Button->IsEnabled()))
+		{
+			return false;
+		}
+		Button->SimulateClick();
+		return true;
+	};
+	auto Has = [&Panel](const TCHAR* Label) { return KodSlateTest::HasText(Panel, Label); };
+
+	Polities->SetTab(EKodPolityTab::Overview);
+	if (!Click(TEXT("Diplomatie")))
+	{
+		return false;
+	}
+	TestTrue(TEXT("panel open from state actions"), Panel->IsDiplomacyOpen());
+	TestTrue(TEXT("mockup tabs"), Has(TEXT("Beziehungen")) && Has(TEXT("Verhandlungen")) && Has(TEXT("Botschaften")));
+	TestTrue(TEXT("partner picker"), Has(TEXT("Partner: Nachbarstaat")));
+	TestTrue(TEXT("mockup quick actions"), Has(TEXT("Gespräch")) && Has(TEXT("Handel")) && Has(TEXT("Botschaft")) && Has(TEXT("Abkommen")));
+	TArray<FText> Texts = Panel->GetDiplomacyTexts();
+	if (!TestEqual(TEXT("detail rows"), Texts.Num(), 6))
+	{
+		return false;
+	}
+	TestEqual(TEXT("partner"), Texts[0].ToString(), FString(TEXT("Nachbarstaat")));
+	TestEqual(TEXT("no relations"), Texts[1].ToString(), FString(TEXT("0 · Keine Beziehungen")));
+	TestEqual(TEXT("no recognition"), Texts[2].ToString(), FString(TEXT("Nein / Nein")));
+	TestEqual(TEXT("embargo"), Texts[3].ToString(), FString(TEXT("Embargo")));
+	TestEqual(TEXT("trust"), Texts[4].ToString(), FString(TEXT("50 %")));
+	TestEqual(TEXT("treaty block"), Texts[5].ToString(), FString(TEXT("Keine Beziehungen")));
+
+	// "Gespräch" prepares relations and mutual recognition; sending binds nobody.
+	if (!Click(TEXT("Gespräch")) || !Click(TEXT("Angebot senden")))
+	{
+		return false;
+	}
+	TestTrue(TEXT("negotiations tab"), Has(TEXT("Neues Angebot")));
+	TestTrue(TEXT("proposal listed"), Has(TEXT("Angebot 1 · von uns · Januar 1936")) || Has(TEXT("Angebot 1 · von uns")));
+	TestTrue(TEXT("terms listed"), Has(TEXT("Diplomatische Beziehungen aufnehmen")));
+	TestTrue(TEXT("non-binding note"), Has(TEXT("Ein Angebot bindet niemanden, bis der Partner es annimmt. Die Annahme setzt alle Bedingungen gemeinsam um oder keine.")));
+	FKodDiplomacyView View = Diplomacy->View(Me);
+	const FKodDiplomacyPartner* Pair = View.FindPartner(Neighbour);
+	if (!TestNotNull(TEXT("partner record"), Pair) || !TestEqual(TEXT("one proposal"), View.Proposals.Num(), 1))
+	{
+		return false;
+	}
+	TestFalse(TEXT("offer is not binding"), Pair->bRelations || Pair->bRecognizes || Pair->bRecognizedBy);
+	TestTrue(TEXT("own offer can be withdrawn, not accepted"), KodDiplomacyButton(Panel, TEXT("Zurückziehen")).IsValid() && !KodDiplomacyButton(Panel, TEXT("Annehmen")).IsValid());
+	const uint32 Offer = View.Proposals[0].Id;
+
+	// The proposer cannot accept its own offer through the registry either.
+	TestFalse(TEXT("proposer cannot accept"), Diplomacy->Respond(Me, Offer, true));
+	TestEqual(TEXT("authorization message"), Diplomacy->GetMessage().ToString(), FString(TEXT("Dazu ist dieser Staat nicht berechtigt.")));
+
+	// The neighbour answers with a counter-offer that adds a trade agreement; the treaty needs mutual recognition, which the counter includes.
+	FKodDiplomacyTerm Relations, WeRecognize, TheyRecognize, Trade;
+	Relations.Kind = EKodTermKind::Relations;
+	WeRecognize.Kind = EKodTermKind::Recognize;
+	WeRecognize.Side = EKodTermSide::Proposer;
+	TheyRecognize.Kind = EKodTermKind::Recognize;
+	TheyRecognize.Side = EKodTermSide::Addressee;
+	Trade.Kind = EKodTermKind::Trade;
+	uint32 Counter = 0;
+	if (!TestTrue(TEXT("counter-offer"), Diplomacy->Propose(Neighbour, Me, {Relations, WeRecognize, TheyRecognize, Trade}, Offer, &Counter)))
+	{
+		return false;
+	}
+	TestTrue(TEXT("original countered"), Has(TEXT("Gegenangebot erhalten")));
+	TestTrue(TEXT("counter shown"), Offer == 1 && Has(TEXT("Gegenangebot zu Angebot 1")));
+	if (!Click(TEXT("Annehmen")))
+	{
+		return false;
+	}
+	Panel->SetDiplomacyTab(0);
+	Texts = Panel->GetDiplomacyTexts();
+	TestEqual(TEXT("cordial after acceptance"), Texts[1].ToString(), FString(TEXT("+25 · Freundlich")));
+	TestEqual(TEXT("mutual recognition"), Texts[2].ToString(), FString(TEXT("Ja / Ja")));
+	TestEqual(TEXT("trade interest"), Texts[3].ToString(), FString(TEXT("Hoch")));
+	TestEqual(TEXT("trust"), Texts[4].ToString(), FString(TEXT("55 %")));
+	TestEqual(TEXT("treaties possible"), Texts[5].ToString(), FString(TEXT("Möglich")));
+	// The factor is grouped by the active culture (1,300 / 1.300 / 1 300).
+	TestTrue(TEXT("trade factor shown"), KodSlateTest::FindWidget(Panel, [](const TSharedRef<SWidget>& Widget)
+	{
+		if (Widget->GetType() != TEXT("STextBlock"))
+		{
+			return false;
+		}
+		const FString Text = StaticCastSharedRef<STextBlock>(Widget)->GetText().ToString();
+		return Text.StartsWith(TEXT("Hoch · Faktor 1")) && Text.EndsWith(TEXT("300 ‰"));
+	}).IsValid());
+
+	// A border dispute raised by the neighbour turns into a crisis and ends the trade agreement.
+	TestTrue(TEXT("dispute 1"), Diplomacy->RaiseDispute(Neighbour, Me, 7));
+	TestTrue(TEXT("dispute 2"), Diplomacy->RaiseDispute(Neighbour, Me, 8));
+	Texts = Panel->GetDiplomacyTexts();
+	TestTrue(TEXT("crisis status"), Texts[1].ToString().EndsWith(TEXT("Krise")));
+	TestEqual(TEXT("crisis blocks treaties"), Texts[5].ToString(), FString(TEXT("Diplomatische Krise")));
+	TestFalse(TEXT("trade agreement ended"), Diplomacy->View(Me).FindPartner(Neighbour)->bTradeAgreement);
+	TestTrue(TEXT("claims shown"), Has(TEXT("7, 8")));
+
+	// Embassies: accreditation via the quick action, then open with an envoy.
+	if (!Click(TEXT("Botschaft")))
+	{
+		return false;
+	}
+	TestTrue(TEXT("embassy terms preset"), Has(TEXT("Unsere Botschaft dort")));
+	if (!Click(TEXT("Angebot senden")))
+	{
+		return false;
+	}
+	View = Diplomacy->View(Me);
+	const uint32 Accreditation = View.Proposals.Last().Id;
+	TestTrue(TEXT("neighbour accepts accreditation"), Diplomacy->Respond(Neighbour, Accreditation, true));
+	Panel->SetDiplomacyTab(2);
+	TestTrue(TEXT("embassy tab"), Has(TEXT("Bei diesem Staat")) && Has(TEXT("Bei uns")));
+	const TSharedPtr<SEditableTextBox> Envoy = KodDiplomacyInput(Panel);
+	if (!TestTrue(TEXT("envoy field"), Envoy.IsValid()))
+	{
+		return false;
+	}
+	Envoy->SetText(FText::FromString(TEXT("x")));
+	if (!Click(TEXT("Botschaft eröffnen")))
+	{
+		return false;
+	}
+	TestTrue(TEXT("envoy validation"), Has(TEXT("Eine nichtnegative ganze Zahl als Gesandten eingeben.")));
+	KodDiplomacyInput(Panel)->SetText(FText::FromString(TEXT("42")));
+	if (!Click(TEXT("Botschaft eröffnen")))
+	{
+		return false;
+	}
+	TestTrue(TEXT("embassy open"), Diplomacy->View(Me).FindPartner(Neighbour)->EmbassyOut.bOpen);
+	TestTrue(TEXT("envoy shown"), Has(TEXT("Seit Januar 1936 · Gesandter 42")) || Has(TEXT("Gesandter 42")));
+	TestTrue(TEXT("close button"), KodDiplomacyButton(Panel, TEXT("Botschaft schließen")).IsValid());
+
+	// Realism before 1500: no permanent embassies; the panel says when they come.
+	const auto Early = MakeShared<FKodDiplomacyRegistry>();
+	TestTrue(TEXT("early registry"), Early->Create(1450));
+	VM->SetDiplomacyRegistry(Early);
+	Panel->SetDiplomacyTab(2);
+	TestTrue(TEXT("epoch note"), Has(TEXT("Ständige Botschaften: verfügbar ab 1500")));
+
+	Panel->SetDiplomacyOpen(false);
+	TestFalse(TEXT("panel closed"), Panel->IsDiplomacyOpen());
+	return true;
+}
+
+#endif

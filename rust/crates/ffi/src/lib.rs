@@ -24,6 +24,7 @@ pub mod atlas;
 pub mod budget;
 pub mod constitution;
 pub mod currency;
+pub mod diplomacy;
 pub mod firm;
 pub mod geography;
 pub mod legislation;

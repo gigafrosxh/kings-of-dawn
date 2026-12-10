@@ -180,6 +180,11 @@ typedef struct KodConstitution KodConstitution;
 typedef struct KodCurrency KodCurrency;
 
 /**
+ * Opaque diplomacy registry handle.
+ */
+typedef struct KodDiplomacy KodDiplomacy;
+
+/**
  * Opaque firm registry handle.
  */
 typedef struct KodFirm KodFirm;
@@ -1910,6 +1915,189 @@ enum KodStatus kod_currency_load(uint32_t abi_version,
                                  const uint8_t *data,
                                  size_t len,
                                  struct KodCurrency **out);
+
+/**
+ * Creates an empty registry with mode (0 realism, 1 sandbox) and first period.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_diplomacy_create(uint32_t abi_version,
+                                    uint8_t mode,
+                                    int32_t year,
+                                    uint8_t month,
+                                    struct KodDiplomacy **out);
+
+/**
+ * Creates a registry with the deterministic `kod-diplomacy` seed fixture
+ * (realism, January 1936, polities 1–3).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_diplomacy_create_fixture(uint32_t abi_version, struct KodDiplomacy **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_diplomacy_destroy(struct KodDiplomacy *h);
+
+/**
+ * Grants (1) or withdraws (0) the recognition of `target` by `by`.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_diplomacy_set_recognition(struct KodDiplomacy *h,
+                                             uint32_t by,
+                                             uint32_t target,
+                                             uint8_t recognized,
+                                             uint32_t *out_code);
+
+/**
+ * Severs diplomatic relations between `by` and `partner`.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_diplomacy_sever_relations(struct KodDiplomacy *h,
+                                             uint32_t by,
+                                             uint32_t partner,
+                                             uint32_t *out_code);
+
+/**
+ * Opens the embassy of `by` in `host` with an envoy (F-08 person, 0 = none).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_diplomacy_open_embassy(struct KodDiplomacy *h,
+                                          uint32_t by,
+                                          uint32_t host,
+                                          uint32_t envoy,
+                                          uint32_t *out_code);
+
+/**
+ * Closes the embassy of `sender` in `host`; `by` is the sender (closing) or
+ * the host (expulsion).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_diplomacy_close_embassy(struct KodDiplomacy *h,
+                                           uint32_t by,
+                                           uint32_t sender,
+                                           uint32_t host,
+                                           uint32_t *out_code);
+
+/**
+ * Raises a border dispute of `by` against `against` over an F-04 region.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_diplomacy_raise_dispute(struct KodDiplomacy *h,
+                                           uint32_t by,
+                                           uint32_t against,
+                                           uint32_t region,
+                                           uint32_t *out_code);
+
+/**
+ * Submits a proposal of `by` to `to` with `count` terms (1..=8): parallel
+ * arrays of term kinds (0..=4), sides (0..=1, ignored by kinds 1 and 3) and
+ * regions (only for kind 4). `counters` names the open proposal of `to` this
+ * counters (0 = a first offer). The new ID goes to `out_id`.
+ *
+ * # Safety
+ * `h` live handle; `kinds`, `sides`, `regions` valid for `count` elements;
+ * `out_id`, `out_code` null or valid.
+ */
+enum KodStatus kod_diplomacy_propose(struct KodDiplomacy *h,
+                                     uint32_t by,
+                                     uint32_t to,
+                                     const uint8_t *kinds,
+                                     const uint8_t *sides,
+                                     const uint32_t *regions,
+                                     size_t count,
+                                     uint32_t counters,
+                                     uint32_t *out_id,
+                                     uint32_t *out_code);
+
+/**
+ * Accepts (1) or rejects (0) a proposal; only its addressee may answer.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_diplomacy_respond(struct KodDiplomacy *h,
+                                     uint32_t by,
+                                     uint32_t proposal,
+                                     uint8_t accept,
+                                     uint32_t *out_code);
+
+/**
+ * Withdraws an open proposal; only its proposer may.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_diplomacy_withdraw(struct KodDiplomacy *h,
+                                      uint32_t by,
+                                      uint32_t proposal,
+                                      uint32_t *out_code);
+
+/**
+ * Closes the open month: opinion drift, tension decay, trust and expiry.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_diplomacy_advance_month(struct KodDiplomacy *h,
+                                           int32_t year,
+                                           uint8_t month,
+                                           uint32_t *out_code);
+
+/**
+ * Copies the read-only JSON view for `polity` (two-call pattern): mode, open
+ * period, embassy availability, every partner with relation, status, trade
+ * factor and interest, treaty block, recognition both ways, accreditations,
+ * embassies and claims both ways, the proposals `polity` sends or receives
+ * with their terms, and the events of the latest successful command.
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_diplomacy_view_json(struct KodDiplomacy *h,
+                                       uint32_t polity,
+                                       uint8_t *buf,
+                                       size_t cap,
+                                       size_t *out_len);
+
+/**
+ * Serialises the registry (save container v1, schema `kod.diplomacy`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_diplomacy_save(struct KodDiplomacy *h,
+                                  uint8_t *buf,
+                                  size_t cap,
+                                  size_t *out_len);
+
+/**
+ * Restores a validated registry from a `kod.diplomacy` save with no pending
+ * commands. Events start empty.
+ *
+ * # Safety
+ * `data` valid for `len` bytes; `out` valid for writes.
+ */
+enum KodStatus kod_diplomacy_load(uint32_t abi_version,
+                                  const uint8_t *data,
+                                  size_t len,
+                                  struct KodDiplomacy **out);
 
 /**
  * Creates an empty firm registry (first period January 1936).

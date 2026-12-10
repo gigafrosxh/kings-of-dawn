@@ -1,0 +1,281 @@
+//! Canonical encoding of the F-27 state, commands and events.
+
+use kod_core::{Decode, DecodeError, Decoder, Encode, Encoder};
+
+use crate::state::{check_pair, check_terms, valid_period};
+use crate::*;
+
+macro_rules! struct_codec {
+    ($name:ident { $($field:ident),+ $(,)? }) => {
+        impl Encode for $name {
+            fn encode(&self, out: &mut Encoder) {
+                $(out.put(&self.$field);)+
+            }
+        }
+
+        impl Decode for $name {
+            fn decode(input: &mut Decoder<'_>) -> Result<Self, DecodeError> {
+                Ok(Self { $($field: input.get()?,)+ })
+            }
+        }
+    };
+}
+
+macro_rules! tagged {
+    ($name:ident { $($tag:literal => $variant:ident $({ $($field:ident),+ })?),+ $(,)? }) => {
+        impl Encode for $name {
+            fn encode(&self, out: &mut Encoder) {
+                match self {
+                    $(Self::$variant $({ $($field),+ })? => {
+                        out.put(&($tag as u8));
+                        $($(out.put($field);)+)?
+                    })+
+                }
+            }
+        }
+
+        impl Decode for $name {
+            fn decode(input: &mut Decoder<'_>) -> Result<Self, DecodeError> {
+                match input.get::<u8>()? {
+                    $($tag => Ok(Self::$variant $({ $($field: input.get()?),+ })?),)+
+                    tag => Err(DecodeError::InvalidTag { ty: stringify!($name), tag: u32::from(tag) }),
+                }
+            }
+        }
+    };
+}
+
+tagged!(Mode { 0 => Realism, 1 => Sandbox });
+tagged!(Side { 0 => Proposer, 1 => Addressee });
+tagged!(Term {
+    0 => Recognize { side },
+    1 => EstablishRelations,
+    2 => Embassy { side },
+    3 => TradeAgreement,
+    4 => DropClaim { side, region },
+});
+tagged!(ProposalStatus {
+    0 => Open,
+    1 => Accepted,
+    2 => Rejected,
+    3 => Withdrawn,
+    4 => Countered,
+    5 => Expired,
+});
+
+struct_codec!(Relation {
+    opinion,
+    trust,
+    relations,
+    trade_agreement,
+});
+struct_codec!(Embassy { envoy, since });
+struct_codec!(Dispute { regions, tension });
+struct_codec!(Proposal {
+    from,
+    to,
+    terms,
+    negotiation,
+    counters,
+    created,
+    status,
+});
+
+tagged!(DiplomacyCommand {
+    0 => SetRecognition { by, target, recognized },
+    1 => SeverRelations { by, partner },
+    2 => OpenEmbassy { by, host, envoy },
+    3 => CloseEmbassy { by, sender, host },
+    4 => RaiseDispute { by, against, region },
+    5 => Propose { by, to, terms, counters },
+    6 => Respond { by, proposal, accept },
+    7 => Withdraw { by, proposal },
+    8 => AdvanceMonth { period },
+});
+
+tagged!(DiplomacyEvent {
+    0 => RecognitionChanged { by, target, recognized },
+    1 => RelationsChanged { a, b, established },
+    2 => EmbassyChanged { sender, host, open },
+    3 => OpinionChanged { a, b, opinion },
+    4 => DisputeChanged { a, b, tension },
+    5 => TradeAgreementChanged { a, b, active },
+    6 => Proposed { proposal },
+    7 => ProposalClosed { proposal, status },
+    8 => MonthClosed { period },
+    9 => MonthSkipped { period },
+});
+
+impl Encode for DiplomacyState {
+    fn encode(&self, out: &mut Encoder) {
+        out.put(&self.mode);
+        out.put(&self.period);
+        out.put(&self.next_proposal);
+        out.put(&self.relations);
+        out.put(&self.recognitions);
+        out.put(&self.accreditations);
+        out.put(&self.embassies);
+        out.put(&self.disputes);
+        out.put(&self.proposals);
+    }
+}
+
+impl Decode for DiplomacyState {
+    fn decode(input: &mut Decoder<'_>) -> Result<Self, DecodeError> {
+        let state = Self {
+            mode: input.get()?,
+            period: input.get()?,
+            next_proposal: input.get()?,
+            relations: input.get()?,
+            recognitions: input.get()?,
+            accreditations: input.get()?,
+            embassies: input.get()?,
+            disputes: input.get()?,
+            proposals: input.get()?,
+        };
+        state.check().map_err(DecodeError::Invalid)?;
+        Ok(state)
+    }
+}
+
+impl DiplomacyState {
+    /// Invariants of a decoded state: the same rules the commands enforce.
+    fn check(&self) -> Result<(), &'static str> {
+        if !valid_period(self.period) || self.next_proposal == 0 {
+            return Err("diplomacy period or allocator");
+        }
+        for ((a, b), r) in &self.relations {
+            if a >= b
+                || check_pair(*a, *b).is_err()
+                || !(-MAX_OPINION..=MAX_OPINION).contains(&r.opinion)
+                || r.trust > MAX_TRUST
+            {
+                return Err("diplomacy relation");
+            }
+            if r.trade_agreement && self.treaty_check(*a, *b).is_err() {
+                return Err("diplomacy trade agreement without treaty conditions");
+            }
+        }
+        if self
+            .recognitions
+            .iter()
+            .chain(&self.accreditations)
+            .any(|(a, b)| check_pair(*a, *b).is_err())
+        {
+            return Err("diplomacy polity pair");
+        }
+        for &(sender, host) in &self.accreditations {
+            if !self.relation(sender, host).relations
+                || (self.mode == Mode::Realism && self.period.0 < EMBASSY_YEAR)
+            {
+                return Err("diplomacy accreditation");
+            }
+        }
+        for (&(sender, host), e) in &self.embassies {
+            if !self.accreditations.contains(&(sender, host))
+                || !self.recognizes(host, sender)
+                || !valid_period(e.since)
+                || e.since > self.period
+            {
+                return Err("diplomacy embassy");
+            }
+        }
+        for (&(c, x), d) in &self.disputes {
+            if check_pair(c, x).is_err()
+                || d.regions.is_empty()
+                || d.regions.len() > MAX_REGIONS
+                || d.regions.contains(&0)
+                || d.regions.windows(2).any(|w| w[0] >= w[1])
+                || d.tension > MAX_TENSION
+            {
+                return Err("diplomacy dispute");
+            }
+        }
+        for (&id, p) in &self.proposals {
+            let root_ok = self
+                .proposals
+                .get(&p.negotiation)
+                .is_some_and(|r| p.negotiation <= id && r.negotiation == p.negotiation);
+            let counter_ok = p.counters.is_none_or(|c| {
+                c < id
+                    && self.proposals.get(&c).is_some_and(|o| {
+                        o.from == p.to
+                            && o.to == p.from
+                            && o.negotiation == p.negotiation
+                            && o.status == ProposalStatus::Countered
+                    })
+            });
+            if id == 0
+                || id >= self.next_proposal
+                || check_pair(p.from, p.to).is_err()
+                || check_terms(&p.terms).is_err()
+                || !valid_period(p.created)
+                || p.created > self.period
+                || !root_ok
+                || !counter_ok
+                || (p.counters.is_none() && p.negotiation != id)
+            {
+                return Err("diplomacy proposal");
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decodes(s: &DiplomacyState) -> bool {
+        let bytes = s.to_canonical_bytes();
+        DiplomacyState::decode(&mut Decoder::new(&bytes)).is_ok()
+    }
+
+    fn rejects(mutate: impl FnOnce(&mut DiplomacyState)) -> bool {
+        let mut s = seed_fixture();
+        mutate(&mut s);
+        !decodes(&s)
+    }
+
+    #[test]
+    fn seed_round_trips() {
+        let s = seed_fixture();
+        let bytes = s.to_canonical_bytes();
+        let mut dec = Decoder::new(&bytes);
+        assert_eq!(DiplomacyState::decode(&mut dec).unwrap(), s);
+        dec.finish().unwrap();
+    }
+
+    #[test]
+    fn invalid_states_are_rejected() {
+        assert!(rejects(|s| s.next_proposal = 0));
+        assert!(rejects(|s| {
+            s.relations.get_mut(&(1, 2)).unwrap().opinion = 101;
+        }));
+        assert!(rejects(|s| {
+            s.relations.get_mut(&(1, 2)).unwrap().trust = 101;
+        }));
+        // Trade agreement without mutual recognition.
+        assert!(rejects(|s| {
+            s.recognitions.remove(&(2, 1));
+        }));
+        // Embassy without the host's recognition or accreditation.
+        assert!(rejects(|s| {
+            s.accreditations.remove(&(1, 2));
+        }));
+        // Realism save moved before permanent embassies.
+        assert!(rejects(|s| s.period = (1450, 1)));
+        assert!(rejects(|s| {
+            s.disputes.get_mut(&(3, 1)).unwrap().regions = vec![8, 7];
+        }));
+        assert!(rejects(|s| {
+            s.proposals.get_mut(&3).unwrap().terms.clear();
+        }));
+        assert!(rejects(|s| {
+            s.proposals.get_mut(&3).unwrap().from = 1;
+        }));
+        assert!(rejects(|s| {
+            s.relations.insert((2, 2), Relation::default());
+        }));
+    }
+}
