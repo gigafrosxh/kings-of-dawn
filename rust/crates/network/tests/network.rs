@@ -519,3 +519,40 @@ fn commands_and_events_round_trip() {
         e
     );
 }
+
+#[test]
+fn transport_demands_are_served_in_key_order() {
+    // Documented in GEOGRAPHY_EDITOR.md (#247): (from, to) key order, not
+    // input order.
+    let mut s = NetworkState::new(Mode::Sandbox, (1950, 1)).unwrap();
+    for name in ["A", "B"] {
+        apply(
+            &mut s,
+            &C::AddNode {
+                node: node(NodeKind::Junction, name),
+            },
+        );
+    }
+    apply(
+        &mut s,
+        &C::Build {
+            kind: EdgeKind::Road,
+            from: 1,
+            to: 2,
+            capacity: 100,
+        },
+    );
+    for (from, to) in [(2, 1), (1, 2)] {
+        apply(
+            &mut s,
+            &C::SetDemand {
+                from,
+                to,
+                amount: 80,
+            },
+        );
+    }
+    let f = flows(&s);
+    assert_eq!(f.transport[&(1, 2)], 80);
+    assert_eq!(f.transport[&(2, 1)], 20);
+}

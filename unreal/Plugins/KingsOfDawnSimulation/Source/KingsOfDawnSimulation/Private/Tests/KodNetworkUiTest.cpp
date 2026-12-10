@@ -140,7 +140,7 @@ bool FKodNetworkUiTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestTrue(TEXT("closed state shown"), Has(TEXT("gesperrt")));
+	TestTrue(TEXT("closed state shown with its values"), Has(TEXT("0 / 0 · Zustand 100 % · gesperrt")));
 	TestFalse(TEXT("unreachable while closed"), Networks->Reachable(From, EKodNetworkLayer::Transport).Contains(To));
 	if (!Click(TEXT("Freigeben")))
 	{
