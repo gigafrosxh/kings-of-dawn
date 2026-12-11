@@ -591,15 +591,16 @@ impl AiWorld {
     }
 
     /// Updates what an agent knows: its treasury, its contacts and the offers
-    /// it sent or received (an open offer to or from an unknown polity makes
-    /// a contact, #319).
+    /// it sent or received (an open or accepted offer to or from an unknown
+    /// polity makes a contact, #319, #325).
     pub(crate) fn observe(&mut self, polity: PolityRef) {
         let Some(agent) = self.agents.get(&polity) else {
             return;
         };
         let mut contacts = agent.contacts.clone();
         for p in self.diplomacy.proposals().values() {
-            if p.status != ProposalStatus::Open {
+            // Open and accepted offers connect both sides (#319, #325).
+            if !matches!(p.status, ProposalStatus::Open | ProposalStatus::Accepted) {
                 continue;
             }
             if p.to == polity && self.agents.contains_key(&p.from) {
@@ -711,6 +712,29 @@ impl AiWorld {
 
     /// The plan in view mirrors the budget the core holds for the open year
     /// (#290, #301).
+    /// Test hook: removes `contact` from what `polity` knows, as worlds
+    /// saved before #319 could hold it.
+    #[doc(hidden)]
+    pub fn forget_contact_for_test(&mut self, polity: PolityRef, contact: PolityRef) {
+        if let Some(a) = self.agents.get_mut(&polity) {
+            a.contacts.remove(&contact);
+        }
+        if let Some(k) = self.knowledge.get_mut(&polity) {
+            k.observed.remove(&contact);
+        }
+    }
+
+    /// Brings derived data up to date after loading an older save: every
+    /// plan follows the budget of the open year and every agent observes
+    /// anew. A no-op for states written by this version.
+    pub(crate) fn refresh(&mut self) {
+        let polities: Vec<PolityRef> = self.agents.keys().copied().collect();
+        for p in polities {
+            self.sync_plan(p);
+            self.observe(p);
+        }
+    }
+
     pub(crate) fn sync_plan(&mut self, polity: PolityRef) {
         let year = self.period.0;
         if let Some(b) = self.budget.budgets.get(&((polity, CURRENCY), year)) {
@@ -1398,8 +1422,8 @@ mod tests {
 
     #[test]
     fn loading_refreshes_stale_knowledge() {
-        // #320: a save from before #316 may hold the proposer's old view.
-        use kod_core::{Decode, Encode};
+        // #320: a schema-1 save from before #316 may hold the proposer's old view.
+        use kod_core::Encode;
         use kod_diplomacy::Term;
         let mut w = seed_world(4, Mode::Sandbox, (1936, 1), true);
         w.execute(&AiCommand::SetControl {
@@ -1437,14 +1461,14 @@ mod tests {
         let mut stale = w.clone();
         stale.knowledge = before;
         let loaded =
-            AiWorld::decode(&mut kod_core::Decoder::new(&stale.to_canonical_bytes())).unwrap();
+            <AiDomain as kod_core::Domain>::migrate(1, &stale.to_canonical_bytes()).unwrap();
         assert_eq!(loaded.knowledge, fresh);
     }
 
     #[test]
     fn loading_drops_a_stale_plan() {
         use kod_core::{Decode, Encode};
-        // #308: a save from before #301 may hold last year's plan.
+        // #308: a schema-1 save from before #301 may hold last year's plan.
         let mut w = seed_world(4, Mode::Realism, (1936, 1), true);
         for _ in 0..12 {
             let period = w.period;
@@ -1458,7 +1482,12 @@ mod tests {
         };
         w.plans.insert(1, stale);
         let bytes = w.to_canonical_bytes();
-        let loaded = AiWorld::decode(&mut kod_core::Decoder::new(&bytes)).unwrap();
+        let loaded = <AiDomain as kod_core::Domain>::migrate(1, &bytes).unwrap();
+        // The current schema decodes without changes, so the hash stays (#323).
+        assert_eq!(
+            AiWorld::decode(&mut kod_core::Decoder::new(&bytes)).unwrap(),
+            w
+        );
         assert_eq!(loaded.plans, current);
         // Newer saves load unchanged.
         let mut clean = w.clone();
