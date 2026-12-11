@@ -113,6 +113,9 @@ impl AiWorld {
         agent: Agent,
         output: Money,
     ) -> Result<(), CommandError> {
+        if self.months > 0 {
+            return Err(conflict("polities are set up before the first month close"));
+        }
         if polity == 0 || self.agents.contains_key(&polity) {
             return Err(conflict("polity already added"));
         }
@@ -1336,6 +1339,38 @@ mod tests {
             openness: 50,
             ambition: 0,
         }
+    }
+
+    #[test]
+    fn loading_rejects_foreign_diplomacy_and_unreachable_counters() {
+        use kod_core::{Decode, DecodeError, Encode};
+        use kod_diplomacy::Term;
+        let w = seed_world(3, Mode::Realism, (1936, 1), true);
+        let load =
+            |x: &AiWorld| AiWorld::decode(&mut kod_core::Decoder::new(&x.to_canonical_bytes()));
+        assert!(load(&w).is_ok());
+        // #312: an offer to a state outside the world (possible before #307).
+        let mut foreign = w.clone();
+        foreign
+            .diplomacy
+            .execute(&DiplomacyCommand::Propose {
+                by: 1,
+                to: 999,
+                terms: vec![Term::EstablishRelations],
+                counters: None,
+            })
+            .unwrap();
+        assert!(matches!(
+            load(&foreign),
+            Err(DecodeError::Invalid("ai diplomacy polity"))
+        ));
+        // #314: a month counter beyond the calendar.
+        let mut counter = w.clone();
+        counter.months = u32::MAX;
+        assert!(matches!(
+            load(&counter),
+            Err(DecodeError::Invalid("ai months"))
+        ));
     }
 
     #[test]
