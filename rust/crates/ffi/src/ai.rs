@@ -388,7 +388,8 @@ pub unsafe extern "C" fn kod_ai_set_decision_budget(
 
 /// A player-controlled `polity` offers `to` relations and mutual recognition
 /// (kind 0) or a trade agreement (kind 1), through the same diplomacy command
-/// the AI uses.
+/// the AI uses. Like the AI, kind 0 only asks for recognitions that do not
+/// exist yet (#327).
 ///
 /// # Safety
 /// `h` live handle; `out_code` null or valid.
@@ -402,17 +403,23 @@ pub unsafe extern "C" fn kod_ai_offer(
 ) -> KodStatus {
     // SAFETY: forwarded caller contract.
     unsafe {
-        run(h, out_code, |_| {
+        run(h, out_code, |w| {
             let terms = match kind {
-                0 => vec![
-                    Term::EstablishRelations,
-                    Term::Recognize {
-                        side: Side::Proposer,
-                    },
-                    Term::Recognize {
-                        side: Side::Addressee,
-                    },
-                ],
+                0 => {
+                    let d = w.diplomacy();
+                    let mut terms = vec![Term::EstablishRelations];
+                    if !d.recognizes(polity, to) {
+                        terms.push(Term::Recognize {
+                            side: Side::Proposer,
+                        });
+                    }
+                    if !d.recognizes(to, polity) {
+                        terms.push(Term::Recognize {
+                            side: Side::Addressee,
+                        });
+                    }
+                    terms
+                }
                 1 => vec![Term::TradeAgreement],
                 _ => return Err(bad("kind must be 0 or 1")),
             };

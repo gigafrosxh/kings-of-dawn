@@ -128,6 +128,85 @@ fn player_acts_with_the_same_commands() {
 }
 
 #[test]
+fn an_offer_skips_existing_recognitions() {
+    // #327: polity 1 already recognises 4 (a valid save); the relations
+    // offer only asks for the missing recognition and can be accepted.
+    use kod_ai::{AiCommand, AiDomain, Control, Mode, PolityCommand, seed_world};
+    use kod_core::{SaveFile, SimDate, Simulation};
+    use kod_diplomacy::{DiplomacyCommand, Side, Term};
+    let mut w = seed_world(4, Mode::Realism, (1936, 1), true);
+    w.execute(&AiCommand::SetControl {
+        polity: 4,
+        control: Control::Player,
+    })
+    .unwrap();
+    let act = |polity, command| AiCommand::Act {
+        polity,
+        command: PolityCommand::Diplomacy(command),
+    };
+    w.execute(&act(
+        1,
+        DiplomacyCommand::Propose {
+            by: 1,
+            to: 4,
+            terms: vec![Term::Recognize {
+                side: Side::Proposer,
+            }],
+            counters: None,
+        },
+    ))
+    .unwrap();
+    let id = *w.diplomacy().proposals().keys().last().unwrap();
+    w.execute(&act(
+        4,
+        DiplomacyCommand::Respond {
+            by: 4,
+            proposal: id,
+            accept: true,
+        },
+    ))
+    .unwrap();
+    assert!(w.diplomacy().recognizes(1, 4) && !w.diplomacy().recognizes(4, 1));
+    // A game has one player state (F-39): 4 goes back to the AI for the save.
+    w.execute(&AiCommand::SetControl {
+        polity: 4,
+        control: Control::Ai,
+    })
+    .unwrap();
+    let date = SimDate::new(1936, 1, 1).unwrap();
+    let bytes = SaveFile::write(&Simulation::<AiDomain>::new(0, date, w));
+    let mut raw = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_ai_load(KOD_ABI_VERSION, bytes.as_ptr(), bytes.len(), &mut raw) },
+        KodStatus::Ok
+    );
+    let ai = Ai(raw);
+    let mut code = u32::MAX;
+    assert_eq!(
+        unsafe { kod_ai_offer(ai.0, 1, 4, 0, &mut code) },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 0);
+    // The player switches to state 4 to answer the offer.
+    assert_eq!(
+        unsafe { kod_ai_set_control(ai.0, 4, 1, &mut code) },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 0);
+    assert_eq!(
+        unsafe { kod_ai_respond(ai.0, 4, id + 1, 1, &mut code) },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 0, "acceptance failed");
+    assert!(
+        ai.view(1)
+            .contains(r#""relations":true,"recognizes":true,"recognized_by":true"#),
+        "{}",
+        ai.view(1)
+    );
+}
+
+#[test]
 fn sandbox_settings_and_invalid_input() {
     let ai = Ai::seed();
     let mut code = u32::MAX;

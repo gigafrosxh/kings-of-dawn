@@ -1083,7 +1083,8 @@ enum KodStatus kod_ai_set_decision_budget(struct KodAi *h,
 /**
  * A player-controlled `polity` offers `to` relations and mutual recognition
  * (kind 0) or a trade agreement (kind 1), through the same diplomacy command
- * the AI uses.
+ * the AI uses. Like the AI, kind 0 only asks for recognitions that do not
+ * exist yet (#327).
  *
  * # Safety
  * `h` live handle; `out_code` null or valid.
