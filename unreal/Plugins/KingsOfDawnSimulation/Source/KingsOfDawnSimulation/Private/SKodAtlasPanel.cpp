@@ -6507,6 +6507,16 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 			}, (DipDraft & Bit) != 0, Toggles[Index].bEnabled || (DipDraft & Bit) != 0)];
 		}
 		Draft->AddSlot().AutoHeight()[Grid];
+		// Drop waivers of claims that no longer exist (settled meanwhile), so
+		// the draft only sends what the toggles show (#266).
+		for (auto It = DipClaims.CreateIterator(); It; ++It)
+		{
+			const FKodClaimInfo& Claim = (*It >> 32) != 0 ? R.ClaimIn : R.ClaimOut;
+			if (!Claim.Regions.Contains(static_cast<uint32>(*It & MAX_uint32)))
+			{
+				It.RemoveCurrent();
+			}
+		}
 		auto ClaimToggles = [&](const FKodClaimInfo& Claim, uint64 ClaimSide, const FText& Format)
 		{
 			for (const uint32 Region : Claim.Regions)

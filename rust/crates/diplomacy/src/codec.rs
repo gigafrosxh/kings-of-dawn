@@ -2,7 +2,7 @@
 
 use kod_core::{Decode, DecodeError, Decoder, Encode, Encoder};
 
-use crate::state::{check_pair, check_terms, valid_period};
+use crate::state::{check_pair, check_terms, months_between, valid_period};
 use crate::*;
 
 macro_rules! struct_codec {
@@ -176,6 +176,8 @@ impl DiplomacyState {
                 || !self.recognizes(host, sender)
                 || !valid_period(e.since)
                 || e.since > self.period
+                // An embassy cannot predate its epoch in realism mode (#264).
+                || (self.mode == Mode::Realism && e.since.0 < EMBASSY_YEAR)
             {
                 return Err("diplomacy embassy");
             }
@@ -205,7 +207,19 @@ impl DiplomacyState {
                             && o.status == ProposalStatus::Countered
                     })
             });
+            // An open proposal past its deadline would have expired at the
+            // month close (#262).
+            let expired = p.status == ProposalStatus::Open
+                && months_between(p.created, self.period) >= i64::from(PROPOSAL_MONTHS);
+            // A countered proposal has exactly one counter-offer (#263).
+            let duplicate_counter = p.counters.is_some_and(|c| {
+                self.proposals
+                    .range(..id)
+                    .any(|(_, q)| q.counters == Some(c))
+            });
             if id == 0
+                || expired
+                || duplicate_counter
                 || id >= self.next_proposal
                 || check_pair(p.from, p.to).is_err()
                 || check_terms(&p.terms).is_err()
@@ -277,5 +291,58 @@ mod tests {
         assert!(rejects(|s| {
             s.relations.insert((2, 2), Relation::default());
         }));
+    }
+
+    fn with_counters(s: &mut DiplomacyState, count: u32) {
+        s.proposals.get_mut(&3).unwrap().status = ProposalStatus::Countered;
+        let original = s.proposals[&3].clone();
+        for id in 4..4 + count {
+            s.proposals.insert(
+                id,
+                Proposal {
+                    from: 1,
+                    to: 3,
+                    counters: Some(3),
+                    status: ProposalStatus::Open,
+                    ..original.clone()
+                },
+            );
+        }
+        s.next_proposal = 4 + count;
+    }
+
+    #[test]
+    fn open_proposals_past_their_deadline_are_rejected() {
+        // #262: the seed offer of January 1936 is still open in June ...
+        let mut s = seed_fixture();
+        s.period = (1936, 6);
+        assert!(decodes(&s));
+        // ... but would have expired at the close of June.
+        assert!(rejects(|s| s.period = (1936, 7)));
+        let mut closed = seed_fixture();
+        closed.period = (1936, 7);
+        closed.proposals.get_mut(&3).unwrap().status = ProposalStatus::Expired;
+        assert!(decodes(&closed));
+    }
+
+    #[test]
+    fn a_proposal_has_at_most_one_counter_offer() {
+        // #263
+        let mut one = seed_fixture();
+        with_counters(&mut one, 1);
+        assert!(decodes(&one));
+        assert!(rejects(|s| with_counters(s, 2)));
+    }
+
+    #[test]
+    fn realism_embassies_cannot_predate_their_epoch() {
+        // #264
+        assert!(rejects(|s| {
+            s.embassies.get_mut(&(1, 2)).unwrap().since = (1499, 12);
+        }));
+        let mut sandbox = seed_fixture();
+        sandbox.mode = Mode::Sandbox;
+        sandbox.embassies.get_mut(&(1, 2)).unwrap().since = (1499, 12);
+        assert!(decodes(&sandbox));
     }
 }

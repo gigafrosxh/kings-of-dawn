@@ -694,3 +694,61 @@ fn demands_ask_only_the_addressee() {
     // Relations and treaties bind both sides: never a demand.
     assert!(!s.proposals()[&open].is_demand());
 }
+
+#[test]
+fn dispute_events_report_the_pair_tension() {
+    // #265: the undirected event carries the same tension as the pair view.
+    fn dispute_tension(events: &[DiplomacyEvent]) -> u8 {
+        events
+            .iter()
+            .find_map(|e| match e {
+                DiplomacyEvent::DisputeChanged {
+                    a: 1,
+                    b: 2,
+                    tension,
+                } => Some(*tension),
+                _ => None,
+            })
+            .expect("dispute event")
+    }
+    let mut s = fresh(1936, Mode::Realism);
+    for region in [1, 2] {
+        run(
+            &mut s,
+            C::RaiseDispute {
+                by: 1,
+                against: 2,
+                region,
+            },
+        );
+    }
+    let events = run(
+        &mut s,
+        C::RaiseDispute {
+            by: 2,
+            against: 1,
+            region: 3,
+        },
+    );
+    assert_eq!(s.tension(1, 2), 50);
+    assert_eq!(dispute_tension(&events), 50);
+    let id = propose(
+        &mut s,
+        2,
+        1,
+        vec![Term::DropClaim {
+            side: Side::Proposer,
+            region: 3,
+        }],
+    );
+    let events = run(
+        &mut s,
+        C::Respond {
+            by: 1,
+            proposal: id,
+            accept: true,
+        },
+    );
+    assert_eq!(s.tension(1, 2), 50);
+    assert_eq!(dispute_tension(&events), 50);
+}
