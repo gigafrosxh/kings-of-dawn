@@ -341,28 +341,36 @@ impl AiWorld {
             PolityCommand::Diplomacy(d) => {
                 // The diplomacy core accepts any polity id; in the AI world
                 // every addressed state must exist (#307).
-                let target = match d {
-                    DiplomacyCommand::SetRecognition { target, .. } => Some(*target),
-                    DiplomacyCommand::SeverRelations { partner, .. } => Some(*partner),
-                    DiplomacyCommand::OpenEmbassy { host, .. } => Some(*host),
-                    DiplomacyCommand::CloseEmbassy { sender, host, .. } => {
-                        if self.agents.contains_key(sender) {
-                            Some(*host)
-                        } else {
-                            Some(*sender)
-                        }
-                    }
-                    DiplomacyCommand::RaiseDispute { against, .. } => Some(*against),
-                    DiplomacyCommand::Propose { to, .. } => Some(*to),
-                    _ => None,
-                };
-                if let Some(t) = target
-                    && !self.agents.contains_key(&t)
+                if let Some(t) = self
+                    .parties(d)
+                    .into_iter()
+                    .find(|p| !self.agents.contains_key(p))
                 {
                     return Err(CommandError::UnknownTarget(format!("state {t}")));
                 }
                 self.diplomacy.validate(d)
             }
+        }
+    }
+
+    /// States a diplomacy command addresses besides its actor (for a
+    /// response or withdrawal: both sides of the proposal).
+    fn parties(&self, d: &DiplomacyCommand) -> Vec<PolityRef> {
+        match d {
+            DiplomacyCommand::SetRecognition { target, .. } => vec![*target],
+            DiplomacyCommand::SeverRelations { partner, .. } => vec![*partner],
+            DiplomacyCommand::OpenEmbassy { host, .. } => vec![*host],
+            DiplomacyCommand::CloseEmbassy { sender, host, .. } => vec![*sender, *host],
+            DiplomacyCommand::RaiseDispute { against, .. } => vec![*against],
+            DiplomacyCommand::Propose { to, .. } => vec![*to],
+            DiplomacyCommand::Respond { proposal, .. }
+            | DiplomacyCommand::Withdraw { proposal, .. } => self
+                .diplomacy
+                .proposals()
+                .get(proposal)
+                .map(|p| vec![p.from, p.to])
+                .unwrap_or_default(),
+            _ => Vec::new(),
         }
     }
 
@@ -457,12 +465,23 @@ impl AiWorld {
     pub(crate) fn apply(&mut self, c: &AiCommand, events: &mut Vec<AiEvent>) {
         match c {
             AiCommand::Act { polity, command } => {
+                // The other side of a diplomacy command learns the new
+                // relation at once, like the actor (#316).
+                let parties = match command {
+                    PolityCommand::Diplomacy(d) => self.parties(d),
+                    PolityCommand::Budget(_) => Vec::new(),
+                };
                 self.apply_act(command, events);
                 if matches!(command, PolityCommand::Budget(_)) {
                     self.observe_fiscal(*polity, false);
                     self.sync_plan(*polity);
                 }
                 self.observe(*polity);
+                for p in parties {
+                    if p != *polity && self.agents.contains_key(&p) {
+                        self.observe(p);
+                    }
+                }
             }
             AiCommand::SetControl { polity, control } => {
                 self.agents.get_mut(polity).expect("validated").control = *control;

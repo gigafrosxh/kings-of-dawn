@@ -3,6 +3,7 @@
 //! state; the validation result comes back through `out_code` (0 = applied,
 //! otherwise `CommandError::code()`: 1 unauthorized, 2 unknown target,
 //! 3 invalid argument, 4 conflict) and the message through `kod_last_error`.
+//! Without `out_code` a rejected command returns `SubmitRejected`.
 //!
 //! Stable tags: modes 0..=1 (realism, sandbox); term kinds 0..=4 (recognize,
 //! establish relations, embassy accreditation, trade agreement, drop claim);
@@ -143,7 +144,12 @@ unsafe fn run(
                 }
             }
             if out_code.is_null() {
-                KodStatus::Ok
+                // Without `out_code` a rejection must not look like success (#317).
+                if code == 0 {
+                    KodStatus::Ok
+                } else {
+                    KodStatus::SubmitRejected
+                }
             } else {
                 write_out(out_code, code)
             }
