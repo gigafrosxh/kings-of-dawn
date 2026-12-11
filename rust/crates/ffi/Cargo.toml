@@ -19,6 +19,7 @@ kod-budget = { path = "../budget" }
 kod-constitution = { path = "../constitution" }
 kod-currency = { path = "../currency" }
 kod-ai = { path = "../ai" }
+kod-game = { path = "../game" }
 kod-diplomacy = { path = "../diplomacy" }
 kod-firm = { path = "../firm" }
 kod-geography = { path = "../geography" }

@@ -141,6 +141,9 @@ public:
 	FChanged& OnChanged() { return Changed; }
 
 private:
+	friend class FKodGameRegistry;
+	/** Takes ownership of a new handle (F-39 new game, load). */
+	void Adopt(KodAi* NewHandle);
 	// Code by reference: read only after the FFI call in the same argument
 	// list wrote it (see FKodNetworkRegistry, #244).
 	bool Finish(EKodStatus Status, const uint32& Code);

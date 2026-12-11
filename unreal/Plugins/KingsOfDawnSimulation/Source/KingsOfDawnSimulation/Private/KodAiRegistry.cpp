@@ -150,6 +150,17 @@ FKodAiRegistry::~FKodAiRegistry()
 	kod_ai_destroy(Handle);
 }
 
+void FKodAiRegistry::Adopt(KodAi* NewHandle)
+{
+	if (NewHandle && NewHandle != Handle)
+	{
+		kod_ai_destroy(Handle);
+		Handle = NewHandle;
+		Message = FText::GetEmpty();
+		Changed.Broadcast();
+	}
+}
+
 bool FKodAiRegistry::Finish(EKodStatus Status, const uint32& Code)
 {
 	if (Status != EKodStatus::Ok || Code != 0)

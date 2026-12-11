@@ -23,6 +23,7 @@ class FKodCurrencyRegistry;
 class FKodNetworkRegistry;
 class FKodDiplomacyRegistry;
 class FKodAiRegistry;
+class FKodGameRegistry;
 struct FKodSettlementSeed;
 
 /** Which territory layer the map colours. */
@@ -197,6 +198,9 @@ public:
 	FKodDiplomacyRegistry* GetDiplomacyRegistry() const { return DiplomacyRegistry.Get(); }
 	void SetAiRegistry(TSharedPtr<FKodAiRegistry> Registry);
 	FKodAiRegistry* GetAiRegistry() const { return AiRegistry.Get(); }
+	/** F-39 game session (#49) on the AI registry's world. */
+	void SetGameRegistry(TSharedPtr<FKodGameRegistry> Registry);
+	FKodGameRegistry* GetGameRegistry() const { return GameRegistry.Get(); }
 	/** Settlements to found for a polity: its population regions, else its provinces. */
 	TArray<FKodSettlementSeed> SettlementSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
@@ -323,6 +327,8 @@ private:
 	FDelegateHandle DiplomacyChangedHandle;
 	TSharedPtr<FKodAiRegistry> AiRegistry;
 	FDelegateHandle AiChangedHandle;
+	TSharedPtr<FKodGameRegistry> GameRegistry;
+	FDelegateHandle GameChangedHandle;
 	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;

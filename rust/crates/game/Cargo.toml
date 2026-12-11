@@ -1,0 +1,12 @@
+[package]
+name = "kod-game"
+version = "0.1.0"
+description = "F-39 game session: clock, rules, observer mode, saves, fork and replay."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
+kod-ai = { path = "../ai" }
+kod-budget = { path = "../budget" }
