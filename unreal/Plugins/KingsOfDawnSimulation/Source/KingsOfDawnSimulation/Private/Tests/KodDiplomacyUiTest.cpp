@@ -199,6 +199,31 @@ bool FKodDiplomacyUiTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("only the open waiver is sent"), Sent.Terms.Num() == 1 && Sent.Terms[0].Kind == EKodTermKind::DropClaim
 		&& Sent.Terms[0].Side == EKodTermSide::Addressee && Sent.Terms[0].Region == 8);
 	TestTrue(TEXT("waiver withdrawn"), Diplomacy->Withdraw(Me, Sent.Id));
+
+	// #287: more than eight terms cannot be sent; the panel says so.
+	TArray<FKodDiplomacyTerm> Extra;
+	for (uint32 Region = 20; Region < 28; ++Region)
+	{
+		TestTrue(TEXT("extra claim"), Diplomacy->RaiseDispute(Neighbour, Me, Region));
+		FKodDiplomacyTerm Drop;
+		Drop.Kind = EKodTermKind::DropClaim;
+		Drop.Side = EKodTermSide::Proposer;
+		Drop.Region = Region;
+		Extra.Add(Drop);
+	}
+	Panel->SetDiplomacyTab(1);
+	for (const uint32 Region : {8u, 20u, 21u, 22u, 23u, 24u, 25u, 26u, 27u})
+	{
+		Click(*FString::Printf(TEXT("Partner verzichtet auf Region %u"), Region));
+	}
+	const TSharedPtr<SButton> TooMany = KodDiplomacyButton(Panel, TEXT("Angebot senden"));
+	TestTrue(TEXT("nine terms cannot be sent"), TooMany.IsValid() && !TooMany->IsEnabled());
+	TestTrue(TEXT("term limit shown"), Has(TEXT("Ein Angebot hat höchstens 8 Bedingungen (gewählt: 9).")));
+	Click(TEXT("Partner verzichtet auf Region 27"));
+	const TSharedPtr<SButton> Eight = KodDiplomacyButton(Panel, TEXT("Angebot senden"));
+	TestTrue(TEXT("eight terms can be sent"), Eight.IsValid() && Eight->IsEnabled());
+	uint32 Cleanup = 0;
+	TestTrue(TEXT("neighbour drops the extra claims"), Diplomacy->Propose(Neighbour, Me, Extra, 0, &Cleanup) && Diplomacy->Respond(Me, Cleanup, true));
 	Panel->SetDiplomacyTab(0);
 
 	// Embassies: accreditation via the quick action, then open with an envoy.
