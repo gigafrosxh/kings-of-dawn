@@ -150,6 +150,13 @@ public:
 	void SetDiplomacyTab(uint8 Tab, uint32 Partner = 0);
 	/** Detail values of the relations tab, for tests: Partner, Beziehung, Anerkennung, Handelsinteresse, Vertrauen, Verträge. */
 	TArray<FText> GetDiplomacyTexts() const;
+	/** F-35 autonomous states panel (replaces the side panel in states mode while open). */
+	void SetAiOpen(bool bOpen);
+	bool IsAiOpen() const { return bAiPanel; }
+	/** Selects the AI tab (0 goals, 1 decisions, 2 debug) and state (0 = keep). */
+	void SetAiTab(uint8 Tab, uint32 Polity = 0);
+	/** Detail values of the goals tab, for tests: Staat, Ziel, Priorität, Budget, Nächste Entscheidung. */
+	TArray<FText> GetAiTexts() const;
 	/** Visible detail lines of the firms panel, for tests: Unternehmen, Eigentümer, Beschäftigte, Kapazität, Gewinn. */
 	TArray<FText> GetFirmTexts() const;
 	/** Square close button of the editors ("X"); sized to its label (#119). */
@@ -276,6 +283,14 @@ private:
 	FString NetName;
 	FString NetCapacity = TEXT("100");
 	FText NetInputError;
+	TSharedRef<SWidget> BuildAiPanel();
+	bool bAiPanel = false;
+	/** AI panel state: tab (0 goals, 1 decisions, 2 debug), state, options and reasons shown, last note. */
+	uint8 AiTab = 0;
+	uint32 AiPolity = 0;
+	bool bAiOptions = false;
+	bool bAiReasons = false;
+	FText AiNote;
 	TSharedRef<SWidget> BuildDiplomacyPanel();
 	bool bDiplomacy = false;
 	/** Diplomacy panel state: tab (0 relations, 1 negotiations, 2 embassies), partner, draft terms and inputs. */
