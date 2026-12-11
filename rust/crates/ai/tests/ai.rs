@@ -448,3 +448,109 @@ fn extreme_infrastructure_spending_does_not_overflow_growth() {
     // Base growth 150 bp plus at most 250 bp from infrastructure.
     assert!(w.economy(1).unwrap().output >= 1);
 }
+
+#[test]
+fn the_review_counts_taxes_collected_early() {
+    // #298: the player collects 1936's taxes in 1936, then hands the state
+    // to the AI; the January review still shows them.
+    let mut w = seed_world(4, Mode::Realism, (1936, 1), true);
+    let today = date(&w);
+    w.execute(&act(
+        1,
+        PolityCommand::Budget(BudgetCommand::CollectTaxes {
+            polity: 1,
+            currency: CURRENCY,
+            year: 1936,
+            enforcement: ENFORCEMENT,
+            date: today,
+        }),
+    ))
+    .unwrap();
+    let collected: i64 = TaxKind::ALL
+        .iter()
+        .map(|k| {
+            -w.budget()
+                .flow(1, CURRENCY, kod_budget::AccountKind::Tax(*k), 1936)
+        })
+        .sum();
+    assert!(collected > 0);
+    w.execute(&AiCommand::SetControl {
+        polity: 1,
+        control: Control::Ai,
+    })
+    .unwrap();
+    advance(&mut w, 12);
+    assert_eq!(w.knowledge(1).unwrap().fiscal.revenue, collected);
+}
+
+#[test]
+fn the_expected_taxes_round_per_kind_like_the_collection() {
+    // #300: a tiny economy where summing before rounding would differ.
+    let mut w = AiWorld::new(Mode::Sandbox, (1936, 1)).unwrap();
+    w.add_polity(
+        1,
+        Agent {
+            control: Control::Ai,
+            traits: Traits {
+                thrift: 50,
+                openness: 50,
+                ambition: 50,
+            },
+            decisions: 3,
+            contacts: BTreeSet::new(),
+        },
+        56,
+    )
+    .unwrap();
+    let b = w.budget();
+    let expected: i64 = TaxKind::ALL
+        .iter()
+        .filter_map(|k| {
+            let rule = b.rules.get(&(1, *k))?;
+            let base = b.bases.get(&((1, *k), 1936))?;
+            Some(rule.due(*base) * i64::from(ENFORCEMENT) / 100)
+        })
+        .sum();
+    assert_eq!(b.budgets[&((1, CURRENCY), 1936)].revenue, expected);
+}
+
+#[test]
+fn the_plan_follows_the_players_budget() {
+    // #301: the player's own budget shows as the plan, and a new year
+    // without a budget shows none.
+    let mut w = seed_world(4, Mode::Realism, (1936, 1), true);
+    plan_and_release(&mut w, 1, 1936, Category::Health, 1_234, 0);
+    let plan = w.plan(1).expect("plan");
+    assert_eq!(plan.year, 1936);
+    assert_eq!(plan.spending.get(&Category::Health), Some(&1_234));
+    advance(&mut w, 12);
+    assert!(w.plan(1).is_none());
+}
+
+#[test]
+fn setup_rejects_unknown_contacts() {
+    // #302: contacts must exist; later polities join through add_contacts.
+    let mut w = AiWorld::new(Mode::Realism, (1936, 1)).unwrap();
+    let agent = |contacts: BTreeSet<PolityRef>| Agent {
+        control: Control::Ai,
+        traits: Traits {
+            thrift: 50,
+            openness: 50,
+            ambition: 50,
+        },
+        decisions: 3,
+        contacts,
+    };
+    assert!(matches!(
+        w.add_polity(1, agent([2].into()), 1_000_000_000),
+        Err(CommandError::UnknownTarget(_))
+    ));
+    w.add_polity(1, agent(BTreeSet::new()), 1_000_000_000)
+        .unwrap();
+    w.add_polity(2, agent([1].into()), 1_000_000_000).unwrap();
+    assert!(w.add_contacts(1, &[3].into()).is_err());
+    w.add_contacts(1, &[2].into()).unwrap();
+    assert!(w.agents()[&1].contacts.contains(&2));
+    let bytes = w.to_canonical_bytes();
+    assert_eq!(AiWorld::decode(&mut Decoder::new(&bytes)).unwrap(), w);
+}

@@ -2,7 +2,7 @@
 //! apply directly on the world; the result comes back through `out_code`
 //! (0 = applied, otherwise `CommandError::code()`: 1 unauthorized, 2 unknown
 //! target, 3 invalid argument, 4 conflict) and the message through
-//! `kod_last_error`.
+//! `kod_last_error`. Without `out_code` a rejection returns `SubmitRejected`.
 //!
 //! The handle keeps the world it started from and every applied command, so
 //! [`kod_ai_replay_check`] can rerun them and compare the result (the AI is
@@ -103,6 +103,24 @@ fn create(
     })
 }
 
+/// Writes the command result; without `out_code` a rejection becomes
+/// `SubmitRejected` so it is never lost (#303).
+///
+/// # Safety
+/// `out_code` null or valid.
+unsafe fn report(out_code: *mut u32, code: u32) -> KodStatus {
+    if out_code.is_null() {
+        if code == 0 {
+            KodStatus::Ok
+        } else {
+            KodStatus::SubmitRejected
+        }
+    } else {
+        // SAFETY: forwarded caller contract.
+        unsafe { write_out(out_code, code) }
+    }
+}
+
 /// Runs commands one after another until the first rejection.
 ///
 /// # Safety
@@ -127,11 +145,7 @@ unsafe fn run(
                     }
                 }
             }
-            if out_code.is_null() {
-                KodStatus::Ok
-            } else {
-                write_out(out_code, code)
-            }
+            report(out_code, code)
         })
     }
 }
@@ -226,11 +240,7 @@ pub unsafe extern "C" fn kod_ai_advance_months(
                     }
                 }
             }
-            if out_code.is_null() {
-                KodStatus::Ok
-            } else {
-                write_out(out_code, code)
-            }
+            report(out_code, code)
         })
     }
 }

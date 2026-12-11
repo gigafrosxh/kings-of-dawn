@@ -203,3 +203,25 @@ fn save_round_trips_and_rejects_corruption() {
         KodStatus::InvalidSave
     );
 }
+
+#[test]
+fn a_rejected_month_without_out_code_is_an_error() {
+    // #303: at the last open month the close is refused; without an output
+    // parameter the status reports it.
+    let mut h = Ai(ptr::null_mut());
+    assert_eq!(
+        unsafe { kod_ai_create(KOD_ABI_VERSION, 4, 1, 5000, 11, 0, &mut h.0) },
+        KodStatus::Ok
+    );
+    assert_eq!(
+        unsafe { kod_ai_advance_months(h.0, 1, ptr::null_mut()) },
+        KodStatus::SubmitRejected
+    );
+    assert!(!last_error().is_empty());
+    let mut code = 0;
+    assert_eq!(
+        unsafe { kod_ai_advance_months(h.0, 1, &mut code) },
+        KodStatus::Ok
+    );
+    assert_ne!(code, 0);
+}
