@@ -52,6 +52,8 @@ struct FKodAiOffer
 	uint32 From = 0;
 	uint32 To = 0;
 	bool bTrade = false;
+	/** The offer also asks for recognition (#329). */
+	bool bRecognition = false;
 };
 
 struct FKodAiAgentInfo
