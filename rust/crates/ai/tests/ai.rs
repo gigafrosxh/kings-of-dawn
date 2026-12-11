@@ -577,6 +577,22 @@ fn contacts_are_set_up_before_the_first_month() {
         Err(CommandError::Conflict(_))
     ));
     assert!(w.agents()[&1].contacts.is_empty());
+    // #313: so is adding a polity.
+    let late = Agent {
+        control: Control::Ai,
+        traits: Traits {
+            thrift: 50,
+            openness: 50,
+            ambition: 50,
+        },
+        decisions: 3,
+        contacts: [1].into(),
+    };
+    assert!(matches!(
+        w.add_polity(3, late, 1_000_000_000),
+        Err(CommandError::Conflict(_))
+    ));
+    assert_eq!(w.agents().len(), 2);
 }
 
 #[test]
