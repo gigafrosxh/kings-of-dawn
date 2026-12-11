@@ -68,6 +68,32 @@ fn unilateral_offers_are_not_binding() {
 }
 
 #[test]
+fn an_identical_open_offer_is_not_sent_twice() {
+    // #321: the second identical offer is refused while the first is open.
+    let mut s = fresh(1936, Mode::Sandbox);
+    let first = propose(&mut s, 1, 2, vec![Term::EstablishRelations]);
+    let again = C::Propose {
+        by: 1,
+        to: 2,
+        terms: vec![Term::EstablishRelations],
+        counters: None,
+    };
+    assert!(matches!(check(&s, &again), Err(CommandError::Conflict(_))));
+    // Other terms or the other direction remain possible.
+    propose(&mut s, 1, 2, vec![Term::TradeAgreement]);
+    propose(&mut s, 2, 1, vec![Term::EstablishRelations]);
+    // Once the first is answered, the same offer may be made again.
+    run(
+        &mut s,
+        C::Withdraw {
+            by: 1,
+            proposal: first,
+        },
+    );
+    assert!(check(&s, &again).is_ok());
+}
+
+#[test]
 fn acceptance_checks_authority() {
     let mut s = fresh(1936, Mode::Realism);
     let id = propose(&mut s, 1, 2, MUTUAL.to_vec());

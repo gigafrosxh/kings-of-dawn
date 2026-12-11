@@ -591,18 +591,22 @@ impl AiWorld {
     }
 
     /// Updates what an agent knows: its treasury, its contacts and the offers
-    /// sent to it (an offer from an unknown polity makes a contact).
+    /// it sent or received (an open offer to or from an unknown polity makes
+    /// a contact, #319).
     pub(crate) fn observe(&mut self, polity: PolityRef) {
         let Some(agent) = self.agents.get(&polity) else {
             return;
         };
         let mut contacts = agent.contacts.clone();
         for p in self.diplomacy.proposals().values() {
-            if p.to == polity
-                && p.status == ProposalStatus::Open
-                && self.agents.contains_key(&p.from)
-            {
+            if p.status != ProposalStatus::Open {
+                continue;
+            }
+            if p.to == polity && self.agents.contains_key(&p.from) {
                 contacts.insert(p.from);
+            }
+            if p.from == polity && self.agents.contains_key(&p.to) {
+                contacts.insert(p.to);
             }
         }
         let observed: BTreeMap<PolityRef, Observation> = contacts
@@ -1390,6 +1394,51 @@ mod tests {
             load(&counter),
             Err(DecodeError::Invalid("ai months"))
         ));
+    }
+
+    #[test]
+    fn loading_refreshes_stale_knowledge() {
+        // #320: a save from before #316 may hold the proposer's old view.
+        use kod_core::{Decode, Encode};
+        use kod_diplomacy::Term;
+        let mut w = seed_world(4, Mode::Sandbox, (1936, 1), true);
+        w.execute(&AiCommand::SetControl {
+            polity: 2,
+            control: Control::Player,
+        })
+        .unwrap();
+        let before = w.knowledge.clone();
+        let act = |polity, d| AiCommand::Act {
+            polity,
+            command: PolityCommand::Diplomacy(d),
+        };
+        w.execute(&act(
+            1,
+            DiplomacyCommand::Propose {
+                by: 1,
+                to: 2,
+                terms: vec![Term::EstablishRelations],
+                counters: None,
+            },
+        ))
+        .unwrap();
+        let id = *w.diplomacy.proposals().keys().last().unwrap();
+        w.execute(&act(
+            2,
+            DiplomacyCommand::Respond {
+                by: 2,
+                proposal: id,
+                accept: true,
+            },
+        ))
+        .unwrap();
+        let fresh = w.knowledge.clone();
+        assert_ne!(fresh, before);
+        let mut stale = w.clone();
+        stale.knowledge = before;
+        let loaded =
+            AiWorld::decode(&mut kod_core::Decoder::new(&stale.to_canonical_bytes())).unwrap();
+        assert_eq!(loaded.knowledge, fresh);
     }
 
     #[test]

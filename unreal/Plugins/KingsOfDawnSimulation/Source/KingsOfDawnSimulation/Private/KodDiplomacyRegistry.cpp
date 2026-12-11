@@ -48,6 +48,7 @@ namespace
 			{TEXT("unchanged"), LOCTEXT("Unchanged", "Die Anerkennung ist bereits so gesetzt.")},
 			{TEXT("already contested"), LOCTEXT("Contested", "Für diese Region ist bereits ein Gebietsanspruch erhoben.")},
 			{TEXT("embassy already open"), LOCTEXT("EmbassyOpen", "Diese Botschaft ist bereits eröffnet.")},
+			{TEXT("already open"), LOCTEXT("AlreadyOpen", "Dieses Angebot ist bereits offen.")},
 			{TEXT("already"), LOCTEXT("Already", "Diese Vereinbarung besteht bereits.")},
 			{TEXT("no such claim"), LOCTEXT("NoClaim", "Dieser Gebietsanspruch besteht nicht.")},
 			{TEXT("terms"), LOCTEXT("Terms", "Ein Angebot braucht 1 bis 8 Bedingungen.")},
