@@ -814,8 +814,9 @@ fn an_ai_offer_stays_acceptable_after_its_own_recognition() {
     })
     .unwrap();
     advance(&mut w, 1);
-    // The recognition is part of the offer, not a separate act before it.
-    assert!(!w.diplomacy().recognizes(2, 1));
+    // The AI recognises 1 at once and also offers relations (#335: the
+    // separate recognition is not suppressed).
+    assert!(w.diplomacy().recognizes(2, 1));
     let (&id, offer) = w
         .diplomacy()
         .proposals()
@@ -834,4 +835,36 @@ fn an_ai_offer_stays_acceptable_after_its_own_recognition() {
     .unwrap();
     let seen = &w.knowledge(1).unwrap().observed[&2];
     assert!(seen.relations && seen.recognized_by);
+}
+
+#[test]
+fn a_reserved_ai_still_returns_recognition() {
+    // #335: without an offer (openness 0) the AI still recognises a state
+    // that recognises it.
+    let mut w = seed_world(4, Mode::Sandbox, (1936, 1), true);
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+            by: 1,
+            target: 2,
+            recognized: true,
+        }),
+    ))
+    .unwrap();
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness: 0,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 8,
+    })
+    .unwrap();
+    advance(&mut w, 1);
+    assert!(w.diplomacy().recognizes(2, 1));
 }

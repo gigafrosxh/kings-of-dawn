@@ -126,6 +126,32 @@ fn an_identical_open_offer_is_not_sent_twice() {
 }
 
 #[test]
+fn a_recognition_granted_meanwhile_is_fulfilled() {
+    // #336: the proposer recognises the addressee after offering it; the
+    // offer stays acceptable and establishes relations.
+    let mut s = fresh(1936, Mode::Sandbox);
+    let id = propose(&mut s, 1, 2, MUTUAL.to_vec());
+    run(
+        &mut s,
+        C::SetRecognition {
+            by: 1,
+            target: 2,
+            recognized: true,
+        },
+    );
+    run(
+        &mut s,
+        C::Respond {
+            by: 2,
+            proposal: id,
+            accept: true,
+        },
+    );
+    assert!(s.recognizes(1, 2) && s.recognizes(2, 1));
+    assert!(s.relations().values().any(|r| r.relations));
+}
+
+#[test]
 fn acceptance_checks_authority() {
     let mut s = fresh(1936, Mode::Realism);
     let id = propose(&mut s, 1, 2, MUTUAL.to_vec());
