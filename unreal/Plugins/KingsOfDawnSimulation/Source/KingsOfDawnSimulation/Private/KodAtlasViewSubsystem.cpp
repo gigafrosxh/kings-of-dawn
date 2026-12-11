@@ -1021,6 +1021,19 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 					UE_LOG(LogKodSimulation, Warning, TEXT("KodDiplomacyCheck: %s"), What);
 					return false;
 				};
+				// Copies the partner record; false if the view lacks it (#268).
+				auto PartnerOf = [&Diplomacy](uint32 Viewer, uint32 Of, FKodDiplomacyPartner& Out)
+				{
+					const FKodDiplomacyView View = Diplomacy->View(Viewer);
+					const FKodDiplomacyPartner* Found = View.FindPartner(Of);
+					if (Found == nullptr)
+					{
+						return false;
+					}
+					Out = *Found;
+					return true;
+				};
+				FKodDiplomacyPartner Pair;
 				const FKodDiplomacyView Seed = Diplomacy->View(1);
 				const FKodDiplomacyPartner* Two = Seed.FindPartner(2);
 				const FKodDiplomacyPartner* Three = Seed.FindPartner(3);
@@ -1048,7 +1061,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 				FKodDiplomacyTerm Trade;
 				Trade.Kind = EKodTermKind::Trade;
 				uint32 TradeId = 0;
-				if (!Diplomacy->Propose(1, 3, {Trade}, 0, &TradeId) || Diplomacy->View(3).FindPartner(1)->bTradeAgreement)
+				if (!Diplomacy->Propose(1, 3, {Trade}, 0, &TradeId) || !PartnerOf(3, 1, Pair) || Pair.bTradeAgreement)
 				{
 					return Fail(TEXT("offer was binding or rejected"));
 				}
@@ -1056,7 +1069,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 				{
 					return Fail(TEXT("a polity other than the addressee answered"));
 				}
-				if (Diplomacy->Respond(3, TradeId, true) || Diplomacy->View(1).FindPartner(3)->bTradeAgreement)
+				if (Diplomacy->Respond(3, TradeId, true) || !PartnerOf(1, 3, Pair) || Pair.bTradeAgreement)
 				{
 					return Fail(TEXT("trade agreement without relations was accepted"));
 				}
@@ -1068,7 +1081,7 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 				}
 				const FKodDiplomacyView Crisis = Diplomacy->View(1);
 				const FKodDiplomacyPartner* InCrisis = Crisis.FindPartner(3);
-				if (!InCrisis->bRelations || InCrisis->Status != EKodDiplomaticStatus::Crisis || InCrisis->TradeFactor != 300
+				if (!InCrisis || !InCrisis->bRelations || InCrisis->Status != EKodDiplomaticStatus::Crisis || InCrisis->TradeFactor != 300
 					|| InCrisis->TreatyBlock != EKodTreatyBlock::Crisis || Diplomacy->Respond(3, TradeId, true))
 				{
 					return Fail(TEXT("crisis does not limit trade and treaties"));
@@ -1079,7 +1092,11 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 				{
 					return Fail(TEXT("month close failed"));
 				}
-				const FKodDiplomacyPartner After = *Diplomacy->View(1).FindPartner(3);
+				FKodDiplomacyPartner After;
+				if (!PartnerOf(1, 3, After))
+				{
+					return Fail(TEXT("partner 3 missing after month close"));
+				}
 				if (After.Tension != 45 || After.TreatyBlock != EKodTreatyBlock::None || After.TradeFactor != 1000)
 				{
 					return Fail(TEXT("month end did not ease the crisis"));
@@ -1088,8 +1105,8 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 				{
 					return Fail(TEXT("trade agreement could not be concluded"));
 				}
-				const FKodDiplomacyPartner Final = *Diplomacy->View(1).FindPartner(3);
-				if (!Final.bTradeAgreement || Final.TradeFactor != 1200)
+				FKodDiplomacyPartner Final;
+				if (!PartnerOf(1, 3, Final) || !Final.bTradeAgreement || Final.TradeFactor != 1200)
 				{
 					return Fail(TEXT("trade agreement does not raise the trade factor"));
 				}

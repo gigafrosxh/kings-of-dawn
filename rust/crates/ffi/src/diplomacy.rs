@@ -350,9 +350,10 @@ pub unsafe extern "C" fn kod_diplomacy_propose(
             );
             let mut terms = Vec::with_capacity(count);
             for i in 0..count {
-                let side = match sides[i] {
-                    0 => Side::Proposer,
-                    1 => Side::Addressee,
+                // Kinds 1 (relations) and 3 (trade) ignore `side` (#267).
+                let side = match (kinds[i], sides[i]) {
+                    (1 | 3, _) | (_, 0) => Side::Proposer,
+                    (_, 1) => Side::Addressee,
                     _ => return Err(bad("side must be 0 or 1")),
                 };
                 terms.push(match kinds[i] {
