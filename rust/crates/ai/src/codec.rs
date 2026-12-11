@@ -306,7 +306,7 @@ impl Encode for AiWorld {
 
 impl Decode for AiWorld {
     fn decode(input: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let world = Self {
+        let mut world = Self {
             mode: input.get()?,
             period: input.get()?,
             budget: input.get()?,
@@ -319,6 +319,12 @@ impl Decode for AiWorld {
             months: input.get()?,
         };
         world.check().map_err(DecodeError::Invalid)?;
+        // Saves from before #301 may hold last year's plan: the plan is
+        // always the budget of the open year (no-op for newer saves, #308).
+        let polities: Vec<PolityRef> = world.agents.keys().copied().collect();
+        for p in polities {
+            world.sync_plan(p);
+        }
         Ok(world)
     }
 }

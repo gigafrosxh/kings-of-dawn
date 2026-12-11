@@ -554,3 +554,63 @@ fn setup_rejects_unknown_contacts() {
     let bytes = w.to_canonical_bytes();
     assert_eq!(AiWorld::decode(&mut Decoder::new(&bytes)).unwrap(), w);
 }
+
+#[test]
+fn contacts_are_set_up_before_the_first_month() {
+    // #309: add_contacts is a setup step only.
+    let mut w = AiWorld::new(Mode::Realism, (1936, 1)).unwrap();
+    let agent = Agent {
+        control: Control::Ai,
+        traits: Traits {
+            thrift: 50,
+            openness: 50,
+            ambition: 50,
+        },
+        decisions: 3,
+        contacts: BTreeSet::new(),
+    };
+    w.add_polity(1, agent.clone(), 1_000_000_000).unwrap();
+    w.add_polity(2, agent, 1_000_000_000).unwrap();
+    advance(&mut w, 1);
+    assert!(matches!(
+        w.add_contacts(1, &[2].into()),
+        Err(CommandError::Conflict(_))
+    ));
+    assert!(w.agents()[&1].contacts.is_empty());
+}
+
+#[test]
+fn offers_to_unknown_states_are_rejected() {
+    // #307: every addressed state must exist in the AI world.
+    let mut w = seed_world(2, Mode::Realism, (1936, 1), true);
+    let before = w.to_canonical_bytes();
+    let offer = |to| {
+        act(
+            1,
+            PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+                by: 1,
+                to,
+                terms: vec![Term::EstablishRelations],
+                counters: None,
+            }),
+        )
+    };
+    assert!(matches!(
+        w.execute(&offer(999)),
+        Err(CommandError::UnknownTarget(_))
+    ));
+    let recognize = act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+            by: 1,
+            target: 999,
+            recognized: true,
+        }),
+    );
+    assert!(matches!(
+        w.execute(&recognize),
+        Err(CommandError::UnknownTarget(_))
+    ));
+    assert_eq!(w.to_canonical_bytes(), before);
+    w.execute(&offer(2)).unwrap();
+}
