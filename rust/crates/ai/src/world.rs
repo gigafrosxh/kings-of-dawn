@@ -189,6 +189,9 @@ impl AiWorld {
         polity: PolityRef,
         contacts: &BTreeSet<PolityRef>,
     ) -> Result<(), CommandError> {
+        if self.months > 0 {
+            return Err(conflict("contacts are set up before the first month close"));
+        }
         if !self.agents.contains_key(&polity) {
             return Err(CommandError::UnknownTarget(format!("polity {polity}")));
         }
@@ -332,7 +335,31 @@ impl AiWorld {
                 }
                 self.budget.validate(b)
             }
-            PolityCommand::Diplomacy(d) => self.diplomacy.validate(d),
+            PolityCommand::Diplomacy(d) => {
+                // The diplomacy core accepts any polity id; in the AI world
+                // every addressed state must exist (#307).
+                let target = match d {
+                    DiplomacyCommand::SetRecognition { target, .. } => Some(*target),
+                    DiplomacyCommand::SeverRelations { partner, .. } => Some(*partner),
+                    DiplomacyCommand::OpenEmbassy { host, .. } => Some(*host),
+                    DiplomacyCommand::CloseEmbassy { sender, host, .. } => {
+                        if self.agents.contains_key(sender) {
+                            Some(*host)
+                        } else {
+                            Some(*sender)
+                        }
+                    }
+                    DiplomacyCommand::RaiseDispute { against, .. } => Some(*against),
+                    DiplomacyCommand::Propose { to, .. } => Some(*to),
+                    _ => None,
+                };
+                if let Some(t) = target
+                    && !self.agents.contains_key(&t)
+                {
+                    return Err(CommandError::UnknownTarget(format!("state {t}")));
+                }
+                self.diplomacy.validate(d)
+            }
         }
     }
 
@@ -1309,6 +1336,35 @@ mod tests {
             openness: 50,
             ambition: 0,
         }
+    }
+
+    #[test]
+    fn loading_drops_a_stale_plan() {
+        use kod_core::{Decode, Encode};
+        // #308: a save from before #301 may hold last year's plan.
+        let mut w = seed_world(4, Mode::Realism, (1936, 1), true);
+        for _ in 0..12 {
+            let period = w.period;
+            w.execute(&AiCommand::AdvanceMonth { period }).unwrap();
+        }
+        let current = w.plans.clone();
+        let stale = Plan {
+            year: 1936,
+            spending: BTreeMap::new(),
+            borrowing: 0,
+        };
+        w.plans.insert(1, stale);
+        let bytes = w.to_canonical_bytes();
+        let loaded = AiWorld::decode(&mut kod_core::Decoder::new(&bytes)).unwrap();
+        assert_eq!(loaded.plans, current);
+        // Newer saves load unchanged.
+        let mut clean = w.clone();
+        clean.plans = current;
+        let bytes = clean.to_canonical_bytes();
+        assert_eq!(
+            AiWorld::decode(&mut kod_core::Decoder::new(&bytes)).unwrap(),
+            clean
+        );
     }
 
     #[test]
