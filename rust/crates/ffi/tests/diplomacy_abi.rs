@@ -357,3 +357,35 @@ fn save_round_trips_and_rejects_corruption() {
     );
     assert!(h.is_null());
 }
+
+#[test]
+fn side_is_ignored_for_relations_and_trade() {
+    // #267: the header documents `side` as ignored by kinds 1 and 3.
+    let d = Dip::create(0, 1936);
+    let (id, code) = d.propose(1, 2, &[(1, 255, 0), (3, 255, 0)], 0);
+    assert_eq!(code, 0);
+    assert!(id > 0);
+    assert!(d.view(1).contains(r#"{"kind":"relations"}"#));
+    // Kinds that use `side` still reject values other than 0 and 1.
+    let kinds = [0u8];
+    let sides = [255u8];
+    let regions = [0u32];
+    let mut code = u32::MAX;
+    assert_eq!(
+        unsafe {
+            kod_diplomacy_propose(
+                d.0,
+                1,
+                2,
+                kinds.as_ptr(),
+                sides.as_ptr(),
+                regions.as_ptr(),
+                1,
+                0,
+                ptr::null_mut(),
+                &mut code,
+            )
+        },
+        KodStatus::InvalidArgument
+    );
+}
