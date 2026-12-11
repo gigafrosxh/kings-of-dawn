@@ -251,6 +251,22 @@ bool FKodDiplomacyUiTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("draft cleared for other polity"), SendAfter.IsValid() && !SendAfter->IsEnabled());
 	Polities->SetActive(Me);
 
+	// #275: "Abkommen" prepares a sendable treaty draft with the trade agreement.
+	Panel->SetDiplomacyTab(0);
+	if (!Click(TEXT("Abkommen")))
+	{
+		return false;
+	}
+	const TSharedPtr<SButton> SendTreaty = KodDiplomacyButton(Panel, TEXT("Angebot senden"));
+	TestTrue(TEXT("treaty draft sendable"), SendTreaty.IsValid() && SendTreaty->IsEnabled());
+	Panel->SetDiplomacyTab(0);
+
+	// #274: the embassy term names the accreditation.
+	FKodDiplomacyTerm Accredit;
+	Accredit.Kind = EKodTermKind::Embassy;
+	Accredit.Side = EKodTermSide::Proposer;
+	TestEqual(TEXT("accreditation text"), FKodDiplomacyRegistry::TermText(Accredit, 1, 2).ToString(), FString(TEXT("Staat 2 akkreditiert eine Botschaft von Staat 1")));
+
 	// Realism before 1500: no permanent embassies; the panel says when they come.
 	const auto Early = MakeShared<FKodDiplomacyRegistry>();
 	TestTrue(TEXT("early registry"), Early->Create(1450));
