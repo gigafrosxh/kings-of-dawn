@@ -437,9 +437,9 @@ FText FKodDiplomacyRegistry::TermText(const FKodDiplomacyTerm& Term, uint32 From
 	{
 	case EKodTermKind::Recognize: return FText::Format(LOCTEXT("TermRecognize", "Staat {0} erkennt Staat {1} an"), Actor, Other);
 	case EKodTermKind::Relations: return LOCTEXT("TermRelations", "Diplomatische Beziehungen aufnehmen");
-	case EKodTermKind::Embassy: return FText::Format(LOCTEXT("TermEmbassy", "Botschaft von Staat {0} bei Staat {1}"), Actor, Other);
+	case EKodTermKind::Embassy: return FText::Format(LOCTEXT("TermEmbassy", "Staat {1} akkreditiert eine Botschaft von Staat {0}"), Actor, Other);
 	case EKodTermKind::Trade: return LOCTEXT("TermTrade", "Handelsabkommen");
-	default: return FText::Format(LOCTEXT("TermDropClaim", "Staat {0} verzichtet auf Region {1}"), Actor, Term.Region);
+	default: return FText::Format(LOCTEXT("TermDropClaim", "Staat {0} verzichtet auf Region {1}"), Actor, FText::FromString(FString::Printf(TEXT("%u"), Term.Region)));
 	}
 }
 

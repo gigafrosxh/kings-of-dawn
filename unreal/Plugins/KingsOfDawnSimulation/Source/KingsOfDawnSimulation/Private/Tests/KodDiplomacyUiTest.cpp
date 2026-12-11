@@ -233,12 +233,51 @@ bool FKodDiplomacyUiTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("envoy shown"), Has(TEXT("Seit Januar 1936 · Gesandter 42")) || Has(TEXT("Gesandter 42")));
 	TestTrue(TEXT("close button"), KodDiplomacyButton(Panel, TEXT("Botschaft schließen")).IsValid());
 
+	// #273: region IDs above the int32 range are shown unsigned.
+	TestTrue(TEXT("large region claim"), Diplomacy->RaiseDispute(Neighbour, Me, 2147483648u));
+	Panel->SetDiplomacyTab(0);
+	TestTrue(TEXT("large region shown unsigned"), Has(TEXT("8, 2147483648")));
+
+	// #271: the draft belongs to the active polity; switching it starts a fresh draft.
+	if (!Click(TEXT("Handel")))
+	{
+		return false;
+	}
+	const TSharedPtr<SButton> SendBefore = KodDiplomacyButton(Panel, TEXT("Angebot senden"));
+	TestTrue(TEXT("trade draft sendable"), SendBefore.IsValid() && SendBefore->IsEnabled());
+	Polities->SetActive(Neighbour);
+	Panel->SetDiplomacyTab(1);
+	const TSharedPtr<SButton> SendAfter = KodDiplomacyButton(Panel, TEXT("Angebot senden"));
+	TestTrue(TEXT("draft cleared for other polity"), SendAfter.IsValid() && !SendAfter->IsEnabled());
+	Polities->SetActive(Me);
+
+	// #275: "Abkommen" prepares a sendable treaty draft with the trade agreement.
+	Panel->SetDiplomacyTab(0);
+	if (!Click(TEXT("Abkommen")))
+	{
+		return false;
+	}
+	const TSharedPtr<SButton> SendTreaty = KodDiplomacyButton(Panel, TEXT("Angebot senden"));
+	TestTrue(TEXT("treaty draft sendable"), SendTreaty.IsValid() && SendTreaty->IsEnabled());
+	Panel->SetDiplomacyTab(0);
+
+	// #274: the embassy term names the accreditation.
+	FKodDiplomacyTerm Accredit;
+	Accredit.Kind = EKodTermKind::Embassy;
+	Accredit.Side = EKodTermSide::Proposer;
+	TestEqual(TEXT("accreditation text"), FKodDiplomacyRegistry::TermText(Accredit, 1, 2).ToString(), FString(TEXT("Staat 2 akkreditiert eine Botschaft von Staat 1")));
+
 	// Realism before 1500: no permanent embassies; the panel says when they come.
 	const auto Early = MakeShared<FKodDiplomacyRegistry>();
 	TestTrue(TEXT("early registry"), Early->Create(1450));
 	VM->SetDiplomacyRegistry(Early);
 	Panel->SetDiplomacyTab(2);
 	TestTrue(TEXT("epoch note"), Has(TEXT("Ständige Botschaften: verfügbar ab 1500")));
+	// #280: the quick action cannot draft accreditations before the epoch either.
+	Panel->SetDiplomacyTab(0);
+	const TSharedPtr<SButton> EarlyEmbassy = KodDiplomacyButton(Panel, TEXT("Botschaft"));
+	TestTrue(TEXT("embassy quick action locked before 1500"), EarlyEmbassy.IsValid() && !EarlyEmbassy->IsEnabled());
+	TestTrue(TEXT("trade quick action still available"), Click(TEXT("Handel")));
 
 	Panel->SetDiplomacyOpen(false);
 	TestFalse(TEXT("panel closed"), Panel->IsDiplomacyOpen());

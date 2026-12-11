@@ -6317,6 +6317,13 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 	const uint32 Me = Polity ? Polity->Id : 0;
 	const FKodDiplomacyView Data = VM.GetDiplomacyRegistry()->View(Me);
 	DipTab = FMath::Min<uint8>(DipTab, 2);
+	if (DipDraftOwner != Me)
+	{
+		DipDraftOwner = Me;
+		DipDraft = 0;
+		DipClaims.Reset();
+		DipInputError = FText::GetEmpty();
+	}
 	const TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
 	auto WithRegistry = [this, Weak](TFunction<void(FKodDiplomacyRegistry&)> Command)
 	{
@@ -6445,7 +6452,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 			TArray<FString> Parts;
 			for (const uint32 Region : Claim.Regions)
 			{
-				Parts.Add(FString::FromInt(static_cast<int32>(Region)));
+				Parts.Add(FString::Printf(TEXT("%u"), Region));
 			}
 			return FText::FromString(FString::Join(Parts, TEXT(", ")));
 		};
@@ -6464,8 +6471,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 		auto Preset = [this](uint32 Bits) { return [this, Bits]() { DipDraft = Bits; DipClaims.Reset(); SetDiplomacyTab(1); }; };
 		Quick->AddSlot(0, 0)[MakeButton(LOCTEXT("DipTalk", "Gespräch"), Preset((R.bRelations ? 0u : 1u) | (R.bRecognizes ? 0u : 2u) | (R.bRecognizedBy ? 0u : 4u)))];
 		Quick->AddSlot(1, 0)[MakeButton(LOCTEXT("DipTradeBtn", "Handel"), Preset(32))];
-		Quick->AddSlot(2, 0)[MakeButton(LOCTEXT("DipEmbassyBtn", "Botschaft"), Preset((R.bAccreditedOut ? 0u : 8u) | (R.bAccreditedIn ? 0u : 16u)))];
-		Quick->AddSlot(3, 0)[MakeButton(LOCTEXT("DipTreatyBtn", "Abkommen"), Preset(0))];
+		// Accreditations only once permanent embassies exist, as in the negotiations tab (#280).
+		Quick->AddSlot(2, 0)[MakeButton(LOCTEXT("DipEmbassyBtn", "Botschaft"), Preset((R.bAccreditedOut ? 0u : 8u) | (R.bAccreditedIn ? 0u : 16u)), false, Data.bEmbassiesAvailable)];
+		// "Abkommen": a full treaty draft, the missing preconditions plus the trade agreement (#275).
+		Quick->AddSlot(3, 0)[MakeButton(LOCTEXT("DipTreatyBtn", "Abkommen"), Preset((R.bRelations ? 0u : 1u) | (R.bRecognizes ? 0u : 2u) | (R.bRecognizedBy ? 0u : 4u) | (R.bTradeAgreement ? 0u : 32u)))];
 		const TSharedRef<SVerticalBox> Actions = SNew(SVerticalBox);
 		Actions->AddSlot().AutoHeight()[Quick];
 		const bool bRecognizes = R.bRecognizes;
@@ -6545,7 +6554,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 			for (const uint32 Region : Claim.Regions)
 			{
 				const uint64 Key = (ClaimSide << 32) | Region;
-				Draft->AddSlot().AutoHeight().Padding(2.f)[MakeButton(FText::Format(Format, FText::AsNumber(Region)), [this, Key]()
+				Draft->AddSlot().AutoHeight().Padding(2.f)[MakeButton(FText::Format(Format, FText::FromString(FString::Printf(TEXT("%u"), Region))), [this, Key]()
 				{
 					if (DipClaims.Remove(Key) == 0)
 					{

@@ -696,6 +696,23 @@ fn demands_ask_only_the_addressee() {
 }
 
 #[test]
+fn accreditation_is_given_by_the_host() {
+    // #278: an embassy of the proposer needs the addressee's accreditation.
+    assert!(
+        Term::Embassy {
+            side: Side::Proposer
+        }
+        .addressee_only()
+    );
+    assert!(
+        !Term::Embassy {
+            side: Side::Addressee
+        }
+        .addressee_only()
+    );
+}
+
+#[test]
 fn dispute_events_report_the_pair_tension() {
     // #265: the undirected event carries the same tension as the pair view.
     fn dispute_tension(events: &[DiplomacyEvent]) -> u8 {
