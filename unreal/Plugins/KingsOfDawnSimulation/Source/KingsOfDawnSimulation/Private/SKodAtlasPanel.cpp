@@ -6448,7 +6448,8 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 		auto Preset = [this](uint32 Bits) { return [this, Bits]() { DipDraft = Bits; DipClaims.Reset(); SetDiplomacyTab(1); }; };
 		Quick->AddSlot(0, 0)[MakeButton(LOCTEXT("DipTalk", "Gespräch"), Preset((R.bRelations ? 0u : 1u) | (R.bRecognizes ? 0u : 2u) | (R.bRecognizedBy ? 0u : 4u)))];
 		Quick->AddSlot(1, 0)[MakeButton(LOCTEXT("DipTradeBtn", "Handel"), Preset(32))];
-		Quick->AddSlot(2, 0)[MakeButton(LOCTEXT("DipEmbassyBtn", "Botschaft"), Preset((R.bAccreditedOut ? 0u : 8u) | (R.bAccreditedIn ? 0u : 16u)))];
+		// Accreditations only once permanent embassies exist, as in the negotiations tab (#280).
+		Quick->AddSlot(2, 0)[MakeButton(LOCTEXT("DipEmbassyBtn", "Botschaft"), Preset((R.bAccreditedOut ? 0u : 8u) | (R.bAccreditedIn ? 0u : 16u)), false, Data.bEmbassiesAvailable)];
 		// "Abkommen": a full treaty draft, the missing preconditions plus the trade agreement (#275).
 		Quick->AddSlot(3, 0)[MakeButton(LOCTEXT("DipTreatyBtn", "Abkommen"), Preset((R.bRelations ? 0u : 1u) | (R.bRecognizes ? 0u : 2u) | (R.bRecognizedBy ? 0u : 4u) | (R.bTradeAgreement ? 0u : 32u)))];
 		const TSharedRef<SVerticalBox> Actions = SNew(SVerticalBox);
