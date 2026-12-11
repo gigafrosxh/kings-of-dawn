@@ -309,7 +309,7 @@ impl Encode for AiWorld {
 
 impl Decode for AiWorld {
     fn decode(input: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let mut world = Self {
+        let world = Self {
             mode: input.get()?,
             period: input.get()?,
             budget: input.get()?,
@@ -322,15 +322,8 @@ impl Decode for AiWorld {
             months: input.get()?,
         };
         world.check().map_err(DecodeError::Invalid)?;
-        // Saves from before #301 may hold last year's plan: the plan is
-        // always the budget of the open year (no-op for newer saves, #308).
-        let polities: Vec<PolityRef> = world.agents.keys().copied().collect();
-        for p in polities {
-            world.sync_plan(p);
-            // Saves from before #316/#319 may hold knowledge older than the
-            // last diplomacy command (no-op for newer saves, #320).
-            world.observe(p);
-        }
+        // Decoding never changes the state, so a save's state hash always
+        // matches (#323); older schemas are refreshed by `AiDomain::migrate`.
         Ok(world)
     }
 }

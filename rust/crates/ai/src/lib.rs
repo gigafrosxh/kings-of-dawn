@@ -36,7 +36,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kod_budget::{BudgetCommand, BudgetEvent, BudgetState, Currency, Money};
-use kod_core::{ActorId, CommandError, Domain, TickContext};
+use kod_core::{ActorId, CommandError, Decode, DecodeError, Domain, TickContext};
 use kod_diplomacy::{DiplomacyCommand, DiplomacyEvent, DiplomacyState};
 
 pub use kod_diplomacy::Mode;
@@ -400,12 +400,24 @@ pub struct AiDomain;
 
 impl Domain for AiDomain {
     const SCHEMA_ID: &'static str = "kod.ai";
-    const SCHEMA_VERSION: u32 = 1;
+    /// Schema 2 (v0.19.9): same layout as 1; schema-1 saves are refreshed
+    /// on load (plan = budget of the open year, knowledge re-observed;
+    /// #308, #320, #323, #325).
+    const SCHEMA_VERSION: u32 = 2;
     type State = AiWorld;
     type Command = AiCommand;
     type Event = AiEvent;
     type Query = AiQuery;
     type Answer = AiAnswer;
+
+    fn migrate(from_version: u32, payload: &[u8]) -> Result<AiWorld, DecodeError> {
+        if from_version != 1 {
+            return Err(DecodeError::Invalid("no migration path for schema version"));
+        }
+        let mut world = AiWorld::from_canonical_bytes(payload)?;
+        world.refresh();
+        Ok(world)
+    }
 
     fn validate(state: &AiWorld, actor: ActorId, c: &AiCommand) -> Result<(), CommandError> {
         if actor != ActorId::SYSTEM && matches!(c, AiCommand::AdvanceMonth { .. }) {

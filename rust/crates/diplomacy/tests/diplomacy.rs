@@ -82,6 +82,38 @@ fn an_identical_open_offer_is_not_sent_twice() {
     // Other terms or the other direction remain possible.
     propose(&mut s, 1, 2, vec![Term::TradeAgreement]);
     propose(&mut s, 2, 1, vec![Term::EstablishRelations]);
+    // #324: the order of the terms does not matter.
+    propose(&mut s, 3, 4, MUTUAL.to_vec());
+    let mut reversed = MUTUAL.to_vec();
+    reversed.reverse();
+    let reordered = C::Propose {
+        by: 3,
+        to: 4,
+        terms: reversed,
+        counters: None,
+    };
+    assert!(matches!(
+        check(&s, &reordered),
+        Err(CommandError::Conflict(_))
+    ));
+    // An open counter-offer is not repeated as a plain offer either.
+    let offer = propose(&mut s, 5, 6, vec![Term::TradeAgreement]);
+    run(
+        &mut s,
+        C::Propose {
+            by: 6,
+            to: 5,
+            terms: vec![Term::EstablishRelations],
+            counters: Some(offer),
+        },
+    );
+    let repeat = C::Propose {
+        by: 6,
+        to: 5,
+        terms: vec![Term::EstablishRelations],
+        counters: None,
+    };
+    assert!(matches!(check(&s, &repeat), Err(CommandError::Conflict(_))));
     // Once the first is answered, the same offer may be made again.
     run(
         &mut s,

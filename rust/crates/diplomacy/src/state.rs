@@ -307,16 +307,20 @@ impl DiplomacyState {
                         return Err(conflict("proposal is not open"));
                     }
                 }
-                // An identical open offer is not sent twice (#321).
-                if counters.is_none()
-                    && self.proposals.values().any(|p| {
-                        p.status == ProposalStatus::Open
-                            && p.from == *by
-                            && p.to == *to
-                            && p.counters.is_none()
-                            && p.terms == *terms
-                    })
-                {
+                // An offer with the same terms (in any order) is not sent
+                // twice while one is open (#321, #324).
+                let sorted = |t: &[Term]| {
+                    let mut t = t.to_vec();
+                    t.sort();
+                    t
+                };
+                let wanted = sorted(terms);
+                if self.proposals.values().any(|p| {
+                    p.status == ProposalStatus::Open
+                        && p.from == *by
+                        && p.to == *to
+                        && sorted(&p.terms) == wanted
+                }) {
                     return Err(conflict("the same offer is already open"));
                 }
                 if self.next_proposal == ProposalId::MAX {
