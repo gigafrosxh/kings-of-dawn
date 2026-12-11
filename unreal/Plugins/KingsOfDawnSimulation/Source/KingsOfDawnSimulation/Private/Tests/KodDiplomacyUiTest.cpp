@@ -273,6 +273,11 @@ bool FKodDiplomacyUiTest::RunTest(const FString& Parameters)
 	VM->SetDiplomacyRegistry(Early);
 	Panel->SetDiplomacyTab(2);
 	TestTrue(TEXT("epoch note"), Has(TEXT("Ständige Botschaften: verfügbar ab 1500")));
+	// #280: the quick action cannot draft accreditations before the epoch either.
+	Panel->SetDiplomacyTab(0);
+	const TSharedPtr<SButton> EarlyEmbassy = KodDiplomacyButton(Panel, TEXT("Botschaft"));
+	TestTrue(TEXT("embassy quick action locked before 1500"), EarlyEmbassy.IsValid() && !EarlyEmbassy->IsEnabled());
+	TestTrue(TEXT("trade quick action still available"), Click(TEXT("Handel")));
 
 	Panel->SetDiplomacyOpen(false);
 	TestFalse(TEXT("panel closed"), Panel->IsDiplomacyOpen());

@@ -219,6 +219,9 @@ impl DiplomacyState {
             // month close (#262).
             let expired = p.status == ProposalStatus::Open
                 && months_between(p.created, self.period) >= i64::from(PROPOSAL_MONTHS);
+            // An expired proposal reached its deadline at a month close (#279).
+            let expired_early = p.status == ProposalStatus::Expired
+                && months_between(p.created, self.period) < i64::from(PROPOSAL_MONTHS);
             // A countered proposal has exactly one counter-offer (#263).
             let duplicate_counter = p.counters.is_some_and(|c| {
                 self.proposals
@@ -227,6 +230,7 @@ impl DiplomacyState {
             });
             if id == 0
                 || expired
+                || expired_early
                 || duplicate_counter
                 || counter_missing
                 || id >= self.next_proposal
@@ -332,6 +336,17 @@ mod tests {
         closed.period = (1936, 7);
         closed.proposals.get_mut(&3).unwrap().status = ProposalStatus::Expired;
         assert!(decodes(&closed));
+    }
+
+    #[test]
+    fn proposals_cannot_expire_before_their_deadline() {
+        // #279: the seed offer of January 1936 expires at the close of June.
+        for month in 1..=6 {
+            assert!(rejects(|s| {
+                s.period = (1936, month);
+                s.proposals.get_mut(&3).unwrap().status = ProposalStatus::Expired;
+            }));
+        }
     }
 
     #[test]
