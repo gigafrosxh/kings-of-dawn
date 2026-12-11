@@ -126,6 +126,11 @@ impl AiWorld {
         {
             return Err(invalid("agent"));
         }
+        // Contacts must exist, so every set-up world saves and loads; later
+        // polities join through `add_contacts` (#302).
+        if agent.contacts.iter().any(|c| !self.agents.contains_key(c)) {
+            return Err(CommandError::UnknownTarget("contact".to_owned()));
+        }
         if !(1..=kod_budget::MAX_AMOUNT / 1_000).contains(&output) {
             return Err(invalid("output"));
         }
@@ -174,6 +179,28 @@ impl AiWorld {
             self.observe_fiscal(polity, false);
             self.observe(polity);
         }
+        Ok(())
+    }
+
+    /// Setup: adds known `contacts` to an added polity (before the first
+    /// month close). The agent observes them at once.
+    pub fn add_contacts(
+        &mut self,
+        polity: PolityRef,
+        contacts: &BTreeSet<PolityRef>,
+    ) -> Result<(), CommandError> {
+        if !self.agents.contains_key(&polity) {
+            return Err(CommandError::UnknownTarget(format!("polity {polity}")));
+        }
+        if contacts.contains(&polity) || contacts.iter().any(|c| !self.agents.contains_key(c)) {
+            return Err(invalid("contacts"));
+        }
+        self.agents
+            .get_mut(&polity)
+            .expect("checked")
+            .contacts
+            .extend(contacts.iter().copied());
+        self.observe(polity);
         Ok(())
     }
 
@@ -403,6 +430,7 @@ impl AiWorld {
                 self.apply_act(command, events);
                 if matches!(command, PolityCommand::Budget(_)) {
                     self.observe_fiscal(*polity, false);
+                    self.sync_plan(*polity);
                 }
                 self.observe(*polity);
             }
@@ -453,6 +481,7 @@ impl AiWorld {
                     self.fiscal_turn(polity, events);
                 } else {
                     self.observe_fiscal(polity, true);
+                    self.sync_plan(polity);
                 }
             }
         }
@@ -573,15 +602,8 @@ impl AiWorld {
         fiscal.output = self.economy.get(&polity).map_or(0, |e| e.output);
         if year_end {
             let year = self.period.0 - 1;
-            // Taxes for last year are collected (and booked) this January (#288).
-            fiscal.revenue = TaxKind::ALL
-                .iter()
-                .map(|k| {
-                    -self
-                        .budget
-                        .flow(polity, CURRENCY, AccountKind::Tax(*k), year + 1)
-                })
-                .sum();
+            // Taxes of last year's tax year, whenever they were booked (#288, #298).
+            fiscal.revenue = self.tax_revenue(polity, year);
             fiscal.spending = Category::ALL
                 .iter()
                 .map(|c| {
@@ -596,17 +618,60 @@ impl AiWorld {
     }
 
     /// Taxes due for `year` from its bases and the current rules, at the
-    /// enforcement rate the fiscal turn collects with.
+    /// enforcement rate the fiscal turn collects with, rounded per tax kind
+    /// like the collection (#300).
     fn expected_revenue(&self, polity: PolityRef, year: i32) -> Money {
         let due: i128 = TaxKind::ALL
             .iter()
             .filter_map(|kind| {
                 let rule = self.budget.rules.get(&(polity, *kind))?;
                 let base = self.budget.bases.get(&((polity, *kind), year))?;
-                Some(i128::from(rule.due(*base)))
+                Some(i128::from(rule.due(*base)) * i128::from(ENFORCEMENT) / 100)
             })
             .sum();
-        i64::try_from(due * i128::from(ENFORCEMENT) / 100).unwrap_or(Money::MAX)
+        i64::try_from(due).unwrap_or(Money::MAX)
+    }
+
+    /// Taxes collected for tax `year` (net of reversals), whatever year
+    /// they were booked in.
+    fn tax_revenue(&self, polity: PolityRef, year: i32) -> Money {
+        let memo = format!("Steuern {year}");
+        let ids: BTreeSet<kod_budget::EntryId> = self
+            .budget
+            .entries(polity, CURRENCY)
+            .filter(|e| e.source == kod_budget::EntrySource::Tax && e.memo == memo)
+            .map(|e| e.id)
+            .collect();
+        let net: i128 = self
+            .budget
+            .entries(polity, CURRENCY)
+            .filter(|e| ids.contains(&e.id) || e.reverses.is_some_and(|r| ids.contains(&r)))
+            .map(|e| {
+                TaxKind::ALL
+                    .iter()
+                    .map(|k| -e.net(AccountKind::Tax(*k)))
+                    .sum::<i128>()
+            })
+            .sum();
+        i64::try_from(net).unwrap_or(if net < 0 { Money::MIN } else { Money::MAX })
+    }
+
+    /// The plan in view mirrors the budget the core holds for the open year
+    /// (#290, #301).
+    pub(crate) fn sync_plan(&mut self, polity: PolityRef) {
+        let year = self.period.0;
+        if let Some(b) = self.budget.budgets.get(&((polity, CURRENCY), year)) {
+            self.plans.insert(
+                polity,
+                Plan {
+                    year,
+                    spending: b.spending.clone(),
+                    borrowing: b.borrowing,
+                },
+            );
+        } else {
+            self.plans.remove(&polity);
+        }
     }
 
     fn record(&mut self, d: Decision, events: &mut Vec<AiEvent>) {
@@ -1056,7 +1121,11 @@ pub(crate) fn priorities(
     let solvency = if f.arrears > 0 {
         100
     } else {
-        (60 - cash_months * 4).max(0) + debt_pct + i64::from(t.thrift) / 4
+        // Saturating: extreme sandbox debt must not overflow (#304).
+        (60 - cash_months.min(15) * 4)
+            .max(0)
+            .saturating_add(debt_pct)
+            .saturating_add(i64::from(t.thrift) / 4)
     };
     let missing_trade = observed
         .values()
@@ -1099,9 +1168,10 @@ pub(crate) fn plan_budget(t: &Traits, k: &Knowledge, expected: Money, debt_servi
     } else {
         0
     };
-    // A share of the expected taxes, at most the cash left after debt service (#289).
+    // A share of the expected taxes, at most the cash left after debt
+    // service (#289, #299).
     let room = (f.cash - debt_service).max(0);
-    let total = bp(expected.max(0).min(room), ratio) + borrowing;
+    let total = bp(expected.max(0), ratio).min(room) + borrowing;
     let weights: [(Category, i64); 7] = [
         (Category::Administration, 2_500),
         (Category::Military, 500 + security * 30),
@@ -1188,6 +1258,7 @@ pub fn seed_fixture() -> AiWorld {
 pub fn seed_world(n: u32, mode: Mode, start: Period, player: bool) -> AiWorld {
     let mut w = AiWorld::new(mode, start).expect("valid start");
     let n = n.clamp(2, MAX_AGENTS as u32);
+    let mut pending = Vec::new();
     for id in 1..=n {
         let contacts: BTreeSet<PolityRef> = [1, 2, n - 1, n - 2]
             .iter()
@@ -1209,8 +1280,62 @@ pub fn seed_world(n: u32, mode: Mode, start: Period, player: bool) -> AiWorld {
             decisions: 3,
             contacts,
         };
-        w.add_polity(id, agent, 1_000_000_000 + i64::from(id) * 50_000_000)
-            .expect("seed polity");
+        let (known, later): (BTreeSet<PolityRef>, BTreeSet<PolityRef>) =
+            agent.contacts.iter().copied().partition(|q| *q < id);
+        pending.push((id, later));
+        w.add_polity(
+            id,
+            Agent {
+                contacts: known,
+                ..agent
+            },
+            1_000_000_000 + i64::from(id) * 50_000_000,
+        )
+        .expect("seed polity");
+    }
+    for (id, later) in pending {
+        w.add_contacts(id, &later).expect("seed contacts");
     }
     w
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn traits(thrift: u8) -> Traits {
+        Traits {
+            thrift,
+            openness: 50,
+            ambition: 0,
+        }
+    }
+
+    #[test]
+    fn the_cash_limit_applies_after_the_spending_ratio() {
+        // #299: expected taxes 100, cash 80, ratio 90 %: min(90, 80) = 80.
+        let mut k = Knowledge::default();
+        k.fiscal.cash = 80;
+        k.fiscal.output = 1_000_000;
+        let plan = plan_budget(&traits(0), &k, 100, 0);
+        assert_eq!(plan.borrowing, 0);
+        assert_eq!(plan.spending.values().sum::<Money>(), 80);
+        // With enough cash the ratio decides.
+        k.fiscal.cash = 1_000;
+        let plan = plan_budget(&traits(0), &k, 100, 0);
+        assert_eq!(plan.spending.values().sum::<Money>(), 90);
+    }
+
+    #[test]
+    fn extreme_debt_does_not_overflow_the_priorities() {
+        // #304: saturated debt ratio and cash reach.
+        let f = FiscalView {
+            cash: Money::MAX,
+            debt: Money::MAX,
+            output: 1,
+            ..FiscalView::default()
+        };
+        let p = priorities(&traits(100), &f, &BTreeMap::new());
+        assert_eq!(p[Goal::Solvency.index()], 100);
+    }
 }
