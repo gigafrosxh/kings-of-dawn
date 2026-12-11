@@ -307,6 +307,18 @@ impl DiplomacyState {
                         return Err(conflict("proposal is not open"));
                     }
                 }
+                // An identical open offer is not sent twice (#321).
+                if counters.is_none()
+                    && self.proposals.values().any(|p| {
+                        p.status == ProposalStatus::Open
+                            && p.from == *by
+                            && p.to == *to
+                            && p.counters.is_none()
+                            && p.terms == *terms
+                    })
+                {
+                    return Err(conflict("the same offer is already open"));
+                }
                 if self.next_proposal == ProposalId::MAX {
                     return Err(conflict("proposal IDs exhausted"));
                 }

@@ -327,6 +327,9 @@ impl Decode for AiWorld {
         let polities: Vec<PolityRef> = world.agents.keys().copied().collect();
         for p in polities {
             world.sync_plan(p);
+            // Saves from before #316/#319 may hold knowledge older than the
+            // last diplomacy command (no-op for newer saves, #320).
+            world.observe(p);
         }
         Ok(world)
     }

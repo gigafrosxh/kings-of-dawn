@@ -37,6 +37,7 @@ namespace
 			{TEXT("months"), LOCTEXT("Months", "Es lassen sich 1 bis 1200 Monate auf einmal simulieren.")},
 			{TEXT("diplomatic relations"), LOCTEXT("Relations", "Dafür sind diplomatische Beziehungen nötig.")},
 			{TEXT("not open"), LOCTEXT("NotOpen", "Das Angebot ist nicht mehr offen.")},
+			{TEXT("already open"), LOCTEXT("AlreadyOpen", "Dieses Angebot ist bereits offen.")},
 			{TEXT("already"), LOCTEXT("Already", "Diese Vereinbarung besteht bereits.")},
 		};
 		for (const FRule& Rule : Rules)
