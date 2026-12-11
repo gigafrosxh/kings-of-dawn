@@ -496,14 +496,14 @@ impl DiplomacyState {
                         return Err(conflict("no such claim"));
                     };
                     d.regions.remove(i);
-                    let tension = if d.regions.is_empty() {
+                    if d.regions.is_empty() {
                         self.disputes.remove(&(claimant, against));
-                        0
                     } else {
                         d.tension = d.tension.saturating_sub(20);
-                        d.tension
-                    };
+                    }
+                    // Undirected event: report the pair tension (#265).
                     let (a, b) = key(claimant, against);
+                    let tension = self.tension(a, b);
                     events.push(DiplomacyEvent::DisputeChanged { a, b, tension });
                     self.change_opinion(claimant, against, 10, events);
                 }
@@ -590,8 +590,9 @@ impl DiplomacyState {
                 let at = d.regions.binary_search(region).unwrap_or_else(|i| i);
                 d.regions.insert(at, *region);
                 d.tension = d.tension.saturating_add(25).min(MAX_TENSION);
-                let tension = d.tension;
+                // Undirected event: report the pair tension (#265).
                 let (a, b) = key(*by, *against);
+                let tension = self.tension(a, b);
                 events.push(DiplomacyEvent::DisputeChanged { a, b, tension });
                 self.change_opinion(*by, *against, -15, events);
             }

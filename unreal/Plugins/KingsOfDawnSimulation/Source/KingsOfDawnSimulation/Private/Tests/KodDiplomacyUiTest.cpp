@@ -174,6 +174,30 @@ bool FKodDiplomacyUiTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("trade agreement ended"), Diplomacy->View(Me).FindPartner(Neighbour)->bTradeAgreement);
 	TestTrue(TEXT("claims shown"), Has(TEXT("7, 8")));
 
+	// #266: a waiver in the draft disappears once its claim is settled elsewhere.
+	Panel->SetDiplomacyTab(1);
+	if (!Click(TEXT("Partner verzichtet auf Region 7")) || !Click(TEXT("Partner verzichtet auf Region 8")))
+	{
+		return false;
+	}
+	FKodDiplomacyTerm Settle;
+	Settle.Kind = EKodTermKind::DropClaim;
+	Settle.Side = EKodTermSide::Proposer;
+	Settle.Region = 7;
+	uint32 Settlement = 0;
+	TestTrue(TEXT("neighbour offers to drop claim 7"), Diplomacy->Propose(Neighbour, Me, {Settle}, 0, &Settlement));
+	TestTrue(TEXT("settlement accepted"), Diplomacy->Respond(Me, Settlement, true));
+	TestFalse(TEXT("settled waiver gone"), KodDiplomacyButton(Panel, TEXT("Partner verzichtet auf Region 7")).IsValid());
+	if (!Click(TEXT("Angebot senden")))
+	{
+		return false;
+	}
+	const FKodDiplomacyProposal Sent = Diplomacy->View(Me).Proposals.Last();
+	TestTrue(TEXT("only the open waiver is sent"), Sent.Terms.Num() == 1 && Sent.Terms[0].Kind == EKodTermKind::DropClaim
+		&& Sent.Terms[0].Side == EKodTermSide::Addressee && Sent.Terms[0].Region == 8);
+	TestTrue(TEXT("waiver withdrawn"), Diplomacy->Withdraw(Me, Sent.Id));
+	Panel->SetDiplomacyTab(0);
+
 	// Embassies: accreditation via the quick action, then open with an envoy.
 	if (!Click(TEXT("Botschaft")))
 	{
