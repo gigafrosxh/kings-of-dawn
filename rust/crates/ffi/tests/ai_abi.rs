@@ -283,6 +283,44 @@ fn a_pure_relations_offer_is_shown_as_such() {
 }
 
 #[test]
+fn a_recognition_offer_is_not_shown_as_relations() {
+    // #331: an open offer that only asks for recognition (a valid save).
+    use kod_ai::{AiCommand, AiDomain, Control, Mode, PolityCommand, seed_world};
+    use kod_core::{SaveFile, SimDate, Simulation};
+    use kod_diplomacy::{DiplomacyCommand, Side, Term};
+    let mut w = seed_world(4, Mode::Realism, (1936, 1), true);
+    w.execute(&AiCommand::Act {
+        polity: 1,
+        command: PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+            by: 1,
+            to: 4,
+            terms: vec![Term::Recognize {
+                side: Side::Addressee,
+            }],
+            counters: None,
+        }),
+    })
+    .unwrap();
+    let id = *w.diplomacy().proposals().keys().last().unwrap();
+    assert!(matches!(w.agents()[&4].control, Control::Ai));
+    let date = SimDate::new(1936, 1, 1).unwrap();
+    let bytes = SaveFile::write(&Simulation::<AiDomain>::new(0, date, w));
+    let mut raw = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_ai_load(KOD_ABI_VERSION, bytes.as_ptr(), bytes.len(), &mut raw) },
+        KodStatus::Ok
+    );
+    let ai = Ai(raw);
+    let v = ai.view(1);
+    assert!(
+        v.contains(&format!(
+            r#"{{"id":{id},"from":1,"to":4,"kind":"recognition","recognition":true}}"#
+        )),
+        "{v}"
+    );
+}
+
+#[test]
 fn sandbox_settings_and_invalid_input() {
     let ai = Ai::seed();
     let mut code = u32::MAX;
