@@ -123,6 +123,11 @@ bool FKodAiUiTest::RunTest(const FString& Parameters)
 	}
 	TestFalse(TEXT("state 1 player-controlled"), Ai->View(1).bAi);
 	TestTrue(TEXT("player scope"), HasPart(TEXT("Spieler-gesteuert")) && Has(TEXT("Der KI übergeben")));
+	// #293: no AI dates for a player-controlled state.
+	Panel->SetAiTab(0);
+	TestTrue(TEXT("player decides"), Has(TEXT("Spieler entscheidet")));
+	Texts = Panel->GetAiTexts();
+	TestEqual(TEXT("no AI date for the player"), Texts.Num() == 5 ? Texts[4].ToString() : FString(), FString(TEXT("Spieler entscheidet")));
 
 	// The player state acts through the same commands: offer relations to a contact.
 	Panel->SetAiTab(1);

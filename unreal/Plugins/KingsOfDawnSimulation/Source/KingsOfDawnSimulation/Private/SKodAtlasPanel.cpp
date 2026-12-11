@@ -6809,7 +6809,8 @@ TArray<FText> SKodAtlasPanel::GetAiTexts() const
 	Out.Add(FKodAiRegistry::GoalName(Top.Goal));
 	Out.Add(FText::AsNumber(Top.Priority));
 	Out.Add(KodAiMoney(V.bHasPlan ? V.PlanTotal : 0));
-	Out.Add(FText::Format(LOCTEXT("AiNextValue", "1. {0}"), FKodAiRegistry::PeriodText(V.NextYear, V.NextMonth)));
+	Out.Add(V.bAi ? FText::Format(LOCTEXT("AiNextValue", "1. {0}"), FKodAiRegistry::PeriodText(V.NextYear, V.NextMonth))
+		: LOCTEXT("AiPlayerDecides", "Spieler entscheidet"));
 	return Out;
 }
 
@@ -6942,8 +6943,12 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildAiPanel()
 		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiGoal", "Ziel"), FKodAiRegistry::GoalName(Top.Goal))];
 		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiPriority", "Priorität"), FText::AsNumber(Top.Priority), Top.Priority >= 80)];
 		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiBudget", "Budget"), KodAiMoney(V.bHasPlan ? V.PlanTotal : 0))];
-		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiNext", "Nächste Entscheidung"), FText::Format(LOCTEXT("AiNextValue", "1. {0}"), FKodAiRegistry::PeriodText(V.NextYear, V.NextMonth)))];
-		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiFiscal", "Nächster Haushalt"), FText::Format(LOCTEXT("AiFiscalValue", "1. Januar {0}"), FText::FromString(FString::FromInt(V.NextFiscalYear))))];
+		// A player-controlled state has no AI dates (#293).
+		const FText PlayerDecides = LOCTEXT("AiPlayerDecides", "Spieler entscheidet");
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiNext", "Nächste Entscheidung"),
+			V.bAi ? FText::Format(LOCTEXT("AiNextValue", "1. {0}"), FKodAiRegistry::PeriodText(V.NextYear, V.NextMonth)) : PlayerDecides)];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiFiscal", "Nächster Haushalt"),
+			V.bAi ? FText::Format(LOCTEXT("AiFiscalValue", "1. Januar {0}"), FText::FromString(FString::FromInt(V.NextFiscalYear))) : PlayerDecides)];
 		Box->AddSlot().AutoHeight()[Section(LOCTEXT("AiDetails", "Details"), Details)];
 
 		// Actions (mockup: Ziele, Optionen, Begründung, Replay).
