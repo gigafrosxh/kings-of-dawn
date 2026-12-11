@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use kod_ai::*;
 use kod_budget::{BudgetCommand, Category, FiscalDate, TaxKind};
 use kod_core::{ActorId, CommandError, Decode, Decoder, Domain, Encode};
-use kod_diplomacy::{DiplomacyCommand, Term};
+use kod_diplomacy::{DiplomacyCommand, ProposalStatus, Term};
 
 const PLAYER: ActorId = ActorId::new(2);
 
@@ -783,4 +783,55 @@ fn schema_one_saves_load_and_refresh() {
         *SaveFile::load::<AiDomain>(&bytes).unwrap().state(),
         current
     );
+}
+
+#[test]
+fn an_ai_offer_stays_acceptable_after_its_own_recognition() {
+    // #333: the AI recognises a state and offers it relations in the same
+    // turn; the offer must not ask again for the recognition just granted.
+    let mut w = seed_world(4, Mode::Sandbox, (1936, 1), true);
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+            by: 1,
+            target: 2,
+            recognized: true,
+        }),
+    ))
+    .unwrap();
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness: 100,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 8,
+    })
+    .unwrap();
+    advance(&mut w, 1);
+    // The recognition is part of the offer, not a separate act before it.
+    assert!(!w.diplomacy().recognizes(2, 1));
+    let (&id, offer) = w
+        .diplomacy()
+        .proposals()
+        .iter()
+        .find(|(_, p)| p.from == 2 && p.to == 1 && p.status == ProposalStatus::Open)
+        .expect("the AI offered relations");
+    assert!(offer.terms.contains(&Term::EstablishRelations));
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::Respond {
+            by: 1,
+            proposal: id,
+            accept: true,
+        }),
+    ))
+    .unwrap();
+    let seen = &w.knowledge(1).unwrap().observed[&2];
+    assert!(seen.relations && seen.recognized_by);
 }
