@@ -106,6 +106,9 @@ tagged!(DiplomacyEvent {
     9 => MonthSkipped { period },
 });
 
+/// Highest tension a dispute over one region can reach (#286).
+const SINGLE_CLAIM_MAX_TENSION: u8 = 80;
+
 impl Encode for DiplomacyState {
     fn encode(&self, out: &mut Encoder) {
         out.put(&self.mode);
@@ -189,6 +192,9 @@ impl DiplomacyState {
                 || d.regions.contains(&0)
                 || d.regions.windows(2).any(|w| w[0] >= w[1])
                 || d.tension > MAX_TENSION
+                // A single claim reaches at most 80: raising adds 25 (capped
+                // at 100) per region, a waiver takes 20 (#286).
+                || (d.regions.len() == 1 && d.tension > SINGLE_CLAIM_MAX_TENSION)
             {
                 return Err("diplomacy dispute");
             }
@@ -375,6 +381,19 @@ mod tests {
         assert!(!decodes(&early));
         early.proposals.get_mut(&4).unwrap().created = (1936, 2);
         assert!(decodes(&early));
+    }
+
+    #[test]
+    fn a_single_claim_reaches_at_most_eighty() {
+        // #286: one remaining region after waivers keeps at most 80.
+        let mut s = seed_fixture();
+        let key = *s.disputes.keys().next().unwrap();
+        let d = s.disputes.get_mut(&key).unwrap();
+        d.regions.truncate(1);
+        d.tension = 80;
+        assert!(decodes(&s));
+        s.disputes.get_mut(&key).unwrap().tension = 81;
+        assert!(!decodes(&s));
     }
 
     #[test]

@@ -6604,6 +6604,8 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 			Term.Region = static_cast<uint32>(Key & MAX_uint32);
 			Terms.Add(Term);
 		}
+		// The core accepts 1 to 8 terms per offer (#287).
+		const bool bSendable = !Terms.IsEmpty() && Terms.Num() <= 8;
 		auto Send = [this, Me, Partner, Terms](uint32 Counters)
 		{
 			return [this, Me, Partner, Terms, Counters](FKodDiplomacyRegistry& Reg)
@@ -6621,8 +6623,13 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 				}
 			};
 		};
+		if (Terms.Num() > 8)
+		{
+			Draft->AddSlot().AutoHeight().Padding(4.f, 2.f)
+			[Note(FText::Format(LOCTEXT("DipTooManyTerms", "Ein Angebot hat höchstens 8 Bedingungen (gewählt: {0})."), FText::AsNumber(Terms.Num())), true)];
+		}
 		Draft->AddSlot().AutoHeight().Padding(2.f, 6.f, 2.f, 2.f)
-		[MakeButton(LOCTEXT("DipSend", "Angebot senden"), WithRegistry(Send(0)), true, !Terms.IsEmpty())];
+		[MakeButton(LOCTEXT("DipSend", "Angebot senden"), WithRegistry(Send(0)), true, bSendable)];
 		Box->AddSlot().AutoHeight()[Section(LOCTEXT("DipDraft", "Neues Angebot"), Draft)];
 
 		// Proposals with this partner, newest first.
@@ -6656,7 +6663,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 			{
 				Answer->AddSlot(0, 0)[MakeButton(LOCTEXT("DipAccept", "Annehmen"), WithRegistry([Me, Id](FKodDiplomacyRegistry& Reg) { Reg.Respond(Me, Id, true); }), true)];
 				Answer->AddSlot(1, 0)[MakeButton(LOCTEXT("DipReject", "Ablehnen"), WithRegistry([Me, Id](FKodDiplomacyRegistry& Reg) { Reg.Respond(Me, Id, false); }))];
-				Answer->AddSlot(2, 0)[MakeButton(LOCTEXT("DipCounter", "Gegenangebot"), WithRegistry(Send(Id)), false, !Terms.IsEmpty())];
+				Answer->AddSlot(2, 0)[MakeButton(LOCTEXT("DipCounter", "Gegenangebot"), WithRegistry(Send(Id)), false, bSendable)];
 			}
 			else
 			{
