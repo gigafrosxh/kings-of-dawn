@@ -106,6 +106,9 @@ tagged!(DiplomacyEvent {
     9 => MonthSkipped { period },
 });
 
+/// Highest tension a dispute over one region can reach (#286).
+const SINGLE_CLAIM_MAX_TENSION: u8 = 80;
+
 impl Encode for DiplomacyState {
     fn encode(&self, out: &mut Encoder) {
         out.put(&self.mode);
@@ -189,6 +192,9 @@ impl DiplomacyState {
                 || d.regions.contains(&0)
                 || d.regions.windows(2).any(|w| w[0] >= w[1])
                 || d.tension > MAX_TENSION
+                // A single claim reaches at most 80: raising adds 25 (capped
+                // at 100) per region, a waiver takes 20 (#286).
+                || (d.regions.len() == 1 && d.tension > SINGLE_CLAIM_MAX_TENSION)
             {
                 return Err("diplomacy dispute");
             }
@@ -205,8 +211,10 @@ impl DiplomacyState {
                             && o.to == p.from
                             && o.negotiation == p.negotiation
                             && o.status == ProposalStatus::Countered
-                            // A counter-offer cannot predate its original (#272).
+                            // A counter-offer cannot predate its original (#272)
+                            // and answers it while it is still open (#283).
                             && o.created <= p.created
+                            && months_between(o.created, p.created) < i64::from(PROPOSAL_MONTHS)
                     })
             });
             // A countered proposal has its counter-offer (#272).
@@ -219,6 +227,9 @@ impl DiplomacyState {
             // month close (#262).
             let expired = p.status == ProposalStatus::Open
                 && months_between(p.created, self.period) >= i64::from(PROPOSAL_MONTHS);
+            // An expired proposal reached its deadline at a month close (#279).
+            let expired_early = p.status == ProposalStatus::Expired
+                && months_between(p.created, self.period) < i64::from(PROPOSAL_MONTHS);
             // A countered proposal has exactly one counter-offer (#263).
             let duplicate_counter = p.counters.is_some_and(|c| {
                 self.proposals
@@ -227,6 +238,7 @@ impl DiplomacyState {
             });
             if id == 0
                 || expired
+                || expired_early
                 || duplicate_counter
                 || counter_missing
                 || id >= self.next_proposal
@@ -335,6 +347,17 @@ mod tests {
     }
 
     #[test]
+    fn proposals_cannot_expire_before_their_deadline() {
+        // #279: the seed offer of January 1936 expires at the close of June.
+        for month in 1..=6 {
+            assert!(rejects(|s| {
+                s.period = (1936, month);
+                s.proposals.get_mut(&3).unwrap().status = ProposalStatus::Expired;
+            }));
+        }
+    }
+
+    #[test]
     fn a_proposal_has_at_most_one_counter_offer() {
         // #263
         let mut one = seed_fixture();
@@ -358,6 +381,32 @@ mod tests {
         assert!(!decodes(&early));
         early.proposals.get_mut(&4).unwrap().created = (1936, 2);
         assert!(decodes(&early));
+    }
+
+    #[test]
+    fn a_single_claim_reaches_at_most_eighty() {
+        // #286: one remaining region after waivers keeps at most 80.
+        let mut s = seed_fixture();
+        let key = *s.disputes.keys().next().unwrap();
+        let d = s.disputes.get_mut(&key).unwrap();
+        d.regions.truncate(1);
+        d.tension = 80;
+        assert!(decodes(&s));
+        s.disputes.get_mut(&key).unwrap().tension = 81;
+        assert!(!decodes(&s));
+    }
+
+    #[test]
+    fn counter_offers_answer_open_proposals() {
+        // #283: the January offer expires at the close of June; a July
+        // counter-offer is impossible, a June one is fine.
+        let mut late = seed_fixture();
+        late.period = (1936, 7);
+        with_counters(&mut late, 1);
+        late.proposals.get_mut(&4).unwrap().created = (1936, 7);
+        assert!(!decodes(&late));
+        late.proposals.get_mut(&4).unwrap().created = (1936, 6);
+        assert!(decodes(&late));
     }
 
     #[test]

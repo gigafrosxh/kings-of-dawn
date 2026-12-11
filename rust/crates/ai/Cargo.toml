@@ -1,0 +1,12 @@
+[package]
+name = "kod-ai"
+version = "0.1.0"
+description = "F-35 autonomous AI: utility-scored decisions through the player commands."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
+kod-budget = { path = "../budget" }
+kod-diplomacy = { path = "../diplomacy" }

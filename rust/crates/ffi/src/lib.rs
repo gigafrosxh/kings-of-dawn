@@ -20,6 +20,7 @@
 //! events, saves and hashes end to end.
 
 pub mod administration;
+pub mod ai;
 pub mod atlas;
 pub mod budget;
 pub mod constitution;

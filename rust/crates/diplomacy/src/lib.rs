@@ -256,14 +256,16 @@ impl Term {
         }
     }
 
-    /// Whether only the addressee gives something under this term.
+    /// Whether only the addressee gives something under this term. An
+    /// accreditation is given by the host, i.e. the side that does not send
+    /// the embassy (#278).
     pub const fn addressee_only(&self) -> bool {
         matches!(
             self,
             Self::Recognize {
                 side: Side::Addressee
             } | Self::Embassy {
-                side: Side::Addressee
+                side: Side::Proposer
             } | Self::DropClaim {
                 side: Side::Addressee,
                 ..

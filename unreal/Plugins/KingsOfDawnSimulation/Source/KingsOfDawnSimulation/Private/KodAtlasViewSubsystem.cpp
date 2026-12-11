@@ -21,6 +21,7 @@
 #include "KodCurrencyRegistry.h"
 #include "KodNetworkRegistry.h"
 #include "KodDiplomacyRegistry.h"
+#include "KodAiRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -73,7 +74,7 @@ namespace
 				TEXT("KodAdministrationCheck"), TEXT("KodLegislationCheck"), TEXT("KodBudgetCheck"),
 				TEXT("KodPopulationCheck"), TEXT("KodMarketCheck"), TEXT("KodSettlementCheck"),
 				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck"), TEXT("KodNetworkCheck"),
-				TEXT("KodDiplomacyCheck")
+				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck")
 			};
 			for (const TCHAR* Name : Names)
 			{
@@ -1116,6 +1117,81 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 			Checks.Record(TEXT("KodDiplomacyCheck"), bPassed);
 		}
 	}
+	// F-35 autonomous states (#45): AI world of 20 seeded test states from the current year
+	// (-KodAiSandbox: sandbox); the package check runs on the seed fixture (January 1936).
+	const bool bAiCheck = Checks.IsRequested(TEXT("KodAiCheck"));
+	{
+		const TSharedRef<FKodAiRegistry> Ai = MakeShared<FKodAiRegistry>();
+		const bool bAiSandbox = FParse::Param(FCommandLine::Get(), TEXT("KodAiSandbox"));
+		if (bAiCheck ? Ai->CreateFixture() : Ai->Create(20, ViewModel->GetYear(), bAiSandbox))
+		{
+			ViewModel->SetAiRegistry(Ai);
+		}
+		else
+		{
+			UE_LOG(LogKodSimulation, Warning, TEXT("AI registry could not be created: %s"), *Ai->GetMessage().ToString());
+		}
+		if (bAiCheck)
+		{
+			const bool bPassed = [&Ai]()
+			{
+				auto Fail = [&Ai](const TCHAR* What)
+				{
+					UE_LOG(LogKodSimulation, Warning, TEXT("KodAiCheck: %s (%s)"), What, *Ai->GetMessage().ToString());
+					return false;
+				};
+				const FKodAiView World = Ai->View(0);
+				if (!World.Error.IsEmpty() || World.Agents.Num() != 20 || World.Year != 1936 || World.Month != 1 || World.bSandbox)
+				{
+					return Fail(TEXT("fixture is not 20 states in January 1936 (realism)"));
+				}
+				const FKodAiView First = Ai->View(1);
+				if (!First.bHasPolity || First.Goals.Num() != 5 || !First.bHasPlan || First.PlanTotal <= 0
+					|| !First.Log.ContainsByPredicate([](const FKodAiDecision& D) { return D.Action == EKodAiAction::Budget && D.bExecuted; }))
+				{
+					return Fail(TEXT("state 1 has no goals, plan or budget decision"));
+				}
+				if (First.Knowledge.Num() == 0 || First.Knowledge.Num() >= 19)
+				{
+					return Fail(TEXT("knowledge is not limited to contacts"));
+				}
+				if (Ai->SetTraits(1, 50, 50, 50) || Ai->SetDecisionBudget(1, 2))
+				{
+					return Fail(TEXT("character changed outside the sandbox"));
+				}
+				// Player and AI share the commands: only the player-controlled state may act directly.
+				if (!Ai->SetControl(1, false) || !Ai->Offer(1, 2, false))
+				{
+					return Fail(TEXT("player state could not make an offer"));
+				}
+				if (Ai->Offer(3, 4, false))
+				{
+					return Fail(TEXT("AI-controlled state accepted a direct command"));
+				}
+				if (!Ai->AdvanceMonths(120))
+				{
+					return Fail(TEXT("ten years could not be simulated"));
+				}
+				const FKodAiView Later = Ai->View(1);
+				const FKodAiView Other = Ai->View(3);
+				if (Later.Months != 120 || Later.Year != 1946 || Later.Month != 1
+					|| Later.Log.ContainsByPredicate([](const FKodAiDecision& D) { return D.Year > 1936 || D.Month > 1; })
+					|| !Other.Log.ContainsByPredicate([](const FKodAiDecision& D) { return D.Year > 1936 && D.Action != EKodAiAction::Budget; }))
+				{
+					return Fail(TEXT("AI decided for the player or not for itself"));
+				}
+				bool bEqual = false;
+				if (!Ai->ReplayCheck(bEqual) || !bEqual)
+				{
+					return Fail(TEXT("replay is not identical"));
+				}
+				UE_LOG(LogKodSimulation, Display, TEXT("KodAiCheck: 20 states, goals and plans, knowledge limited to %d contacts, sandbox-only character, player acts via shared commands, 120 months to %d-%02d, replay identical"),
+					First.Knowledge.Num(), Later.Year, Later.Month);
+				return true;
+			}();
+			Checks.Record(TEXT("KodAiCheck"), bPassed);
+		}
+	}
 	ViewModel->SetHighlightPolity(HighlightPolity);
 	UpdateTexture();
 	ChangedHandle = ViewModel->OnChanged().AddUObject(this, &UKodAtlasViewSubsystem::UpdateTexture);
@@ -1202,6 +1278,11 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (bDiplomacyCheck)
 	{
 		Panel->SetDiplomacyOpen(true);
+	}
+	if (bAiCheck)
+	{
+		Panel->SetAiOpen(true);
+		Panel->SetAiTab(1, 3);
 	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);
