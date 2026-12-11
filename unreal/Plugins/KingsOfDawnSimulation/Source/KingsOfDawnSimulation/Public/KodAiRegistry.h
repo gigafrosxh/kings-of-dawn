@@ -54,6 +54,8 @@ struct FKodAiOffer
 	bool bTrade = false;
 	/** The offer also asks for recognition (#329). */
 	bool bRecognition = false;
+	/** The offer establishes relations (else, without trade, it only asks for recognition, #331). */
+	bool bRelations = false;
 };
 
 struct FKodAiAgentInfo
