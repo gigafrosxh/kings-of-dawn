@@ -220,6 +220,44 @@ fn both_sides_learn_an_accepted_offer_at_once() {
 }
 
 #[test]
+fn the_proposer_learns_its_partner() {
+    // #319: an offer to a distant state makes it a contact of the proposer.
+    let mut w = seed_world(20, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetControl {
+        polity: 10,
+        control: Control::Player,
+    })
+    .unwrap();
+    assert!(!w.agents()[&1].contacts.contains(&10));
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+            by: 1,
+            to: 10,
+            terms: vec![Term::EstablishRelations],
+            counters: None,
+        }),
+    ))
+    .unwrap();
+    assert!(w.agents()[&1].contacts.contains(&10));
+    let id = *w.diplomacy().proposals().keys().last().unwrap();
+    w.execute(&act(
+        10,
+        PolityCommand::Diplomacy(DiplomacyCommand::Respond {
+            by: 10,
+            proposal: id,
+            accept: true,
+        }),
+    ))
+    .unwrap();
+    assert!(w.knowledge(1).unwrap().observed[&10].relations);
+    advance(&mut w, 1);
+    assert!(w.knowledge(1).unwrap().observed[&10].relations);
+    let bytes = w.to_canonical_bytes();
+    assert_eq!(AiWorld::decode(&mut Decoder::new(&bytes)).unwrap(), w);
+}
+
+#[test]
 fn knowledge_is_limited_to_contacts_and_offers() {
     let mut w = seed_world(10, Mode::Realism, (1936, 1), true);
     let k = w.knowledge(5).unwrap();
