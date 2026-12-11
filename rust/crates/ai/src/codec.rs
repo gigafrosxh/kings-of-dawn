@@ -3,6 +3,9 @@
 use kod_core::{Decode, DecodeError, Decoder, Encode, Encoder};
 
 use crate::world::{next_period, valid_period};
+
+/// Upper bound of the month counter: the whole supported calendar.
+const MAX_MONTHS: u32 = 10_001 * 12;
 use crate::*;
 
 macro_rules! struct_codec {
@@ -334,6 +337,26 @@ impl AiWorld {
     fn check(&self) -> Result<(), &'static str> {
         if !valid_period(self.period) || next_period(self.period).is_none() {
             return Err("ai period");
+        }
+        // A world never runs longer than its calendar (#314): the month
+        // counter stays far from overflow.
+        if self.months > MAX_MONTHS {
+            return Err("ai months");
+        }
+        // Diplomacy only refers to states of this world (#312).
+        let known = |p: &PolityRef| self.agents.contains_key(p);
+        let d = &self.diplomacy;
+        if !d.relations().keys().all(|(a, b)| known(a) && known(b))
+            || !d.recognitions().iter().all(|(a, b)| known(a) && known(b))
+            || !d.accreditations().iter().all(|(a, b)| known(a) && known(b))
+            || !d.embassies().keys().all(|(a, b)| known(a) && known(b))
+            || !d.disputes().keys().all(|(a, b)| known(a) && known(b))
+            || !d
+                .proposals()
+                .values()
+                .all(|p| known(&p.from) && known(&p.to))
+        {
+            return Err("ai diplomacy polity");
         }
         if self.diplomacy.mode() != self.mode
             || self.diplomacy.period() != self.period
