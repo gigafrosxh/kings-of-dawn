@@ -704,3 +704,83 @@ fn offers_to_unknown_states_are_rejected() {
     assert_eq!(w.to_canonical_bytes(), before);
     w.execute(&offer(2)).unwrap();
 }
+
+/// Schema-1 writer for the migration test: the AI domain as v0.19.0–v0.19.8
+/// saved it.
+struct AiSchema1;
+
+impl Domain for AiSchema1 {
+    const SCHEMA_ID: &'static str = "kod.ai";
+    const SCHEMA_VERSION: u32 = 1;
+    type State = AiWorld;
+    type Command = AiCommand;
+    type Event = AiEvent;
+    type Query = AiQuery;
+    type Answer = AiAnswer;
+
+    fn validate(state: &AiWorld, actor: ActorId, c: &AiCommand) -> Result<(), CommandError> {
+        AiDomain::validate(state, actor, c)
+    }
+
+    fn apply(
+        state: &mut AiWorld,
+        ctx: &mut kod_core::TickContext<'_>,
+        actor: ActorId,
+        c: &AiCommand,
+        events: &mut Vec<AiEvent>,
+    ) {
+        AiDomain::apply(state, ctx, actor, c, events)
+    }
+
+    fn query(state: &AiWorld, q: &AiQuery) -> AiAnswer {
+        AiDomain::query(state, q)
+    }
+}
+
+#[test]
+fn schema_one_saves_load_and_refresh() {
+    // #323: a schema-1 save whose derived data is out of date loads (no hash
+    // mismatch) and is refreshed; #325: accepted offers connect both sides.
+    use kod_core::{SaveFile, SimDate, Simulation};
+    let mut w = seed_world(20, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetControl {
+        polity: 10,
+        control: Control::Player,
+    })
+    .unwrap();
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+            by: 1,
+            to: 10,
+            terms: vec![Term::EstablishRelations],
+            counters: None,
+        }),
+    ))
+    .unwrap();
+    let id = *w.diplomacy().proposals().keys().last().unwrap();
+    w.execute(&act(
+        10,
+        PolityCommand::Diplomacy(DiplomacyCommand::Respond {
+            by: 10,
+            proposal: id,
+            accept: true,
+        }),
+    ))
+    .unwrap();
+    let current = w.clone();
+    // A v0.19.7 world: the proposer never learned state 10.
+    let mut old = current.clone();
+    old.forget_contact_for_test(1, 10);
+    assert_ne!(old, current);
+    let date = SimDate::new(1936, 1, 1).unwrap();
+    let bytes = SaveFile::write(&Simulation::<AiSchema1>::new(0, date, old));
+    let loaded = SaveFile::load::<AiDomain>(&bytes).unwrap();
+    assert_eq!(*loaded.state(), current);
+    // Saves of the current schema keep their hash.
+    let bytes = SaveFile::write(&Simulation::<AiDomain>::new(0, date, current.clone()));
+    assert_eq!(
+        *SaveFile::load::<AiDomain>(&bytes).unwrap().state(),
+        current
+    );
+}
