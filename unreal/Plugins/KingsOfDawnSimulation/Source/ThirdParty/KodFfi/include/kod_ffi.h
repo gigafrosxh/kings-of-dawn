@@ -25,6 +25,11 @@
 #define VIEW_JOURNAL 24
 
 /**
+ * Most months one call may close.
+ */
+#define KOD_AI_MAX_MONTHS 1200
+
+/**
  * Coverage: at least one de facto border, no declared gap.
  */
 #define KOD_ATLAS_COVERED 0
@@ -157,6 +162,11 @@ typedef enum KodCurrencyErrorReason {
  * Opaque administration registry handle.
  */
 typedef struct KodAdministration KodAdministration;
+
+/**
+ * Opaque AI world handle.
+ */
+typedef struct KodAi KodAi;
 
 /**
  * Opaque atlas handle (immutable after loading; may be shared read-only).
@@ -992,6 +1002,151 @@ enum KodStatus kod_administration_load(uint32_t abi_version,
                                        const uint8_t *data,
                                        size_t len,
                                        struct KodAdministration **out);
+
+/**
+ * Creates a world of `states` test polities (2..=64) in a ring of contacts,
+ * with mode (0 realism, 1 sandbox) and first month. With `player` = 1,
+ * polity 1 starts player-controlled.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_ai_create(uint32_t abi_version,
+                             uint32_t states,
+                             uint8_t mode,
+                             int32_t year,
+                             uint8_t month,
+                             uint8_t player,
+                             struct KodAi **out);
+
+/**
+ * Creates the seed fixture: 20 AI test states, realism, January 1936.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_ai_create_fixture(uint32_t abi_version, struct KodAi **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_ai_destroy(struct KodAi *h);
+
+/**
+ * Closes `months` months (1..=1200) as the system: AI turns, diplomacy
+ * month close and, each January, the fiscal year.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_ai_advance_months(struct KodAi *h, uint32_t months, uint32_t *out_code);
+
+/**
+ * Hands `polity` to the AI (0) or to a player (1).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_ai_set_control(struct KodAi *h,
+                                  uint32_t polity,
+                                  uint8_t control,
+                                  uint32_t *out_code);
+
+/**
+ * Sandbox only: sets the traits (each 0..=100) of an agent.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_ai_set_traits(struct KodAi *h,
+                                 uint32_t polity,
+                                 uint8_t thrift,
+                                 uint8_t openness,
+                                 uint8_t ambition,
+                                 uint32_t *out_code);
+
+/**
+ * Sandbox only: sets the decision budget (1..=8) of an agent.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_ai_set_decision_budget(struct KodAi *h,
+                                          uint32_t polity,
+                                          uint8_t decisions,
+                                          uint32_t *out_code);
+
+/**
+ * A player-controlled `polity` offers `to` relations and mutual recognition
+ * (kind 0) or a trade agreement (kind 1), through the same diplomacy command
+ * the AI uses.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_ai_offer(struct KodAi *h,
+                            uint32_t polity,
+                            uint32_t to,
+                            uint8_t kind,
+                            uint32_t *out_code);
+
+/**
+ * A player-controlled `polity` accepts (1) or rejects (0) an offer.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_ai_respond(struct KodAi *h,
+                              uint32_t polity,
+                              uint32_t proposal,
+                              uint8_t accept,
+                              uint32_t *out_code);
+
+/**
+ * Reruns every applied command from the start world and compares the
+ * result: `out_equal` = 1 when both worlds are byte-identical.
+ *
+ * # Safety
+ * `h` live handle; `out_equal` valid.
+ */
+enum KodStatus kod_ai_replay_check(struct KodAi *h, uint8_t *out_equal);
+
+/**
+ * Writes the JSON view for `polity` (0 = world only): agents with their top
+ * goal, the polity's goals, budget, plan, knowledge, open offers, and the
+ * latest decisions (newest first, at most 32).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_ai_view_json(struct KodAi *h,
+                                uint32_t polity,
+                                uint8_t *buf,
+                                size_t cap,
+                                size_t *out_len);
+
+/**
+ * Serialises the world (save container v1, schema `kod.ai`).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_ai_save(struct KodAi *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a validated world from a `kod.ai` save with no pending commands.
+ * The replay check starts from the loaded world.
+ *
+ * # Safety
+ * `data` valid for `len` bytes; `out` valid for writes.
+ */
+enum KodStatus kod_ai_load(uint32_t abi_version,
+                           const uint8_t *data,
+                           size_t len,
+                           struct KodAi **out);
 
 /**
  * Loads an atlas file (canonical `KODA` encoding). All invariants,

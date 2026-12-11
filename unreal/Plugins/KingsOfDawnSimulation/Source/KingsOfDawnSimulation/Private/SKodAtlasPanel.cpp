@@ -13,6 +13,7 @@
 #include "KodCurrencyRegistry.h"
 #include "KodNetworkRegistry.h"
 #include "KodDiplomacyRegistry.h"
+#include "KodAiRegistry.h"
 #include "Internationalization/Internationalization.h"
 #include "Widgets/Input/SSlider.h"
 #include "KodGeoEditor.h"
@@ -728,6 +729,12 @@ void SKodAtlasPanel::Rebuild()
 		Side->AddSlot().AutoHeight()[BuildDiplomacyPanel()];
 		return;
 	}
+	// F-35: the autonomous states panel likewise replaces the side panel (mockup F-35).
+	if (bAiPanel && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetAiRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildAiPanel()];
+		return;
+	}
 	// F-17: the firms panel likewise replaces the side panel (mockup F-17).
 	if (bFirm && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetFirmRegistry() && VM.GetPolityRegistry())
 	{
@@ -1336,6 +1343,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		{
 			Actions->AddSlot(1, 7)[MakeButton(LOCTEXT("POpenDiplomacy", "Diplomatie"), [Self]() { Self->SetDiplomacyOpen(true); })];
 		}
+		if (VM.GetAiRegistry())
+		{
+			Actions->AddSlot(0, 8)[MakeButton(LOCTEXT("POpenAi", "Autonome Staaten"), [Self]() { Self->SetAiOpen(true); })];
+		}
 		break;
 	case EKodPolityTab::Identity:
 		Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
@@ -1684,6 +1695,7 @@ void SKodAtlasPanel::SetPersonEditorOpen(bool bOpen)
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
+	bAiPanel = bAiPanel && !bOpen;
 	PersonMessage.Reset();
 	Rebuild();
 }
@@ -1998,6 +2010,7 @@ void SKodAtlasPanel::SetConstitutionOpen(bool bOpen)
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
+	bAiPanel = bAiPanel && !bOpen;
 	Rebuild();
 }
 
@@ -2335,6 +2348,7 @@ void SKodAtlasPanel::SetAdministrationOpen(bool bOpen)
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
+	bAiPanel = bAiPanel && !bOpen;
 	Rebuild();
 }
 
@@ -2666,6 +2680,7 @@ void SKodAtlasPanel::SetLegislationOpen(bool bOpen)
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
+	bAiPanel = bAiPanel && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3106,6 +3121,7 @@ void SKodAtlasPanel::SetBudgetOpen(bool bOpen)
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
+	bAiPanel = bAiPanel && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3490,6 +3506,7 @@ void SKodAtlasPanel::SetPopulationOpen(bool bOpen)
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
+	bAiPanel = bAiPanel && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3838,6 +3855,7 @@ void SKodAtlasPanel::SetMarketOpen(bool bOpen)
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
+	bAiPanel = bAiPanel && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -4135,6 +4153,7 @@ void SKodAtlasPanel::SetSettlementOpen(bool bOpen)
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
+	bAiPanel = bAiPanel && !bOpen;
 	bMarket = bMarket && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
@@ -4514,6 +4533,7 @@ void SKodAtlasPanel::SetFirmOpen(bool bOpen)
 	bCurrency = bCurrency && !bOpen;
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
+	bAiPanel = bAiPanel && !bOpen;
 	bSettlement = bSettlement && !bOpen;
 	bMarket = bMarket && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
@@ -4969,6 +4989,7 @@ void SKodAtlasPanel::SetCurrencyOpen(bool bOpen)
 	bCurrency = bOpen;
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
+	bAiPanel = bAiPanel && !bOpen;
 	bFirm = bFirm && !bOpen;
 	bSettlement = bSettlement && !bOpen;
 	bMarket = bMarket && !bOpen;
@@ -5741,6 +5762,7 @@ void SKodAtlasPanel::SetNetworkOpen(bool bOpen)
 	bBudget = bBudget && !bOpen;
 	bPopulation = bPopulation && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
+	bAiPanel = bAiPanel && !bOpen;
 	NetInputError = FText::GetEmpty();
 	Rebuild();
 }
@@ -6234,6 +6256,7 @@ namespace
 void SKodAtlasPanel::SetDiplomacyOpen(bool bOpen)
 {
 	bDiplomacy = bOpen;
+	bAiPanel = bAiPanel && !bOpen;
 	bNetwork = bNetwork && !bOpen;
 	bCurrency = bCurrency && !bOpen;
 	bFirm = bFirm && !bOpen;
@@ -6709,6 +6732,348 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 		[MakeButton(LOCTEXT("DipExpel", "Botschaft ausweisen"), WithRegistry([Me, Partner](FKodDiplomacyRegistry& Reg) { Reg.CloseEmbassy(Me, Partner, Me); }))];
 	}
 	Box->AddSlot().AutoHeight()[Section(LOCTEXT("DipTheirs", "Bei uns"), Theirs)];
+	return Box;
+}
+
+namespace
+{
+	/** Name of an AI state; the AI world has its own seeded test states, not atlas polities. */
+	FText KodAiName(uint32 Id)
+	{
+		return FText::Format(LOCTEXT("AiStateName", "Staat {0}"), FText::AsNumber(Id));
+	}
+
+	/** Money in millions with one decimal ("124,0 Mio. Taler"). */
+	FText KodAiMoney(int64 Value)
+	{
+		FNumberFormattingOptions Options;
+		Options.MinimumFractionalDigits = 1;
+		Options.MaximumFractionalDigits = 1;
+		return FText::Format(LOCTEXT("AiMoney", "{0} Mio. Taler"), FText::AsNumber(static_cast<double>(Value) / 1.0e6, &Options));
+	}
+
+	const TCHAR* const KodAiRoman[] = {TEXT("I"), TEXT("II"), TEXT("III"), TEXT("IV"), TEXT("V")};
+}
+
+void SKodAtlasPanel::SetAiOpen(bool bOpen)
+{
+	bAiPanel = bOpen;
+	bDiplomacy = bDiplomacy && !bOpen;
+	bNetwork = bNetwork && !bOpen;
+	bCurrency = bCurrency && !bOpen;
+	bFirm = bFirm && !bOpen;
+	bSettlement = bSettlement && !bOpen;
+	bMarket = bMarket && !bOpen;
+	bPersonEditor = bPersonEditor && !bOpen;
+	bConstitution = bConstitution && !bOpen;
+	bAdministration = bAdministration && !bOpen;
+	bLegislation = bLegislation && !bOpen;
+	bBudget = bBudget && !bOpen;
+	bPopulation = bPopulation && !bOpen;
+	AiNote = FText::GetEmpty();
+	Rebuild();
+}
+
+void SKodAtlasPanel::SetAiTab(uint8 Tab, uint32 Polity)
+{
+	AiTab = FMath::Min<uint8>(Tab, 2);
+	if (Polity != 0)
+	{
+		AiPolity = Polity;
+	}
+	Rebuild();
+}
+
+TArray<FText> SKodAtlasPanel::GetAiTexts() const
+{
+	TArray<FText> Out;
+	const FKodAiRegistry* Registry = ViewModel.IsValid() ? ViewModel->GetAiRegistry() : nullptr;
+	if (!Registry || AiPolity == 0)
+	{
+		return Out;
+	}
+	const FKodAiView V = Registry->View(AiPolity);
+	if (!V.Error.IsEmpty() || !V.bHasPolity)
+	{
+		return Out;
+	}
+	const FKodAiGoalInfo Top = V.TopGoal();
+	Out.Add(KodAiName(AiPolity));
+	Out.Add(FKodAiRegistry::GoalName(Top.Goal));
+	Out.Add(FText::AsNumber(Top.Priority));
+	Out.Add(KodAiMoney(V.bHasPlan ? V.PlanTotal : 0));
+	Out.Add(FText::Format(LOCTEXT("AiNextValue", "1. {0}"), FKodAiRegistry::PeriodText(V.NextYear, V.NextMonth)));
+	return Out;
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildAiPanel()
+{
+	FKodAtlasViewModel& VM = *ViewModel;
+	FKodAiRegistry* Registry = VM.GetAiRegistry();
+	const FKodAiView World = Registry->View(0);
+	AiTab = FMath::Min<uint8>(AiTab, 2);
+	auto Note = [](const FText& Text, bool bWarning = false)
+	{
+		return SNew(STextBlock).Text(Text).Font(KodStyle::Font(10))
+			.ColorAndOpacity(bWarning ? KodStyle::Warning : KodStyle::TextDim).AutoWrapText(true);
+	};
+	const TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight()
+	[
+		SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[SNew(STextBlock).Text(LOCTEXT("AiTitle", "Autonome Staaten")).Font(KodStyle::Font(13, true)).ColorAndOpacity(KodStyle::Brass)]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[MakeCloseButton([this]() { SetAiOpen(false); })]
+		]
+	];
+	if (!World.Error.IsEmpty() || World.Agents.IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(4.f, 6.f)
+		[Note(World.Error.IsEmpty() ? LOCTEXT("AiNoStates", "Es gibt keine autonomen Staaten.") : World.Error, !World.Error.IsEmpty())];
+		return Box;
+	}
+	if (!World.Agents.ContainsByPredicate([this](const FKodAiAgentInfo& A) { return A.Id == AiPolity; }))
+	{
+		AiPolity = World.Agents[0].Id;
+		bAiOptions = false;
+	}
+	const FKodAiView V = Registry->View(AiPolity);
+	if (!V.Error.IsEmpty() || !V.bHasPolity)
+	{
+		Box->AddSlot().AutoHeight().Padding(4.f, 6.f)[Note(V.Error.IsEmpty() ? LOCTEXT("AiNoView", "Keine Daten zu diesem Staat.") : V.Error, true)];
+		return Box;
+	}
+
+	// Tabs (mockup: KI-Ziele, Entscheidungen, Debug).
+	const TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+	const FText TabLabels[] = {LOCTEXT("AiTabGoals", "KI-Ziele"), LOCTEXT("AiTabDecisions", "Entscheidungen"), LOCTEXT("AiTabDebug", "Debug")};
+	for (uint8 Index = 0; Index < 3; ++Index)
+	{
+		Tabs->AddSlot(Index, 0)[MakeButton(TabLabels[Index], [this, Index]() { SetAiTab(Index); }, AiTab == Index)];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Tabs];
+	Box->AddSlot().AutoHeight().Padding(4.f, 2.f)
+	[Note(FText::Format(LOCTEXT("AiScope", "{0} · {1} · {2} Staaten · {3}"),
+		FKodAiRegistry::PeriodText(World.Year, World.Month), World.bSandbox ? LOCTEXT("AiSandbox", "Sandkasten") : LOCTEXT("AiRealism", "Realismus"),
+		FText::AsNumber(World.Agents.Num()), V.bAi ? LOCTEXT("AiControlled", "KI-gesteuert") : LOCTEXT("AiPlayer", "Spieler-gesteuert")))];
+	const FText Message = !AiNote.IsEmpty() ? AiNote : Registry->GetMessage();
+	if (!Message.IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(4.f, 1.f)[Note(Message, AiNote.IsEmpty())];
+	}
+
+	// State picker cycles through the agents.
+	TArray<uint32> Ids;
+	for (const FKodAiAgentInfo& A : World.Agents)
+	{
+		Ids.Add(A.Id);
+	}
+	const uint32 Current = AiPolity;
+	Box->AddSlot().AutoHeight().Padding(2.f)
+	[MakeButton(FText::Format(LOCTEXT("AiPick", "Staat: {0}"), KodAiName(Current)), [this, Ids, Current]()
+	{
+		AiPolity = Ids[(Ids.IndexOfByKey(Current) + 1) % Ids.Num()];
+		AiNote = FText::GetEmpty();
+		Rebuild();
+	}, false, Ids.Num() > 1)];
+
+	const TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	auto WithRegistry = [this, Weak](TFunction<void(FKodAiRegistry&)> Command)
+	{
+		return [this, Weak, Command]()
+		{
+			AiNote = FText::GetEmpty();
+			if (const TSharedPtr<FKodAtlasViewModel> Model = Weak.Pin())
+			{
+				if (FKodAiRegistry* Reg = Model->GetAiRegistry())
+				{
+					Command(*Reg);
+				}
+			}
+			Rebuild();
+		};
+	};
+
+	if (AiTab == 0)
+	{
+		// Indicators: one bar per goal priority (mockup I–IV).
+		const TSharedRef<SVerticalBox> Bars = SNew(SVerticalBox);
+		for (int32 Index = 0; Index < V.Goals.Num() && Index < 5; ++Index)
+		{
+			const FKodAiGoalInfo& G = V.Goals[Index];
+			const float Fill = FMath::Clamp(G.Priority / 100.f, 0.f, 1.f);
+			Bars->AddSlot().AutoHeight().Padding(2.f, 2.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[SNew(SBox).WidthOverride(150.f)[SNew(STextBlock).Font(KodStyle::Font(10)).ColorAndOpacity(KodStyle::TextDim)
+					.Text(FText::Format(LOCTEXT("AiBarLabel", "{0} · {1}"), FText::FromString(KodAiRoman[Index]), FKodAiRegistry::GoalName(G.Goal)))]]
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+				[
+					SNew(SBox).HeightOverride(10.f)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(FMath::Max(Fill, 0.001f))
+						[SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(FLinearColor(0.45f, 0.58f, 0.32f))]
+						+ SHorizontalBox::Slot().FillWidth(FMath::Max(1.f - Fill, 0.001f))
+						[SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header)]
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6.f, 0.f, 0.f, 0.f)
+				[SNew(SBox).WidthOverride(28.f)[SNew(STextBlock).Font(KodStyle::Font(10)).ColorAndOpacity(KodStyle::Text).Text(FText::AsNumber(G.Priority))]]
+			];
+		}
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("AiIndicators", "Indikatoren"), Bars)];
+
+		// Details (mockup: Staat, Ziel, Priorität, Budget, Nächste Entscheidung).
+		const FKodAiGoalInfo Top = V.TopGoal();
+		const TSharedRef<SVerticalBox> Details = SNew(SVerticalBox);
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiState", "Staat"), KodAiName(AiPolity))];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiGoal", "Ziel"), FKodAiRegistry::GoalName(Top.Goal))];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiPriority", "Priorität"), FText::AsNumber(Top.Priority), Top.Priority >= 80)];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiBudget", "Budget"), KodAiMoney(V.bHasPlan ? V.PlanTotal : 0))];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiNext", "Nächste Entscheidung"), FText::Format(LOCTEXT("AiNextValue", "1. {0}"), FKodAiRegistry::PeriodText(V.NextYear, V.NextMonth)))];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiFiscal", "Nächster Haushalt"), FText::Format(LOCTEXT("AiFiscalValue", "1. Januar {0}"), FText::FromString(FString::FromInt(V.NextFiscalYear))))];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("AiDetails", "Details"), Details)];
+
+		// Actions (mockup: Ziele, Optionen, Begründung, Replay).
+		const TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+		Actions->AddSlot(0, 0)[MakeButton(LOCTEXT("AiGoals", "Ziele"), [this]() { bAiOptions = false; SetAiTab(0); }, !bAiOptions)];
+		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("AiOptions", "Optionen"), [this]() { bAiOptions = !bAiOptions; Rebuild(); }, bAiOptions)];
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("AiReasons", "Begründung"), [this]() { bAiReasons = true; SetAiTab(1); })];
+		Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("AiReplay", "Replay"), WithRegistry([this, Months = World.Months](FKodAiRegistry& Reg)
+		{
+			bool bEqual = false;
+			if (Reg.ReplayCheck(bEqual))
+			{
+				AiNote = bEqual
+					? FText::Format(LOCTEXT("AiReplayOk", "Replay identisch: {0} Monate erneut simuliert, gleiche Entscheidungen."), FText::AsNumber(Months))
+					: LOCTEXT("AiReplayDiff", "Replay weicht ab: die Entscheidungen sind nicht reproduzierbar.");
+			}
+		}))];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("AiActions", "Aktionen"), Actions)];
+
+		if (bAiOptions)
+		{
+			const TSharedRef<SVerticalBox> Options = SNew(SVerticalBox);
+			const uint32 Polity = AiPolity;
+			const bool bAi = V.bAi;
+			Options->AddSlot().AutoHeight().Padding(2.f)
+			[MakeButton(bAi ? LOCTEXT("AiToPlayer", "Steuerung übernehmen") : LOCTEXT("AiToAi", "Der KI übergeben"),
+				WithRegistry([Polity, bAi](FKodAiRegistry& Reg) { Reg.SetControl(Polity, !bAi); }))];
+			const uint8 Decisions = V.Decisions;
+			const TSharedRef<SUniformGridPanel> Budget = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+			Budget->AddSlot(0, 0)[MakeButton(LOCTEXT("AiLess", "Weniger Entscheidungen"),
+				WithRegistry([Polity, Decisions](FKodAiRegistry& Reg) { Reg.SetDecisionBudget(Polity, Decisions - 1); }), false, World.bSandbox && Decisions > 1)];
+			Budget->AddSlot(1, 0)[MakeButton(LOCTEXT("AiMore", "Mehr Entscheidungen"),
+				WithRegistry([Polity, Decisions](FKodAiRegistry& Reg) { Reg.SetDecisionBudget(Polity, Decisions + 1); }), false, World.bSandbox && Decisions < 8)];
+			Options->AddSlot().AutoHeight()[Row(LOCTEXT("AiDecisionBudget", "Entscheidungen je Zug"), FText::AsNumber(Decisions))];
+			Options->AddSlot().AutoHeight()[Budget];
+			if (!World.bSandbox)
+			{
+				Options->AddSlot().AutoHeight().Padding(4.f, 2.f)[Note(LOCTEXT("AiSandboxOnly", "Charakter und Entscheidungsbudget lassen sich nur im Sandkasten ändern."))];
+			}
+			Box->AddSlot().AutoHeight()[Section(LOCTEXT("AiOptionsTitle", "Optionen"), Options)];
+		}
+	}
+	else if (AiTab == 1)
+	{
+		// Decisions and reasons (simulation log of this state, newest first).
+		const TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+		if (V.Log.IsEmpty())
+		{
+			List->AddSlot().AutoHeight().Padding(4.f)[Note(LOCTEXT("AiNoDecisions", "Noch keine Entscheidungen."))];
+		}
+		for (const FKodAiDecision& D : V.Log)
+		{
+			List->AddSlot().AutoHeight().Padding(4.f, 2.f, 4.f, 0.f)
+			[SNew(STextBlock).Font(KodStyle::Font(10, true)).ColorAndOpacity(D.bExecuted ? KodStyle::Text : KodStyle::Warning).AutoWrapText(true)
+				.Text(FKodAiRegistry::DecisionLine(D))];
+			if (bAiReasons)
+			{
+				List->AddSlot().AutoHeight().Padding(12.f, 0.f, 4.f, 2.f)[Note(FKodAiRegistry::Reason(D))];
+			}
+		}
+		Box->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(bAiReasons ? LOCTEXT("AiHideReasons", "Begründungen ausblenden") : LOCTEXT("AiShowReasons", "Begründungen zeigen"),
+			[this]() { bAiReasons = !bAiReasons; Rebuild(); }, bAiReasons)];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("AiLog", "Simulationsprotokoll"), SNew(SBox).MaxDesiredHeight(360.f)[SNew(SScrollBox) + SScrollBox::Slot()[List]])];
+
+		// A player-controlled state answers its offers itself.
+		if (!V.bAi)
+		{
+			const TSharedRef<SVerticalBox> Offers = SNew(SVerticalBox);
+			const uint32 Polity = AiPolity;
+			for (const FKodAiOffer& O : V.Offers)
+			{
+				if (O.To != Polity)
+				{
+					continue;
+				}
+				const uint32 Id = O.Id;
+				Offers->AddSlot().AutoHeight().Padding(4.f, 2.f)
+				[Note(FText::Format(LOCTEXT("AiOffer", "Angebot {0} von {1}: {2}"), FText::AsNumber(Id), KodAiName(O.From),
+					O.bTrade ? LOCTEXT("AiOfferTrade", "Handelsabkommen") : LOCTEXT("AiOfferRelations", "Beziehungen und Anerkennung")))];
+				const TSharedRef<SUniformGridPanel> Answer = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+				Answer->AddSlot(0, 0)[MakeButton(LOCTEXT("AiAccept", "Annehmen"), WithRegistry([Polity, Id](FKodAiRegistry& Reg) { Reg.Respond(Polity, Id, true); }))];
+				Answer->AddSlot(1, 0)[MakeButton(LOCTEXT("AiReject", "Ablehnen"), WithRegistry([Polity, Id](FKodAiRegistry& Reg) { Reg.Respond(Polity, Id, false); }))];
+				Offers->AddSlot().AutoHeight()[Answer];
+			}
+			for (const FKodAiObservation& K : V.Knowledge)
+			{
+				const uint32 To = K.Polity;
+				if (!K.bRelations)
+				{
+					Offers->AddSlot().AutoHeight().Padding(2.f)
+					[MakeButton(FText::Format(LOCTEXT("AiOfferRelationsTo", "{0}: Beziehungen anbieten"), KodAiName(To)),
+						WithRegistry([Polity, To](FKodAiRegistry& Reg) { Reg.Offer(Polity, To, false); }))];
+				}
+			}
+			Box->AddSlot().AutoHeight()[Section(LOCTEXT("AiPlayerActions", "Eigene Aktionen"), Offers)];
+		}
+	}
+	else
+	{
+		// Debug: character, knowledge and own books as the agent knows them.
+		const TSharedRef<SVerticalBox> Agent = SNew(SVerticalBox);
+		Agent->AddSlot().AutoHeight()[Row(LOCTEXT("AiTraits", "Sparsamkeit / Offenheit / Ehrgeiz"),
+			FText::Format(LOCTEXT("AiTraitsValue", "{0} / {1} / {2}"), FText::AsNumber(V.Thrift), FText::AsNumber(V.Openness), FText::AsNumber(V.Ambition)), false, true)];
+		Agent->AddSlot().AutoHeight()[Row(LOCTEXT("AiDecisionBudget", "Entscheidungen je Zug"), FText::AsNumber(V.Decisions))];
+		Agent->AddSlot().AutoHeight()[Row(LOCTEXT("AiCash", "Kasse (bekannt)"), KodAiMoney(V.Cash), V.Cash <= 0)];
+		Agent->AddSlot().AutoHeight()[Row(LOCTEXT("AiDebt", "Schulden"), KodAiMoney(V.Debt), V.Arrears > 0)];
+		Agent->AddSlot().AutoHeight()[Row(LOCTEXT("AiOutput", "Wirtschaftsleistung"), KodAiMoney(V.Output))];
+		FNumberFormattingOptions Pct;
+		Pct.MinimumFractionalDigits = 1;
+		Pct.MaximumFractionalDigits = 1;
+		Agent->AddSlot().AutoHeight()[Row(LOCTEXT("AiGrowth", "Wachstum"), FText::Format(LOCTEXT("AiGrowthValue", "{0} %"), FText::AsNumber(V.GrowthBp / 100.0, &Pct)), V.GrowthBp < 0)];
+		Agent->AddSlot().AutoHeight()[Row(LOCTEXT("AiRevenue", "Einnahmen / Ausgaben Vorjahr"),
+			FText::Format(LOCTEXT("AiRevenueValue", "{0} / {1}"), KodAiMoney(V.Revenue), KodAiMoney(V.Spending)), false, true)];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("AiAgent", "Agent"), Agent)];
+		const TSharedRef<SVerticalBox> Known = SNew(SVerticalBox);
+		for (const FKodAiObservation& K : V.Knowledge)
+		{
+			Known->AddSlot().AutoHeight()[Row(KodAiName(K.Polity),
+				FText::Format(LOCTEXT("AiKnownValue", "{0} · {1} · {2} ‰{3}"),
+					K.bRelations ? LOCTEXT("AiRel", "Beziehungen") : LOCTEXT("AiNoRel", "keine Beziehungen"),
+					K.bRecognizedBy ? LOCTEXT("AiRecognized", "erkennt uns an") : LOCTEXT("AiNotRecognized", "erkennt uns nicht an"),
+					FText::AsNumber(K.TradeFactor),
+					K.bTradeAgreement ? LOCTEXT("AiTradeOn", " · Handelsabkommen") : FText::GetEmpty()), K.Tension >= 50, true)];
+		}
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("AiKnowledge", "Wissen (nur Kontakte, keine fremden Bücher)"), Known)];
+	}
+
+	// Mockup: "Simulation prüfen" runs one year of autonomous decisions.
+	Box->AddSlot().AutoHeight().Padding(2.f, 8.f, 2.f, 2.f)
+	[MakeButton(LOCTEXT("AiRunYear", "Simulation prüfen"), WithRegistry([this](FKodAiRegistry& Reg)
+	{
+		if (Reg.AdvanceMonths(12))
+		{
+			AiNote = LOCTEXT("AiRanYear", "Zwölf Monate simuliert; die KI hat mit denselben Befehlen wie Spieler entschieden.");
+		}
+	}))];
 	return Box;
 }
 

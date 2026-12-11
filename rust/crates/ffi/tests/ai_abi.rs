@@ -1,0 +1,205 @@
+//! F-35 autonomous AI through the C ABI.
+
+use std::ptr;
+
+use kod_ffi::ai::*;
+use kod_ffi::{KOD_ABI_VERSION, KodStatus, kod_last_error};
+
+struct Ai(*mut KodAi);
+
+impl Drop for Ai {
+    fn drop(&mut self) {
+        unsafe { kod_ai_destroy(self.0) };
+    }
+}
+
+fn bytes(f: impl Fn(*mut u8, usize, *mut usize) -> KodStatus) -> Vec<u8> {
+    let mut len = 0;
+    assert_eq!(f(ptr::null_mut(), 0, &mut len), KodStatus::BufferTooSmall);
+    let mut buf = vec![0; len];
+    assert_eq!(f(buf.as_mut_ptr(), buf.len(), &mut len), KodStatus::Ok);
+    buf
+}
+
+fn last_error() -> String {
+    String::from_utf8(bytes(|buf, cap, len| unsafe {
+        kod_last_error(buf, cap, len)
+    }))
+    .unwrap()
+}
+
+impl Ai {
+    fn seed() -> Self {
+        let mut h = Self(ptr::null_mut());
+        assert_eq!(
+            unsafe { kod_ai_create_fixture(KOD_ABI_VERSION, &mut h.0) },
+            KodStatus::Ok
+        );
+        h
+    }
+
+    fn create(states: u32, mode: u8, year: i32, player: u8) -> Self {
+        let mut h = Self(ptr::null_mut());
+        assert_eq!(
+            unsafe { kod_ai_create(KOD_ABI_VERSION, states, mode, year, 1, player, &mut h.0) },
+            KodStatus::Ok
+        );
+        h
+    }
+
+    fn view(&self, polity: u32) -> String {
+        String::from_utf8(bytes(|buf, cap, len| unsafe {
+            kod_ai_view_json(self.0, polity, buf, cap, len)
+        }))
+        .unwrap()
+    }
+
+    fn advance(&self, months: u32) -> u32 {
+        let mut code = u32::MAX;
+        assert_eq!(
+            unsafe { kod_ai_advance_months(self.0, months, &mut code) },
+            KodStatus::Ok
+        );
+        code
+    }
+
+    fn replay(&self) -> bool {
+        let mut equal = 9;
+        assert_eq!(
+            unsafe { kod_ai_replay_check(self.0, &mut equal) },
+            KodStatus::Ok
+        );
+        equal == 1
+    }
+}
+
+#[test]
+fn fixture_view_shows_goals_budget_and_decisions() {
+    let ai = Ai::seed();
+    let v = ai.view(1);
+    assert!(v.starts_with(r#"{"mode":"realism","period":[1936,1],"months":0,"next_decision":[1936,2],"next_fiscal":[1937,1]"#), "{v}");
+    assert!(v.contains(r#""polity":1,"control":"ai""#));
+    assert!(v.contains(r#"{"goal":"solvency","priority":"#));
+    assert!(v.contains(r#""plan":{"year":1936"#));
+    assert!(v.contains(r#""action":"budget""#));
+    assert!(v.contains(r#""outcome":"executed""#));
+    assert_eq!(v.matches(r#""control":"ai","goal""#).count(), 20);
+}
+
+#[test]
+fn months_advance_and_replay_reproduces_the_run() {
+    let ai = Ai::seed();
+    assert_eq!(ai.advance(14), 0);
+    let v = ai.view(0);
+    assert!(v.contains(r#""period":[1937,3],"months":14"#), "{v}");
+    assert!(v.contains(r#""action":"offer_relations""#) || v.contains(r#""action":"respond""#));
+    assert!(ai.replay());
+}
+
+#[test]
+fn player_acts_with_the_same_commands() {
+    let ai = Ai::create(4, 0, 1936, 1);
+    assert!(ai.view(1).contains(r#""control":"player""#));
+    let mut code = u32::MAX;
+    // Polity 1 knows 2 (ring); offering relations works, acting for an AI polity does not.
+    assert_eq!(
+        unsafe { kod_ai_offer(ai.0, 1, 2, 0, &mut code) },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 0);
+    assert!(
+        ai.view(1)
+            .contains(r#""offers":[{"id":1,"from":1,"to":2,"kind":"relations"}]"#)
+    );
+    assert_eq!(
+        unsafe { kod_ai_offer(ai.0, 2, 1, 0, &mut code) },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 1);
+    assert_eq!(ai.advance(1), 0);
+    assert!(ai.view(2).contains(r#""action":"respond","target":1"#));
+    assert!(ai.replay());
+    // Respond on a closed offer conflicts.
+    assert_eq!(
+        unsafe { kod_ai_respond(ai.0, 1, 1, 1, &mut code) },
+        KodStatus::Ok
+    );
+    assert_ne!(code, 0);
+}
+
+#[test]
+fn sandbox_settings_and_invalid_input() {
+    let ai = Ai::seed();
+    let mut code = u32::MAX;
+    assert_eq!(
+        unsafe { kod_ai_set_traits(ai.0, 3, 1, 2, 3, &mut code) },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 4);
+    let sandbox = Ai::create(3, 1, 1450, 0);
+    assert_eq!(
+        unsafe { kod_ai_set_traits(sandbox.0, 3, 1, 2, 3, &mut code) },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 0);
+    assert!(
+        sandbox
+            .view(3)
+            .contains(r#""traits":{"thrift":1,"openness":2,"ambition":3}"#)
+    );
+    assert_eq!(
+        unsafe { kod_ai_set_decision_budget(sandbox.0, 3, 0, &mut code) },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 3);
+    assert_eq!(
+        unsafe { kod_ai_set_control(ai.0, 3, 1, &mut code) },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 0);
+    assert!(ai.view(3).contains(r#""control":"player""#));
+    assert_eq!(
+        unsafe { kod_ai_set_control(ai.0, 3, 7, &mut code) },
+        KodStatus::InvalidArgument
+    );
+    assert_eq!(
+        unsafe { kod_ai_advance_months(ai.0, 0, &mut code) },
+        KodStatus::InvalidArgument
+    );
+    assert!(last_error().contains("months"));
+    let mut h = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_ai_create(KOD_ABI_VERSION, 1, 0, 1936, 1, 0, &mut h) },
+        KodStatus::InvalidArgument
+    );
+    assert_eq!(
+        unsafe { kod_ai_create(KOD_ABI_VERSION, 5, 0, 1936, 13, 0, &mut h) },
+        KodStatus::InvalidArgument
+    );
+    assert_eq!(
+        unsafe { kod_ai_view_json(ptr::null_mut(), 0, ptr::null_mut(), 0, &mut 0) },
+        KodStatus::NullPointer
+    );
+}
+
+#[test]
+fn save_round_trips_and_rejects_corruption() {
+    let ai = Ai::seed();
+    ai.advance(3);
+    let save = bytes(|buf, cap, len| unsafe { kod_ai_save(ai.0, buf, cap, len) });
+    let mut back = Ai(ptr::null_mut());
+    assert_eq!(
+        unsafe { kod_ai_load(KOD_ABI_VERSION, save.as_ptr(), save.len(), &mut back.0) },
+        KodStatus::Ok
+    );
+    assert_eq!(back.view(5), ai.view(5));
+    assert!(back.replay());
+    let mut bad = save.clone();
+    let n = bad.len();
+    bad[n / 2] ^= 0x55;
+    let mut h = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_ai_load(KOD_ABI_VERSION, bad.as_ptr(), bad.len(), &mut h) },
+        KodStatus::InvalidSave
+    );
+}

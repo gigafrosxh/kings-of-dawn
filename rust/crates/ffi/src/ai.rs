@@ -1,0 +1,720 @@
+//! F-35 autonomous AI over the C ABI (`kod_ai_*`, #45). Commands validate and
+//! apply directly on the world; the result comes back through `out_code`
+//! (0 = applied, otherwise `CommandError::code()`: 1 unauthorized, 2 unknown
+//! target, 3 invalid argument, 4 conflict) and the message through
+//! `kod_last_error`.
+//!
+//! The handle keeps the world it started from and every applied command, so
+//! [`kod_ai_replay_check`] can rerun them and compare the result (the AI is
+//! reproducible). Stable tags: modes 0..=1 (realism, sandbox); control 0..=1
+//! (AI, player). Goals, actions and outcomes appear as string keys in the
+//! JSON view.
+
+use std::fmt::Write as _;
+
+use kod_ai::{
+    ActionKind, AiCommand, AiDomain, AiWorld, Control, Goal, LOG_CAPACITY, Mode, Outcome,
+    PolityCommand, PolityRef, Traits,
+};
+use kod_budget::Category;
+use kod_core::{Decode, Decoder, Encode, SaveFile, SimDate, Simulation};
+use kod_diplomacy::{DiplomacyCommand, ProposalStatus, Side, Term};
+
+use super::{KodStatus, check_abi, copy_out, guard, set_error, write_out};
+
+/// Most months one call may close.
+pub const KOD_AI_MAX_MONTHS: u32 = 1_200;
+
+/// Opaque AI world handle.
+pub struct KodAi {
+    world: AiWorld,
+    start: Vec<u8>,
+    commands: Vec<AiCommand>,
+    poisoned: bool,
+}
+
+macro_rules! try_status {
+    ($e:expr) => {
+        match $e {
+            Ok(v) => v,
+            Err(s) => return s,
+        }
+    };
+}
+
+fn bad(msg: &str) -> KodStatus {
+    set_error(msg);
+    KodStatus::InvalidArgument
+}
+
+fn mode_of(mode: u8) -> Result<Mode, KodStatus> {
+    match mode {
+        0 => Ok(Mode::Realism),
+        1 => Ok(Mode::Sandbox),
+        _ => Err(bad("mode must be 0 or 1")),
+    }
+}
+
+/// # Safety
+/// `h` null or a live, exclusively used handle.
+unsafe fn with_handle(h: *mut KodAi, body: impl FnOnce(&mut KodAi) -> KodStatus) -> KodStatus {
+    if h.is_null() {
+        set_error("null handle");
+        return KodStatus::NullPointer;
+    }
+    // SAFETY: caller guarantees a live, exclusively used handle.
+    let handle = unsafe { &mut *h };
+    if handle.poisoned {
+        set_error("handle poisoned by an earlier panic");
+        return KodStatus::Poisoned;
+    }
+    let status = guard(|| body(handle));
+    if status == KodStatus::Panic {
+        handle.poisoned = true;
+    }
+    status
+}
+
+fn new_handle(world: AiWorld) -> *mut KodAi {
+    Box::into_raw(Box::new(KodAi {
+        start: world.to_canonical_bytes(),
+        world,
+        commands: Vec::new(),
+        poisoned: false,
+    }))
+}
+
+fn create(
+    abi_version: u32,
+    out: *mut *mut KodAi,
+    world: impl FnOnce() -> Result<AiWorld, KodStatus>,
+) -> KodStatus {
+    guard(|| {
+        if let Err(status) = check_abi(abi_version) {
+            return status;
+        }
+        if out.is_null() {
+            set_error("null output pointer");
+            return KodStatus::NullPointer;
+        }
+        let world = try_status!(world());
+        // SAFETY: checked non-null; caller guarantees validity.
+        unsafe { write_out(out, new_handle(world)) }
+    })
+}
+
+/// Runs commands one after another until the first rejection.
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+unsafe fn run(
+    h: *mut KodAi,
+    out_code: *mut u32,
+    commands: impl FnOnce(&AiWorld) -> Result<Vec<AiCommand>, KodStatus>,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_handle(h, |handle| {
+            let list = try_status!(commands(&handle.world));
+            let mut code = 0;
+            for command in list {
+                match handle.world.execute(&command) {
+                    Ok(_) => handle.commands.push(command),
+                    Err(error) => {
+                        set_error(error.to_string());
+                        code = error.code();
+                        break;
+                    }
+                }
+            }
+            if out_code.is_null() {
+                KodStatus::Ok
+            } else {
+                write_out(out_code, code)
+            }
+        })
+    }
+}
+
+/// Creates a world of `states` test polities (2..=64) in a ring of contacts,
+/// with mode (0 realism, 1 sandbox) and first month. With `player` = 1,
+/// polity 1 starts player-controlled.
+///
+/// # Safety
+/// `out` valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_ai_create(
+    abi_version: u32,
+    states: u32,
+    mode: u8,
+    year: i32,
+    month: u8,
+    player: u8,
+    out: *mut *mut KodAi,
+) -> KodStatus {
+    create(abi_version, out, || {
+        let mode = mode_of(mode)?;
+        if !(2..=kod_ai::MAX_AGENTS as u32).contains(&states) {
+            return Err(bad("states must be 2-64"));
+        }
+        if player > 1 {
+            return Err(bad("player must be 0 or 1"));
+        }
+        if AiWorld::new(mode, (year, month)).is_err() || !(1..=12).contains(&month) {
+            return Err(bad("invalid start month"));
+        }
+        Ok(kod_ai::seed_world(states, mode, (year, month), player == 1))
+    })
+}
+
+/// Creates the seed fixture: 20 AI test states, realism, January 1936.
+///
+/// # Safety
+/// `out` valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_ai_create_fixture(
+    abi_version: u32,
+    out: *mut *mut KodAi,
+) -> KodStatus {
+    create(abi_version, out, || Ok(kod_ai::seed_fixture()))
+}
+
+/// Releases a handle (null ignored).
+///
+/// # Safety
+/// `h` null or a live handle, destroyed at most once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_ai_destroy(h: *mut KodAi) {
+    if h.is_null() {
+        return;
+    }
+    let _ = guard(|| {
+        // SAFETY: ownership returns exactly once by contract.
+        drop(unsafe { Box::from_raw(h) });
+        KodStatus::Ok
+    });
+}
+
+/// Closes `months` months (1..=1200) as the system: AI turns, diplomacy
+/// month close and, each January, the fiscal year.
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_ai_advance_months(
+    h: *mut KodAi,
+    months: u32,
+    out_code: *mut u32,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_handle(h, |handle| {
+            if !(1..=KOD_AI_MAX_MONTHS).contains(&months) {
+                return bad("months must be 1-1200");
+            }
+            let mut code = 0;
+            for _ in 0..months {
+                let command = AiCommand::AdvanceMonth {
+                    period: handle.world.period(),
+                };
+                match handle.world.execute(&command) {
+                    Ok(_) => handle.commands.push(command),
+                    Err(error) => {
+                        set_error(error.to_string());
+                        code = error.code();
+                        break;
+                    }
+                }
+            }
+            if out_code.is_null() {
+                KodStatus::Ok
+            } else {
+                write_out(out_code, code)
+            }
+        })
+    }
+}
+
+/// Hands `polity` to the AI (0) or to a player (1).
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_ai_set_control(
+    h: *mut KodAi,
+    polity: u32,
+    control: u8,
+    out_code: *mut u32,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        run(h, out_code, |_| {
+            let control = match control {
+                0 => Control::Ai,
+                1 => Control::Player,
+                _ => return Err(bad("control must be 0 or 1")),
+            };
+            Ok(vec![AiCommand::SetControl { polity, control }])
+        })
+    }
+}
+
+/// Sandbox only: sets the traits (each 0..=100) of an agent.
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_ai_set_traits(
+    h: *mut KodAi,
+    polity: u32,
+    thrift: u8,
+    openness: u8,
+    ambition: u8,
+    out_code: *mut u32,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        run(h, out_code, |_| {
+            Ok(vec![AiCommand::SetTraits {
+                polity,
+                traits: Traits {
+                    thrift,
+                    openness,
+                    ambition,
+                },
+            }])
+        })
+    }
+}
+
+/// Sandbox only: sets the decision budget (1..=8) of an agent.
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_ai_set_decision_budget(
+    h: *mut KodAi,
+    polity: u32,
+    decisions: u8,
+    out_code: *mut u32,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        run(h, out_code, |_| {
+            Ok(vec![AiCommand::SetDecisionBudget { polity, decisions }])
+        })
+    }
+}
+
+/// A player-controlled `polity` offers `to` relations and mutual recognition
+/// (kind 0) or a trade agreement (kind 1), through the same diplomacy command
+/// the AI uses.
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_ai_offer(
+    h: *mut KodAi,
+    polity: u32,
+    to: u32,
+    kind: u8,
+    out_code: *mut u32,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        run(h, out_code, |_| {
+            let terms = match kind {
+                0 => vec![
+                    Term::EstablishRelations,
+                    Term::Recognize {
+                        side: Side::Proposer,
+                    },
+                    Term::Recognize {
+                        side: Side::Addressee,
+                    },
+                ],
+                1 => vec![Term::TradeAgreement],
+                _ => return Err(bad("kind must be 0 or 1")),
+            };
+            Ok(vec![AiCommand::Act {
+                polity,
+                command: PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+                    by: polity,
+                    to,
+                    terms,
+                    counters: None,
+                }),
+            }])
+        })
+    }
+}
+
+/// A player-controlled `polity` accepts (1) or rejects (0) an offer.
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_ai_respond(
+    h: *mut KodAi,
+    polity: u32,
+    proposal: u32,
+    accept: u8,
+    out_code: *mut u32,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        run(h, out_code, |_| {
+            let accept = match accept {
+                0 => false,
+                1 => true,
+                _ => return Err(bad("accept must be 0 or 1")),
+            };
+            Ok(vec![AiCommand::Act {
+                polity,
+                command: PolityCommand::Diplomacy(DiplomacyCommand::Respond {
+                    by: polity,
+                    proposal,
+                    accept,
+                }),
+            }])
+        })
+    }
+}
+
+/// Reruns every applied command from the start world and compares the
+/// result: `out_equal` = 1 when both worlds are byte-identical.
+///
+/// # Safety
+/// `h` live handle; `out_equal` valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_ai_replay_check(h: *mut KodAi, out_equal: *mut u8) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_handle(h, |handle| {
+            if out_equal.is_null() {
+                set_error("null output pointer");
+                return KodStatus::NullPointer;
+            }
+            let Ok(mut replay) = AiWorld::decode(&mut Decoder::new(&handle.start)) else {
+                set_error("start world unreadable");
+                return KodStatus::InvalidSave;
+            };
+            let mut equal = true;
+            for c in &handle.commands {
+                if replay.execute(c).is_err() {
+                    equal = false;
+                    break;
+                }
+            }
+            equal &= replay.to_canonical_bytes() == handle.world.to_canonical_bytes();
+            write_out(out_equal, u8::from(equal))
+        })
+    }
+}
+
+fn goal_key(g: Goal) -> &'static str {
+    match g {
+        Goal::Solvency => "solvency",
+        Goal::TradeGrowth => "trade_growth",
+        Goal::Development => "development",
+        Goal::Recognition => "recognition",
+        Goal::Security => "security",
+    }
+}
+
+fn action_key(a: ActionKind) -> &'static str {
+    match a {
+        ActionKind::Budget => "budget",
+        ActionKind::Reform => "reform",
+        ActionKind::PayArrears => "pay_arrears",
+        ActionKind::Respond => "respond",
+        ActionKind::OfferRelations => "offer_relations",
+        ActionKind::OfferTrade => "offer_trade",
+        ActionKind::Recognize => "recognize",
+    }
+}
+
+fn category_key(c: Category) -> &'static str {
+    match c {
+        Category::Administration => "administration",
+        Category::Military => "military",
+        Category::Education => "education",
+        Category::Health => "health",
+        Category::Infrastructure => "infrastructure",
+        Category::Transfers => "transfers",
+        Category::Other => "other",
+    }
+}
+
+fn next_month((year, month): (i32, u8)) -> (i32, u8) {
+    if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    }
+}
+
+/// JSON view of the world for one polity (0: world only).
+pub fn view_json(world: &AiWorld, polity: PolityRef) -> String {
+    let mut o = String::new();
+    let (year, month) = world.period();
+    let next = next_month(world.period());
+    let _ = write!(
+        o,
+        r#"{{"mode":"{}","period":[{year},{month}],"months":{},"next_decision":[{},{}],"next_fiscal":[{},1],"log_capacity":{LOG_CAPACITY},"agents":["#,
+        if world.mode() == Mode::Realism {
+            "realism"
+        } else {
+            "sandbox"
+        },
+        world.months(),
+        next.0,
+        next.1,
+        // The fiscal turn runs on entering January; this year's is done.
+        year + 1,
+    );
+    for (i, (id, a)) in world.agents().iter().enumerate() {
+        if i > 0 {
+            o.push(',');
+        }
+        let top = world
+            .knowledge(*id)
+            .map(|k| {
+                Goal::ALL
+                    .iter()
+                    .max_by_key(|g| (k.priorities[g.index()], std::cmp::Reverse(g.index())))
+                    .copied()
+                    .unwrap_or(Goal::Solvency)
+            })
+            .unwrap_or(Goal::Solvency);
+        let _ = write!(
+            o,
+            r#"{{"id":{id},"control":"{}","goal":"{}"}}"#,
+            if a.control == Control::Ai {
+                "ai"
+            } else {
+                "player"
+            },
+            goal_key(top)
+        );
+    }
+    o.push(']');
+    if let (Some(a), Some(k)) = (world.agents().get(&polity), world.knowledge(polity)) {
+        let e = world.economy(polity).copied();
+        let _ = write!(
+            o,
+            r#","polity":{polity},"control":"{}","traits":{{"thrift":{},"openness":{},"ambition":{}}},"decisions":{},"goals":["#,
+            if a.control == Control::Ai {
+                "ai"
+            } else {
+                "player"
+            },
+            a.traits.thrift,
+            a.traits.openness,
+            a.traits.ambition,
+            a.decisions
+        );
+        for (i, g) in Goal::ALL.iter().enumerate() {
+            if i > 0 {
+                o.push(',');
+            }
+            let _ = write!(
+                o,
+                r#"{{"goal":"{}","priority":{}}}"#,
+                goal_key(*g),
+                k.priorities[g.index()]
+            );
+        }
+        let f = &k.fiscal;
+        let _ = write!(
+            o,
+            r#"],"budget":{{"cash":{},"known_cash":{},"debt":{},"arrears":{},"output":{},"growth_bp":{},"revenue":{},"spending":{}}},"plan":"#,
+            world.budget().cash(polity, kod_ai::CURRENCY),
+            f.cash,
+            f.debt,
+            f.arrears,
+            e.map_or(0, |e| e.output),
+            e.map_or(0, |e| e.growth_bp),
+            f.revenue,
+            f.spending
+        );
+        match world.plan(polity) {
+            Some(p) => {
+                let _ = write!(
+                    o,
+                    r#"{{"year":{},"borrowing":{},"spending":{{"#,
+                    p.year, p.borrowing
+                );
+                for (i, (c, v)) in p.spending.iter().enumerate() {
+                    if i > 0 {
+                        o.push(',');
+                    }
+                    let _ = write!(o, r#""{}":{v}"#, category_key(*c));
+                }
+                o.push_str("}}");
+            }
+            None => o.push_str("null"),
+        }
+        o.push_str(r#","knowledge":["#);
+        for (i, (q, ob)) in k.observed.iter().enumerate() {
+            if i > 0 {
+                o.push(',');
+            }
+            let _ = write!(
+                o,
+                r#"{{"polity":{q},"opinion":{},"trust":{},"relations":{},"recognizes":{},"recognized_by":{},"trade_agreement":{},"trade_factor":{},"treaty_possible":{},"tension":{}}}"#,
+                ob.opinion,
+                ob.trust,
+                ob.relations,
+                ob.recognizes,
+                ob.recognized_by,
+                ob.trade_agreement,
+                ob.trade_factor,
+                ob.treaty_possible,
+                ob.tension
+            );
+        }
+        o.push_str(r#"],"offers":["#);
+        let offers = world.diplomacy().proposals().iter().filter(|(_, p)| {
+            p.status == ProposalStatus::Open && (p.to == polity || p.from == polity)
+        });
+        for (i, (id, p)) in offers.enumerate() {
+            if i > 0 {
+                o.push(',');
+            }
+            let trade = p.terms.contains(&Term::TradeAgreement);
+            let _ = write!(
+                o,
+                r#"{{"id":{id},"from":{},"to":{},"kind":"{}"}}"#,
+                p.from,
+                p.to,
+                if trade { "trade" } else { "relations" }
+            );
+        }
+        o.push(']');
+    }
+    o.push_str(r#","log":["#);
+    let entries = world
+        .log()
+        .iter()
+        .filter(|d| polity == 0 || d.polity == polity)
+        .rev()
+        .take(32);
+    for (i, d) in entries.enumerate() {
+        if i > 0 {
+            o.push(',');
+        }
+        let _ = write!(
+            o,
+            r#"{{"period":[{},{}],"polity":{},"action":"{}","target":{},"flag":{},"goal":"{}","priority":{},"fit":{},"cost":{},"total":{},"outcome":"{}","error":{},"commands":{}}}"#,
+            d.period.0,
+            d.period.1,
+            d.polity,
+            action_key(d.action),
+            d.target,
+            d.flag,
+            goal_key(d.score.goal),
+            d.score.priority,
+            d.score.fit,
+            d.score.cost,
+            d.score.total(),
+            if d.outcome == Outcome::Executed {
+                "executed"
+            } else {
+                "rejected"
+            },
+            d.error,
+            d.commands
+        );
+    }
+    o.push_str("]}");
+    o
+}
+
+/// Writes the JSON view for `polity` (0 = world only): agents with their top
+/// goal, the polity's goals, budget, plan, knowledge, open offers, and the
+/// latest decisions (newest first, at most 32).
+///
+/// # Safety
+/// `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_ai_view_json(
+    h: *mut KodAi,
+    polity: u32,
+    buf: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_handle(h, |handle| {
+            copy_out(
+                view_json(&handle.world, polity).as_bytes(),
+                buf,
+                cap,
+                out_len,
+            )
+        })
+    }
+}
+
+/// Serialises the world (save container v1, schema `kod.ai`).
+///
+/// # Safety
+/// `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_ai_save(
+    h: *mut KodAi,
+    buf: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_handle(h, |handle| {
+            let (year, month) = handle.world.period();
+            let date = SimDate::new(year, month, 1).expect("validated world month");
+            let sim = Simulation::<AiDomain>::new(0, date, handle.world.clone());
+            copy_out(&SaveFile::write(&sim), buf, cap, out_len)
+        })
+    }
+}
+
+/// Restores a validated world from a `kod.ai` save with no pending commands.
+/// The replay check starts from the loaded world.
+///
+/// # Safety
+/// `data` valid for `len` bytes; `out` valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_ai_load(
+    abi_version: u32,
+    data: *const u8,
+    len: usize,
+    out: *mut *mut KodAi,
+) -> KodStatus {
+    guard(|| {
+        if let Err(status) = check_abi(abi_version) {
+            return status;
+        }
+        if data.is_null() || out.is_null() {
+            set_error("null pointer");
+            return KodStatus::NullPointer;
+        }
+        // SAFETY: caller guarantees `len` readable bytes.
+        let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+        match SaveFile::load::<AiDomain>(bytes) {
+            Ok(sim) if sim.queued() == 0 => {
+                // SAFETY: checked non-null; caller guarantees validity.
+                unsafe { write_out(out, new_handle(sim.state().clone())) }
+            }
+            Ok(_) => {
+                set_error("save contains pending AI commands");
+                KodStatus::InvalidSave
+            }
+            Err(error) => {
+                set_error(error.to_string());
+                KodStatus::InvalidSave
+            }
+        }
+    })
+}
