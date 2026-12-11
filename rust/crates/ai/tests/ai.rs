@@ -302,3 +302,17 @@ fn twenty_states_run_a_century() {
     let bytes = w.to_canonical_bytes();
     assert_eq!(AiWorld::decode(&mut Decoder::new(&bytes)).unwrap(), w);
 }
+
+#[test]
+fn the_last_reachable_month_still_loads() {
+    // #292: the world stops one month before the last supported month, so
+    // every saved state has a successor and loads again.
+    let last = *kod_budget::YEAR_RANGE.end();
+    let mut w = AiWorld::new(Mode::Sandbox, (last, 10)).unwrap();
+    advance(&mut w, 1);
+    assert_eq!(w.period(), (last, 11));
+    let period = w.period();
+    assert!(w.execute(&AiCommand::AdvanceMonth { period }).is_err());
+    let bytes = w.to_canonical_bytes();
+    assert_eq!(AiWorld::decode(&mut Decoder::new(&bytes)).unwrap(), w);
+}

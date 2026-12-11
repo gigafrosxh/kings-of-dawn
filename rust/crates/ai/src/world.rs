@@ -368,7 +368,11 @@ impl AiWorld {
                 if *period != self.period {
                     return Err(conflict("period is not the open month"));
                 }
-                next_period(*period).ok_or_else(|| invalid("period"))?;
+                // Every reachable month keeps a successor, so a saved world
+                // always loads again (#292).
+                next_period(*period)
+                    .and_then(next_period)
+                    .ok_or_else(|| invalid("period: last supported month"))?;
                 Ok(())
             }
         }
