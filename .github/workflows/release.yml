@@ -41,7 +41,9 @@ jobs:
           EXPECTED: ${{ inputs.sha256 }}
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v0\.[0-9]+\.[0-9]+$ && "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          # vX.Y.Z, or vX.0.0-rc.N for a release candidate of a major version (INFO.md 1).
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$TAG" =~ ^v[1-9][0-9]*\.0\.0-rc\.[1-9][0-9]*$ ]]
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
           commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
           git merge-base --is-ancestor "$commit" HEAD
           git show "$commit:unreal/Config/DefaultEngine.ini" | grep -Fx "VersionInfo=${TAG#v}" > /dev/null
@@ -61,4 +63,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
-        run: gh release edit "$TAG" --draft=false
+        run: |
+          if [[ "$TAG" == *-rc.* ]]; then
+            gh release edit "$TAG" --draft=false --prerelease --latest=false
+          else
+            gh release edit "$TAG" --draft=false --prerelease=false
+          fi

@@ -1,6 +1,6 @@
 # Roadmap: 42 Feature-Versionen
 
-Maßgebliche Reihenfolge aus [INFO.md](../INFO.md). Technisches Fundament: [FOUNDATION.md](FOUNDATION.md). Kein Feature vor Abschluss des vorherigen Release-Gates beginnen. v1.0.0 (F-39) ist die erste wirklich spielbare Version, v2.0.0 (F-41) die letzte Version im Plan.
+Maßgebliche Reihenfolge aus [INFO.md](../INFO.md). Technisches Fundament: [FOUNDATION.md](FOUNDATION.md). Kein Feature vor Abschluss des vorherigen Release-Gates beginnen. v1.0.0 (F-39) ist die erste wirklich spielbare Version, v2.0.0 (F-41) die letzte Version im Plan. Major-Versionen erscheinen zuerst als Release Candidates (`v1.0.0-rc.1`, `-rc.2` …) und danach als finales Release; Minor-Versionen erhalten normale Patches (`v1.1.1` …), siehe INFO.md Abschnitt 1.
 
 | Release | Feature | Spezifikation | Issue |
 |---|---|---|---|
