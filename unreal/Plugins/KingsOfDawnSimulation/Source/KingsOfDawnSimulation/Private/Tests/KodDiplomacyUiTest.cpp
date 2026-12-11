@@ -233,6 +233,24 @@ bool FKodDiplomacyUiTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("envoy shown"), Has(TEXT("Seit Januar 1936 · Gesandter 42")) || Has(TEXT("Gesandter 42")));
 	TestTrue(TEXT("close button"), KodDiplomacyButton(Panel, TEXT("Botschaft schließen")).IsValid());
 
+	// #273: region IDs above the int32 range are shown unsigned.
+	TestTrue(TEXT("large region claim"), Diplomacy->RaiseDispute(Neighbour, Me, 2147483648u));
+	Panel->SetDiplomacyTab(0);
+	TestTrue(TEXT("large region shown unsigned"), Has(TEXT("8, 2147483648")));
+
+	// #271: the draft belongs to the active polity; switching it starts a fresh draft.
+	if (!Click(TEXT("Handel")))
+	{
+		return false;
+	}
+	const TSharedPtr<SButton> SendBefore = KodDiplomacyButton(Panel, TEXT("Angebot senden"));
+	TestTrue(TEXT("trade draft sendable"), SendBefore.IsValid() && SendBefore->IsEnabled());
+	Polities->SetActive(Neighbour);
+	Panel->SetDiplomacyTab(1);
+	const TSharedPtr<SButton> SendAfter = KodDiplomacyButton(Panel, TEXT("Angebot senden"));
+	TestTrue(TEXT("draft cleared for other polity"), SendAfter.IsValid() && !SendAfter->IsEnabled());
+	Polities->SetActive(Me);
+
 	// Realism before 1500: no permanent embassies; the panel says when they come.
 	const auto Early = MakeShared<FKodDiplomacyRegistry>();
 	TestTrue(TEXT("early registry"), Early->Create(1450));
