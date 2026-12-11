@@ -667,9 +667,11 @@ pub fn view_json(world: &AiWorld, polity: PolityRef) -> String {
                 o.push(',');
             }
             let trade = p.terms.contains(&Term::TradeAgreement);
+            // Whether the offer also asks for recognition (#329).
+            let recognition = p.terms.iter().any(|t| matches!(t, Term::Recognize { .. }));
             let _ = write!(
                 o,
-                r#"{{"id":{id},"from":{},"to":{},"kind":"{}"}}"#,
+                r#"{{"id":{id},"from":{},"to":{},"kind":"{}","recognition":{recognition}}}"#,
                 p.from,
                 p.to,
                 if trade { "trade" } else { "relations" }

@@ -272,7 +272,8 @@ FKodAiView FKodAiRegistry::View(uint32 Polity) const
 			FKodAiOffer O;
 			FString Kind;
 			bOk &= AiRead(*P, TEXT("id"), 1, MAX_uint32, O.Id) && AiRead(*P, TEXT("from"), 1, MAX_uint32, O.From)
-				&& AiRead(*P, TEXT("to"), 1, MAX_uint32, O.To) && P->TryGetStringField(TEXT("kind"), Kind);
+				&& AiRead(*P, TEXT("to"), 1, MAX_uint32, O.To) && P->TryGetStringField(TEXT("kind"), Kind)
+				&& P->TryGetBoolField(TEXT("recognition"), O.bRecognition);
 			O.bTrade = Kind == TEXT("trade");
 			Out.Offers.Add(O);
 		}

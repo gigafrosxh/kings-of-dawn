@@ -108,8 +108,9 @@ fn player_acts_with_the_same_commands() {
     );
     assert_eq!(code, 0);
     assert!(
-        ai.view(1)
-            .contains(r#""offers":[{"id":1,"from":1,"to":2,"kind":"relations"}]"#)
+        ai.view(1).contains(
+            r#""offers":[{"id":1,"from":1,"to":2,"kind":"relations","recognition":true}]"#
+        )
     );
     assert_eq!(
         unsafe { kod_ai_offer(ai.0, 2, 1, 0, &mut code) },
@@ -203,6 +204,81 @@ fn an_offer_skips_existing_recognitions() {
             .contains(r#""relations":true,"recognizes":true,"recognized_by":true"#),
         "{}",
         ai.view(1)
+    );
+}
+
+#[test]
+fn a_pure_relations_offer_is_shown_as_such() {
+    // #329: with mutual recognition the offer only asks for relations and
+    // the view says so (the panel shows „Beziehungen“).
+    use kod_ai::{AiCommand, AiDomain, Control, Mode, PolityCommand, seed_world};
+    use kod_core::{SaveFile, SimDate, Simulation};
+    use kod_diplomacy::{DiplomacyCommand, Side, Term};
+    let mut w = seed_world(4, Mode::Realism, (1936, 1), true);
+    w.execute(&AiCommand::SetControl {
+        polity: 4,
+        control: Control::Player,
+    })
+    .unwrap();
+    let act = |polity, command| AiCommand::Act {
+        polity,
+        command: PolityCommand::Diplomacy(command),
+    };
+    w.execute(&act(
+        1,
+        DiplomacyCommand::Propose {
+            by: 1,
+            to: 4,
+            terms: vec![
+                Term::Recognize {
+                    side: Side::Proposer,
+                },
+                Term::Recognize {
+                    side: Side::Addressee,
+                },
+            ],
+            counters: None,
+        },
+    ))
+    .unwrap();
+    let id = *w.diplomacy().proposals().keys().last().unwrap();
+    w.execute(&act(
+        4,
+        DiplomacyCommand::Respond {
+            by: 4,
+            proposal: id,
+            accept: true,
+        },
+    ))
+    .unwrap();
+    assert!(w.diplomacy().recognizes(1, 4) && w.diplomacy().recognizes(4, 1));
+    // A game has one player state (F-39).
+    w.execute(&AiCommand::SetControl {
+        polity: 4,
+        control: Control::Ai,
+    })
+    .unwrap();
+    let date = SimDate::new(1936, 1, 1).unwrap();
+    let bytes = SaveFile::write(&Simulation::<AiDomain>::new(0, date, w));
+    let mut raw = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_ai_load(KOD_ABI_VERSION, bytes.as_ptr(), bytes.len(), &mut raw) },
+        KodStatus::Ok
+    );
+    let ai = Ai(raw);
+    let mut code = u32::MAX;
+    assert_eq!(
+        unsafe { kod_ai_offer(ai.0, 1, 4, 0, &mut code) },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 0);
+    let v = ai.view(1);
+    assert!(
+        v.contains(&format!(
+            r#"{{"id":{},"from":1,"to":4,"kind":"relations","recognition":false}}"#,
+            id + 1
+        )),
+        "{v}"
     );
 }
 
