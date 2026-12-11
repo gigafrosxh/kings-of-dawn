@@ -335,6 +335,21 @@ fn invalid_input_is_reported() {
 }
 
 #[test]
+fn a_rejected_command_without_out_code_is_an_error() {
+    // #317: without an output parameter the status reports the rejection.
+    let d = Dip::create(0, 1936);
+    assert_eq!(
+        unsafe { kod_diplomacy_sever_relations(d.0, 1, 2, std::ptr::null_mut()) },
+        KodStatus::SubmitRejected
+    );
+    assert!(!last_error().is_empty());
+    assert_eq!(
+        unsafe { kod_diplomacy_set_recognition(d.0, 1, 2, 1, std::ptr::null_mut()) },
+        KodStatus::Ok
+    );
+}
+
+#[test]
 fn save_round_trips_and_rejects_corruption() {
     let d = Dip::seed();
     let save = d.save();

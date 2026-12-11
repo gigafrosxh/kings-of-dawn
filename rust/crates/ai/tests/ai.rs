@@ -184,6 +184,42 @@ fn decisions_respect_the_budget_and_are_explained() {
 }
 
 #[test]
+fn both_sides_learn_an_accepted_offer_at_once() {
+    // #316: the proposer's knowledge follows the addressee's answer.
+    let mut w = seed_world(4, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetControl {
+        polity: 2,
+        control: Control::Player,
+    })
+    .unwrap();
+    assert!(w.agents()[&1].contacts.contains(&2));
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+            by: 1,
+            to: 2,
+            terms: vec![Term::EstablishRelations],
+            counters: None,
+        }),
+    ))
+    .unwrap();
+    let id = *w.diplomacy().proposals().keys().last().unwrap();
+    w.execute(&act(
+        2,
+        PolityCommand::Diplomacy(DiplomacyCommand::Respond {
+            by: 2,
+            proposal: id,
+            accept: true,
+        }),
+    ))
+    .unwrap();
+    let seen = &w.knowledge(1).unwrap().observed[&2];
+    assert!(seen.relations);
+    let seen = &w.knowledge(2).unwrap().observed[&1];
+    assert!(seen.relations);
+}
+
+#[test]
 fn knowledge_is_limited_to_contacts_and_offers() {
     let mut w = seed_world(10, Mode::Realism, (1936, 1), true);
     let k = w.knowledge(5).unwrap();
