@@ -281,6 +281,8 @@ private:
 	/** Diplomacy panel state: tab (0 relations, 1 negotiations, 2 embassies), partner, draft terms and inputs. */
 	uint8 DipTab = 0;
 	uint32 DipPartner = 0;
+	/** Polity the draft belongs to; a different active polity starts a fresh draft (#271). */
+	uint32 DipDraftOwner = 0;
 	/** Draft bits: 0 relations, 1 we recognize, 2 partner recognizes, 3 our embassy, 4 partner embassy, 5 trade. */
 	uint32 DipDraft = 0;
 	/** Draft claim waivers as (side << 32 | region); side 0 = we, 1 = partner. */

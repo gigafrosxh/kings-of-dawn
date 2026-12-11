@@ -6294,6 +6294,13 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 	const uint32 Me = Polity ? Polity->Id : 0;
 	const FKodDiplomacyView Data = VM.GetDiplomacyRegistry()->View(Me);
 	DipTab = FMath::Min<uint8>(DipTab, 2);
+	if (DipDraftOwner != Me)
+	{
+		DipDraftOwner = Me;
+		DipDraft = 0;
+		DipClaims.Reset();
+		DipInputError = FText::GetEmpty();
+	}
 	const TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
 	auto WithRegistry = [this, Weak](TFunction<void(FKodDiplomacyRegistry&)> Command)
 	{
@@ -6422,7 +6429,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 			TArray<FString> Parts;
 			for (const uint32 Region : Claim.Regions)
 			{
-				Parts.Add(FString::FromInt(static_cast<int32>(Region)));
+				Parts.Add(FString::Printf(TEXT("%u"), Region));
 			}
 			return FText::FromString(FString::Join(Parts, TEXT(", ")));
 		};
@@ -6522,7 +6529,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 			for (const uint32 Region : Claim.Regions)
 			{
 				const uint64 Key = (ClaimSide << 32) | Region;
-				Draft->AddSlot().AutoHeight().Padding(2.f)[MakeButton(FText::Format(Format, FText::AsNumber(Region)), [this, Key]()
+				Draft->AddSlot().AutoHeight().Padding(2.f)[MakeButton(FText::Format(Format, FText::FromString(FString::Printf(TEXT("%u"), Region))), [this, Key]()
 				{
 					if (DipClaims.Remove(Key) == 0)
 					{
