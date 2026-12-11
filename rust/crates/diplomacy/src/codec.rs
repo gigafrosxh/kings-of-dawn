@@ -205,8 +205,10 @@ impl DiplomacyState {
                             && o.to == p.from
                             && o.negotiation == p.negotiation
                             && o.status == ProposalStatus::Countered
-                            // A counter-offer cannot predate its original (#272).
+                            // A counter-offer cannot predate its original (#272)
+                            // and answers it while it is still open (#283).
                             && o.created <= p.created
+                            && months_between(o.created, p.created) < i64::from(PROPOSAL_MONTHS)
                     })
             });
             // A countered proposal has its counter-offer (#272).
@@ -373,6 +375,19 @@ mod tests {
         assert!(!decodes(&early));
         early.proposals.get_mut(&4).unwrap().created = (1936, 2);
         assert!(decodes(&early));
+    }
+
+    #[test]
+    fn counter_offers_answer_open_proposals() {
+        // #283: the January offer expires at the close of June; a July
+        // counter-offer is impossible, a June one is fine.
+        let mut late = seed_fixture();
+        late.period = (1936, 7);
+        with_counters(&mut late, 1);
+        late.proposals.get_mut(&4).unwrap().created = (1936, 7);
+        assert!(!decodes(&late));
+        late.proposals.get_mut(&4).unwrap().created = (1936, 6);
+        assert!(decodes(&late));
     }
 
     #[test]

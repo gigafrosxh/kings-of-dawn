@@ -168,6 +168,9 @@ bool FKodDiplomacyUiTest::RunTest(const FString& Parameters)
 	// A border dispute raised by the neighbour turns into a crisis and ends the trade agreement.
 	TestTrue(TEXT("dispute 1"), Diplomacy->RaiseDispute(Neighbour, Me, 7));
 	TestTrue(TEXT("dispute 2"), Diplomacy->RaiseDispute(Neighbour, Me, 8));
+	// #284: a second claim on the same region names the claim, not an agreement.
+	TestFalse(TEXT("duplicate claim rejected"), Diplomacy->RaiseDispute(Neighbour, Me, 8));
+	TestEqual(TEXT("duplicate claim text"), Diplomacy->GetMessage().ToString(), FString(TEXT("Für diese Region ist bereits ein Gebietsanspruch erhoben.")));
 	Texts = Panel->GetDiplomacyTexts();
 	TestTrue(TEXT("crisis status"), Texts[1].ToString().EndsWith(TEXT("Krise")));
 	TestEqual(TEXT("crisis blocks treaties"), Texts[5].ToString(), FString(TEXT("Diplomatische Krise")));

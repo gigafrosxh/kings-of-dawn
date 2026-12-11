@@ -46,6 +46,8 @@ namespace
 			{TEXT("itself"), LOCTEXT("Self", "Ein Staat kann nicht mit sich selbst verhandeln.")},
 			{TEXT("not open"), LOCTEXT("NotOpen", "Das Angebot ist nicht mehr offen.")},
 			{TEXT("unchanged"), LOCTEXT("Unchanged", "Die Anerkennung ist bereits so gesetzt.")},
+			{TEXT("already contested"), LOCTEXT("Contested", "Für diese Region ist bereits ein Gebietsanspruch erhoben.")},
+			{TEXT("embassy already open"), LOCTEXT("EmbassyOpen", "Diese Botschaft ist bereits eröffnet.")},
 			{TEXT("already"), LOCTEXT("Already", "Diese Vereinbarung besteht bereits.")},
 			{TEXT("no such claim"), LOCTEXT("NoClaim", "Dieser Gebietsanspruch besteht nicht.")},
 			{TEXT("terms"), LOCTEXT("Terms", "Ein Angebot braucht 1 bis 8 Bedingungen.")},
