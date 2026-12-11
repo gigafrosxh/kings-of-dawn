@@ -472,7 +472,8 @@ impl AiWorld {
                 i64::try_from(i128::from(amount) * 10_000 / i128::from(e.output.max(1)))
                     .unwrap_or(i64::MAX)
             };
-            let infrastructure = share(flow(Category::Infrastructure)) * 2 / 3;
+            // Saturating: extreme sandbox spending must not overflow (#291).
+            let infrastructure = share(flow(Category::Infrastructure)).saturating_mul(2) / 3;
             let education = share(flow(Category::Education)) / 3;
             let military = share(flow(Category::Military)) / 10;
             let trade: i64 = polities
@@ -568,12 +569,13 @@ impl AiWorld {
         fiscal.output = self.economy.get(&polity).map_or(0, |e| e.output);
         if year_end {
             let year = self.period.0 - 1;
+            // Taxes for last year are collected (and booked) this January (#288).
             fiscal.revenue = TaxKind::ALL
                 .iter()
                 .map(|k| {
                     -self
                         .budget
-                        .flow(polity, CURRENCY, AccountKind::Tax(*k), year)
+                        .flow(polity, CURRENCY, AccountKind::Tax(*k), year + 1)
                 })
                 .sum();
             fiscal.spending = Category::ALL
@@ -587,6 +589,20 @@ impl AiWorld {
         let k = self.knowledge.entry(polity).or_default();
         k.fiscal = fiscal;
         k.priorities = priorities(&traits, &k.fiscal, &k.observed);
+    }
+
+    /// Taxes due for `year` from its bases and the current rules, at the
+    /// enforcement rate the fiscal turn collects with.
+    fn expected_revenue(&self, polity: PolityRef, year: i32) -> Money {
+        let due: i128 = TaxKind::ALL
+            .iter()
+            .filter_map(|kind| {
+                let rule = self.budget.rules.get(&(polity, *kind))?;
+                let base = self.budget.bases.get(&((polity, *kind), year))?;
+                Some(i128::from(rule.due(*base)))
+            })
+            .sum();
+        i64::try_from(due * i128::from(ENFORCEMENT) / 100).unwrap_or(Money::MAX)
     }
 
     fn record(&mut self, d: Decision, events: &mut Vec<AiEvent>) {
@@ -667,12 +683,10 @@ impl AiWorld {
     /// Fiscal turn on 1 January: the budget decision first, then reform and
     /// arrears within the rest of the decision budget.
     pub(crate) fn fiscal_turn(&mut self, polity: PolityRef, events: &mut Vec<AiEvent>) {
-        self.observe_fiscal(polity, true);
         self.observe(polity);
         let Some(agent) = self.agents.get(&polity).cloned() else {
             return;
         };
-        let k = self.knowledge[&polity].clone();
         let date = first_day(self.period);
         let year = date.year;
         let mut prep = Vec::new();
@@ -710,11 +724,16 @@ impl AiWorld {
                 errors = e.code();
             }
         }
-        self.observe_fiscal(polity, false);
-        let k2 = self.knowledge[&polity].clone();
+        // The year-end review follows the collection, so it shows the taxes
+        // just collected for last year (#288).
+        self.observe_fiscal(polity, true);
+        let k = self.knowledge[&polity].clone();
+        // The plan rests on the taxes expected for this year (#289).
+        let expected = self.expected_revenue(polity, year);
         let plan = plan_budget(
             &agent.traits,
-            &k2,
+            &k,
+            expected,
             self.budget.debt_service(polity, CURRENCY, year),
         );
         let mut cmds = vec![PolityCommand::Budget(BudgetCommand::PlanBudget {
@@ -722,7 +741,7 @@ impl AiWorld {
             currency: CURRENCY,
             year,
             spending: plan.spending.clone(),
-            revenue: 0,
+            revenue: expected,
             borrowing: plan.borrowing,
         })];
         cmds.push(PolityCommand::Budget(BudgetCommand::ReleaseBudget {
@@ -761,20 +780,19 @@ impl AiWorld {
                 break;
             }
         }
-        if errors == 0
-            || self
-                .budget
-                .budgets
-                .contains_key(&((polity, CURRENCY), year))
-        {
+        // The stored plan is the budget the core holds for the year, which
+        // may be an earlier one if this plan was rejected (#290).
+        if let Some(b) = self.budget.budgets.get(&((polity, CURRENCY), year)) {
             self.plans.insert(
                 polity,
                 Plan {
                     year,
-                    spending: plan.spending,
-                    borrowing: plan.borrowing,
+                    spending: b.spending.clone(),
+                    borrowing: b.borrowing,
                 },
             );
+        } else {
+            self.plans.remove(&polity);
         }
         let goal =
             if k.priorities[Goal::Solvency.index()] >= k.priorities[Goal::Development.index()] {
@@ -1064,7 +1082,7 @@ pub(crate) fn priorities(
 
 /// Annual plan: spend a share of the cash (lower when thrifty or insolvent),
 /// borrow for development when debt is low, split by goal weights.
-pub(crate) fn plan_budget(t: &Traits, k: &Knowledge, debt_service: Money) -> Plan {
+pub(crate) fn plan_budget(t: &Traits, k: &Knowledge, expected: Money, debt_service: Money) -> Plan {
     let f = &k.fiscal;
     let p = &k.priorities;
     let solvency = i64::from(p[Goal::Solvency.index()]);
@@ -1077,8 +1095,9 @@ pub(crate) fn plan_budget(t: &Traits, k: &Knowledge, debt_service: Money) -> Pla
     } else {
         0
     };
+    // A share of the expected taxes, at most the cash left after debt service (#289).
     let room = (f.cash - debt_service).max(0);
-    let total = bp(room, ratio) + borrowing;
+    let total = bp(expected.max(0).min(room), ratio) + borrowing;
     let weights: [(Category, i64); 7] = [
         (Category::Administration, 2_500),
         (Category::Military, 500 + security * 30),
