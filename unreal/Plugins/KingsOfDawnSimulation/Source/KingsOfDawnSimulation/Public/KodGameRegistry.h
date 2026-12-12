@@ -96,6 +96,8 @@ public:
 	TArray<FKodSaveInfo> ListSaves() const;
 	/** Next free "Spielstand N" name. */
 	FString NextSaveName() const;
+	/** Free fork name of `Current`: "Abzweigung <Current>", else with " (2)", " (3)" … (at most 64 bytes, #379). */
+	FString NextForkName(const FString& Current) const;
 	/** Adds a registry saved and loaded with the game (key: a-z, 0-9, _). */
 	void AddSaveModule(FKodSaveModule Module);
 
