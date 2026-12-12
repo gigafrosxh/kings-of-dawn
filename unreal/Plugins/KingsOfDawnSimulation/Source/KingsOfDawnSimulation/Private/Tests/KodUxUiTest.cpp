@@ -20,7 +20,9 @@
 
 #include "KodSlateTestUtils.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SEditableText.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
 namespace
@@ -519,6 +521,49 @@ bool FKodUxAccessibilityTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("tab %d: side panel and top bar side by side at 1080p, 150 %% (%.0f)"), Tab, Width * 1.5f), Width * 1.5f <= 1920.f);
 		TestTrue(FString::Printf(TEXT("tab %d: 1440p at 150 %%"), Tab), Width * 1.5f <= 2560.f);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodUxSearchFocusTest, "KingsOfDawn.Ux.SearchFocus",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FKodUxSearchFocusTest::RunTest(const FString& Parameters)
+{
+	const FKodUxAppGuard Guard;
+	FKodUxFixture F;
+	if (!TestTrue(TEXT("fixture"), F.Init()) || !FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+	const TSharedRef<SKodAtlasPanel> P = F.Panel.ToSharedRef();
+	// The hidden test window has no native window for the macOS text input system, which logs that.
+	AddExpectedError(TEXT("a context failed when its window couldn't be found"), EAutomationExpectedErrorFlags::Contains, 0);
+	const TSharedRef<SWindow> Window = SNew(SWindow).ClientSize(FVector2D(1600.f, 900.f))[P];
+	FSlateApplication::Get().AddWindow(Window, false);
+	auto Field = [&P]()
+	{
+		return KodSlateTest::FindWidget(P, [](const TSharedRef<SWidget>& Widget) { return Widget->GetType() == TEXT("SEditableText"); });
+	};
+	P->SetSearchOpen(true);
+	const TSharedPtr<SWidget> Before = Field();
+	if (!Before.IsValid() || !Before->HasKeyboardFocus())
+	{
+		AddInfo(TEXT("No keyboard focus in this test environment; #386 is checked in the game only."));
+	}
+	else
+	{
+		P->SetSearchText(TEXT("Kar"));
+		// #386: a rebuild of the panel (here: a new notification) keeps typing in the field.
+		F.Ux->Notify(0, FText::FromString(TEXT("Monatswechsel")), 0);
+		const TSharedPtr<SWidget> After = Field();
+		TestTrue(TEXT("field rebuilt"), After.IsValid() && After != Before);
+		TestTrue(TEXT("focus kept"), After.IsValid() && After->HasKeyboardFocus());
+		TestTrue(TEXT("text kept"), KodSlateTest::FindWidget(P, [](const TSharedRef<SWidget>& Widget)
+		{
+			return Widget->GetType() == TEXT("SEditableText") && StaticCastSharedRef<SEditableText>(Widget)->GetText().ToString() == TEXT("Kar");
+		}).IsValid());
+	}
+	FSlateApplication::Get().RequestDestroyWindow(Window);
 	return true;
 }
 
