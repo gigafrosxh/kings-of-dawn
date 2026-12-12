@@ -176,6 +176,13 @@ public:
 	bool IsValid() const { return Handle != nullptr; }
 	/** Raw handle for adapters of other domains (F-17 reads labour and jobs). */
 	KodSettlement* GetHandle() const { return Handle; }
+	/** State for the game save (kod_settlement_save, #167). */
+	bool SaveState(TArray<uint8>& Out) const;
+	/**
+	 * Checks a saved state (nullptr: none saved, an empty registry) and returns
+	 * the step that replaces the registry with it; empty when rejected.
+	 */
+	TFunction<void()> PrepareRestore(const TArray<uint8>* Bytes);
 
 	/** Snapshot of a polity and a settlement (0 = the panel's selection, else the first). */
 	FKodSettlementView View(uint32 Polity, uint32 Settlement = 0) const;

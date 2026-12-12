@@ -261,4 +261,46 @@ bool FKodPolityRegistry::SetRelation(uint32 Overlord, uint8 Kind)
 	return Finish(PStatus(kod_polity_set_relation(Handle, Active, Overlord, Kind, &Code)), Code);
 }
 
+bool FKodPolityRegistry::SaveState(TArray<uint8>& Out) const
+{
+	size_t Len = 0;
+	if (!Handle || kod_polity_save(Handle, nullptr, 0, &Len) != KOD_STATUS_BUFFER_TOO_SMALL)
+	{
+		return false;
+	}
+	Out.SetNumUninitialized(static_cast<int32>(Len));
+	return kod_polity_save(Handle, Out.GetData(), Len, &Len) == KOD_STATUS_OK && Len == static_cast<size_t>(Out.Num());
+}
+
+TFunction<void()> FKodPolityRegistry::PrepareRestore(const TArray<uint8>* Bytes)
+{
+	KodPolity* Loaded = nullptr;
+	const KodStatus Status = Bytes
+		? kod_polity_load(KOD_ABI_VERSION, Bytes->GetData(), static_cast<size_t>(Bytes->Num()), &Loaded)
+		: kod_polity_create(KOD_ABI_VERSION, &Loaded);
+	if (Status != KOD_STATUS_OK || !Loaded)
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("Game load: polity state rejected: %s"), *FKodSimulationHandle::LastError());
+		return TFunction<void()>();
+	}
+	// The new handle is released if the load is abandoned before the step runs.
+	const TSharedRef<KodPolity*> Hold = MakeShareable(new KodPolity*(Loaded), [](KodPolity** P) { if (*P) { kod_polity_destroy(*P); } delete P; });
+	return [this, Hold]()
+	{
+		if (Handle)
+		{
+			kod_polity_destroy(Handle);
+		}
+		Handle = *Hold;
+		*Hold = nullptr;
+		Message = FText::GetEmpty();
+		Refresh();
+		if (!Find(Active))
+		{
+			Active = Polities.IsEmpty() ? 0 : Polities[0].Id;
+			ChangedDelegate.Broadcast();
+		}
+	};
+}
+
 #undef LOCTEXT_NAMESPACE

@@ -236,3 +236,81 @@ fn null_handles_are_rejected() {
         KodStatus::InvalidArgument
     );
 }
+
+impl G {
+    fn set_module(&self, key: &str, data: &[u8]) -> KodStatus {
+        unsafe { kod_game_set_module(self.0, key.as_ptr(), key.len(), data.as_ptr(), data.len()) }
+    }
+
+    fn module(&self, key: &str) -> Option<Vec<u8>> {
+        let (mut len, mut found) = (usize::MAX, u8::MAX);
+        let status = unsafe {
+            kod_game_module(
+                self.0,
+                key.as_ptr(),
+                key.len(),
+                ptr::null_mut(),
+                0,
+                &mut len,
+                &mut found,
+            )
+        };
+        if found == 0 {
+            assert_eq!((status, len), (KodStatus::Ok, 0));
+            return None;
+        }
+        assert_eq!(status, KodStatus::BufferTooSmall);
+        let mut buf = vec![0; len];
+        assert_eq!(
+            unsafe {
+                kod_game_module(
+                    self.0,
+                    key.as_ptr(),
+                    key.len(),
+                    buf.as_mut_ptr(),
+                    len,
+                    &mut len,
+                    &mut found,
+                )
+            },
+            KodStatus::Ok
+        );
+        Some(buf)
+    }
+}
+
+#[test]
+fn a_save_carries_the_host_modules() {
+    // #167: settlements (and the polities they belong to) travel with the
+    // game save as host modules.
+    let g = G::new(0, 1936, 1, 1, 1);
+    assert_eq!(g.module("settlement"), None);
+    assert_eq!(g.set_module("settlement", &[1, 2, 3]), KodStatus::Ok);
+    assert_eq!(g.set_module("polity", &[7; 5000]), KodStatus::Ok);
+    assert_eq!(g.set_module("settlement", &[4, 5]), KodStatus::Ok);
+    assert_eq!(g.set_module("Settlement", &[1]), KodStatus::InvalidArgument);
+    assert_eq!(g.set_module("settlement", &[]), KodStatus::InvalidArgument);
+    let path = temp("modules.kodgame");
+    assert_eq!(g.save(&path, "Mit Siedlungen", 0), KodStatus::Ok);
+    let l = G::load(&path).unwrap();
+    assert_eq!(l.module("settlement"), Some(vec![4, 5]));
+    assert_eq!(l.module("polity"), Some(vec![7; 5000]));
+    assert_eq!(l.module("firm"), None);
+    assert_eq!(hash(&l.view()), hash(&g.view()));
+    // A cleared session saves none.
+    assert_eq!(unsafe { kod_game_clear_modules(l.0) }, KodStatus::Ok);
+    assert_eq!(l.module("polity"), None);
+    assert_eq!(l.save(&path, "Ohne", 0), KodStatus::Ok);
+    assert_eq!(G::load(&path).unwrap().module("settlement"), None);
+    // At most 32 modules.
+    for i in 0..32 {
+        assert_eq!(
+            g.set_module(&format!("m{i}"), &[1]),
+            if i < 30 {
+                KodStatus::Ok
+            } else {
+                KodStatus::InvalidArgument
+            }
+        );
+    }
+}

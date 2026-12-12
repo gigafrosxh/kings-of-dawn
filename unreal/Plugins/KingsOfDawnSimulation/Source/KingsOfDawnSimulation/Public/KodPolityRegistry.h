@@ -50,6 +50,13 @@ public:
 
 	bool Create();
 	bool IsValid() const { return Handle != nullptr; }
+	/** State for the game save (kod_polity_save, #167). */
+	bool SaveState(TArray<uint8>& Out) const;
+	/**
+	 * Checks a saved state (nullptr: none saved, an empty registry) and returns
+	 * the step that replaces the registry with it; empty when rejected.
+	 */
+	TFunction<void()> PrepareRestore(const TArray<uint8>* Bytes);
 
 	const TArray<FKodPolityInfo>& GetPolities() const { return Polities; }
 	const FKodPolityInfo* Find(uint32 Id) const { return Polities.FindByPredicate([Id](const FKodPolityInfo& P) { return P.Id == Id; }); }

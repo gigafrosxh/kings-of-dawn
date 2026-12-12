@@ -285,7 +285,16 @@ fn autosaves_rotate_monthly_or_yearly() {
 #[test]
 fn same_save_and_commands_give_the_same_hash() {
     let (base, g, log) = session();
-    let bytes = save::write("Test", SaveKind::Manual, None, &base, &log, &g).unwrap();
+    let bytes = save::write(
+        "Test",
+        SaveKind::Manual,
+        None,
+        &base,
+        &log,
+        &g,
+        &save::Modules::new(),
+    )
+    .unwrap();
     // Two loads replaying the same further commands end in the same hash.
     let more = [
         GameCommand::Advance { days: 77 },
@@ -312,7 +321,16 @@ fn same_save_and_commands_give_the_same_hash() {
 #[test]
 fn restore_continues_exactly() {
     let (base, g, log) = session();
-    let bytes = save::write("Test", SaveKind::Manual, None, &base, &log, &g).unwrap();
+    let bytes = save::write(
+        "Test",
+        SaveKind::Manual,
+        None,
+        &base,
+        &log,
+        &g,
+        &save::Modules::new(),
+    )
+    .unwrap();
     let loaded = save::read(&bytes).unwrap();
     assert_eq!(loaded.game, g);
     assert_eq!(loaded.base, base);
@@ -326,7 +344,16 @@ fn restore_continues_exactly() {
 #[test]
 fn a_broken_save_is_recognised() {
     let (base, g, log) = session();
-    let bytes = save::write("Test", SaveKind::Manual, None, &base, &log, &g).unwrap();
+    let bytes = save::write(
+        "Test",
+        SaveKind::Manual,
+        None,
+        &base,
+        &log,
+        &g,
+        &save::Modules::new(),
+    )
+    .unwrap();
     // Every flipped byte and every truncation is rejected.
     for i in (0..bytes.len()).step_by(97) {
         let mut bad = bytes.clone();
@@ -342,10 +369,10 @@ fn a_broken_save_is_recognised() {
     ));
     // A newer schema is refused, not misread.
     let mut newer = bytes.clone();
-    newer[8..12].copy_from_slice(&2u32.to_le_bytes());
+    newer[8..12].copy_from_slice(&3u32.to_le_bytes());
     assert!(matches!(
         save::read(&newer),
-        Err(SaveError::UnsupportedSchema(2))
+        Err(SaveError::UnsupportedSchema(3))
     ));
 }
 
@@ -355,7 +382,16 @@ fn an_edited_save_with_a_valid_checksum_fails_the_replay_check() {
     // state no longer matches the manifest's hash.
     let (base, g, mut log) = session();
     log.pop();
-    let bytes = save::write("Test", SaveKind::Manual, None, &base, &log, &g).unwrap();
+    let bytes = save::write(
+        "Test",
+        SaveKind::Manual,
+        None,
+        &base,
+        &log,
+        &g,
+        &save::Modules::new(),
+    )
+    .unwrap();
     assert!(matches!(
         save::read(&bytes),
         Err(SaveError::StateHashMismatch)
@@ -365,8 +401,26 @@ fn an_edited_save_with_a_valid_checksum_fails_the_replay_check() {
 #[test]
 fn fork_and_long_logs() {
     let (base, g, log) = session();
-    let bytes = save::write("Stamm", SaveKind::Manual, None, &base, &log, &g).unwrap();
-    let fork = save::write("Zweig", SaveKind::Fork, Some("Stamm"), &base, &log, &g).unwrap();
+    let bytes = save::write(
+        "Stamm",
+        SaveKind::Manual,
+        None,
+        &base,
+        &log,
+        &g,
+        &save::Modules::new(),
+    )
+    .unwrap();
+    let fork = save::write(
+        "Zweig",
+        SaveKind::Fork,
+        Some("Stamm"),
+        &base,
+        &log,
+        &g,
+        &save::Modules::new(),
+    )
+    .unwrap();
     let m = save::read_manifest(&fork).unwrap();
     assert_eq!(m.kind, SaveKind::Fork);
     assert_eq!(m.parent.as_deref(), Some("Stamm"));
@@ -382,11 +436,31 @@ fn fork_and_long_logs() {
     for c in &long {
         h.execute(c).unwrap();
     }
-    let folded = save::write("Lang", SaveKind::Auto, None, &base, &long, &h).unwrap();
+    let folded = save::write(
+        "Lang",
+        SaveKind::Auto,
+        None,
+        &base,
+        &long,
+        &h,
+        &save::Modules::new(),
+    )
+    .unwrap();
     let loaded = save::read(&folded).unwrap();
     assert!(loaded.log.is_empty());
     assert_eq!(loaded.game, h);
-    assert!(save::write("", SaveKind::Manual, None, &base, &log, &g).is_err());
+    assert!(
+        save::write(
+            "",
+            SaveKind::Manual,
+            None,
+            &base,
+            &log,
+            &g,
+            &save::Modules::new()
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -404,7 +478,16 @@ fn the_clock_stops_before_the_last_supported_month() {
     assert_eq!(g.world().period(), (5000, 11));
     assert!(g.execute(&GameCommand::Advance { days: 30 }).is_err());
     // The reached state still saves and loads.
-    let bytes = save::write("Ende", SaveKind::Manual, None, &g, &[], &g).unwrap();
+    let bytes = save::write(
+        "Ende",
+        SaveKind::Manual,
+        None,
+        &g,
+        &[],
+        &g,
+        &save::Modules::new(),
+    )
+    .unwrap();
     assert_eq!(save::read(&bytes).unwrap().game, g);
 }
 
@@ -413,4 +496,70 @@ fn add_months_clamps_the_day() {
     assert_eq!(add_months(date(1936, 1, 31), 1), Some(date(1936, 2, 29)));
     assert_eq!(add_months(date(1936, 11, 1), 14), Some(date(1938, 1, 1)));
     assert_eq!(add_months(date(0, 12, 1), 1), Some(date(1, 1, 1)));
+}
+
+fn modules() -> save::Modules {
+    save::Modules::from([
+        ("polity".to_owned(), vec![1, 2, 3]),
+        ("settlement".to_owned(), vec![9; 300]),
+    ])
+}
+
+#[test]
+fn a_save_keeps_the_host_modules() {
+    // #167: the states of the host's registries travel with the game.
+    let (base, g, log) = session();
+    let bytes = save::write("Test", SaveKind::Manual, None, &base, &log, &g, &modules()).unwrap();
+    let loaded = save::read(&bytes).unwrap();
+    assert_eq!(loaded.modules, modules());
+    assert_eq!(loaded.game, g);
+    // The checksum covers the modules.
+    let mut broken = bytes.clone();
+    let at = bytes.len() - 16 - 10;
+    broken[at] ^= 1;
+    assert_eq!(save::read(&broken).unwrap_err(), SaveError::Corrupted);
+}
+
+#[test]
+fn module_keys_are_checked() {
+    let (base, g, log) = session();
+    for key in ["", "Settlement", "a-b", &"x".repeat(33)] {
+        let m = save::Modules::from([(key.to_owned(), vec![1])]);
+        assert_eq!(
+            save::write("Test", SaveKind::Manual, None, &base, &log, &g, &m).unwrap_err(),
+            SaveError::Modules,
+            "{key:?}"
+        );
+    }
+    let many: save::Modules = (0..33).map(|i| (format!("m{i}"), Vec::new())).collect();
+    assert_eq!(
+        save::write("Test", SaveKind::Manual, None, &base, &log, &g, &many).unwrap_err(),
+        SaveError::Modules
+    );
+    assert!(save::valid_module_key("settlement_2"));
+    assert!(!save::valid_module_key("Polity"));
+}
+
+#[test]
+fn a_schema_1_save_loads_without_modules() {
+    // Saves of v1.0.0-rc.1 (schema 1) end after the log.
+    let (base, g, log) = session();
+    let v2 = save::write(
+        "Alt",
+        SaveKind::Manual,
+        None,
+        &base,
+        &log,
+        &g,
+        &save::Modules::new(),
+    )
+    .unwrap();
+    let mut v1 = v2[..v2.len() - 16 - 4].to_vec();
+    v1[8..12].copy_from_slice(&1u32.to_le_bytes());
+    let sum = kod_core::StateHash::of_bytes(&v1).0;
+    v1.extend_from_slice(&sum.to_le_bytes());
+    let loaded = save::read(&v1).unwrap();
+    assert!(loaded.modules.is_empty());
+    assert_eq!(loaded.game, g);
+    assert_eq!(save::read_manifest(&v1).unwrap().name, "Alt");
 }

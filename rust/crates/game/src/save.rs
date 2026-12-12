@@ -10,13 +10,21 @@
 //! | manifest  | [`SaveManifest`]                                      |
 //! | snapshot  | bytes (`u32` length): canonical [`Game`] at the base  |
 //! | log       | [`GameCommand`]s applied since the snapshot           |
+//! | modules   | map key → bytes: host module states (schema 2, #167)  |
 //! | checksum  | `u128`, FNV-1a/128 over all previous bytes            |
 //!
 //! Loading checks magic, schema and checksum, decodes the snapshot, replays
 //! the log and compares the result with the manifest's state hash: a
 //! restored game is exactly the saved one, and a damaged or edited file is
 //! rejected. Older schemas pass through [`migrate`] before decoding.
+//!
+//! Modules are the saved states of the host's other registries (e.g.
+//! `polity`, `settlement`), each the output of that module's own
+//! `kod_*_save`. The game core stores them under the checksum and hands
+//! them back unchanged; each module checks its own bytes when the host
+//! restores it. Schema 1 saves (v1.0.0-rc.1) migrate with no modules.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use kod_core::{Decode, DecodeError, Decoder, Encode, Encoder, SimDate, StateHash};
@@ -26,11 +34,33 @@ use crate::{Game, GameCommand, RuleSet};
 /// File magic.
 pub const MAGIC: [u8; 8] = *b"KODGAME\0";
 /// Current schema.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 /// Longest log kept in a save; a longer one starts a new snapshot.
 pub const MAX_LOG: usize = 4_096;
 /// Longest save name in bytes.
 pub const MAX_NAME: usize = 64;
+/// Most host modules in one save.
+pub const MAX_MODULES: usize = 32;
+/// Longest module key in bytes (lower-case ASCII letters, digits, `_`).
+pub const MAX_MODULE_KEY: usize = 32;
+
+/// Host module states by key (see the module documentation).
+pub type Modules = BTreeMap<String, Vec<u8>>;
+
+fn check_modules(modules: &Modules) -> bool {
+    modules.len() <= MAX_MODULES
+        && modules.keys().all(|k| {
+            !k.is_empty()
+                && k.len() <= MAX_MODULE_KEY
+                && k.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        })
+}
+
+/// Whether `key` is a valid module key.
+pub fn valid_module_key(key: &str) -> bool {
+    check_modules(&Modules::from([(key.to_owned(), Vec::new())]))
+}
 
 /// Kind of save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +129,8 @@ pub enum SaveError {
     StateHashMismatch,
     /// Invalid name.
     Name,
+    /// Invalid module keys or too many modules.
+    Modules,
 }
 
 impl fmt::Display for SaveError {
@@ -111,6 +143,9 @@ impl fmt::Display for SaveError {
             Self::ReplayFailed(e) => write!(f, "save log does not replay: {e}"),
             Self::StateHashMismatch => f.write_str("save state hash differs after replay"),
             Self::Name => f.write_str("save name must be 1 to 64 bytes"),
+            Self::Modules => {
+                f.write_str("save modules: at most 32, keys 1 to 32 bytes of a-z, 0-9, _")
+            }
         }
     }
 }
@@ -134,6 +169,8 @@ pub struct LoadedSave {
     pub log: Vec<GameCommand>,
     /// Restored game (snapshot + log).
     pub game: Game,
+    /// Host module states (empty for schema 1).
+    pub modules: Modules,
 }
 
 fn checksum(bytes: &[u8]) -> u128 {
@@ -142,6 +179,7 @@ fn checksum(bytes: &[u8]) -> u128 {
 
 /// Writes a save of `game`, which `log` reaches from `base`. A log longer
 /// than [`MAX_LOG`] is folded into a new snapshot (the current game).
+/// `modules` are stored unchanged.
 pub fn write(
     name: &str,
     kind: SaveKind,
@@ -149,9 +187,13 @@ pub fn write(
     base: &Game,
     log: &[GameCommand],
     game: &Game,
+    modules: &Modules,
 ) -> Result<Vec<u8>, SaveError> {
     if name.is_empty() || name.len() > MAX_NAME || parent.is_some_and(|p| p.len() > MAX_NAME) {
         return Err(SaveError::Name);
+    }
+    if !check_modules(modules) {
+        return Err(SaveError::Modules);
     }
     let (base, log): (&Game, &[GameCommand]) = if log.len() > MAX_LOG {
         (game, &[])
@@ -173,6 +215,7 @@ pub fn write(
     enc.put(&manifest);
     enc.put(&base.to_canonical_bytes());
     enc.put(log);
+    enc.put(modules);
     let sum = checksum(enc.as_bytes());
     enc.put(&sum);
     Ok(enc.finish())
@@ -200,6 +243,13 @@ fn header(bytes: &[u8]) -> Result<(u32, &[u8]), SaveError> {
 pub fn migrate(schema: u32, body: &[u8]) -> Result<Vec<u8>, SaveError> {
     match schema {
         SCHEMA_VERSION => Ok(body.to_vec()),
+        // Schema 1 (v1.0.0-rc.1) had no modules: append an empty map.
+        1 => {
+            let mut enc = Encoder::new();
+            enc.put_raw(body);
+            enc.put(&Modules::new());
+            Ok(enc.finish())
+        }
         other => Err(SaveError::UnsupportedSchema(other)),
     }
 }
@@ -219,7 +269,11 @@ pub fn read(bytes: &[u8]) -> Result<LoadedSave, SaveError> {
     let manifest: SaveManifest = dec.get()?;
     let snapshot: Vec<u8> = dec.get()?;
     let log: Vec<GameCommand> = dec.get()?;
+    let modules: Modules = dec.get()?;
     dec.finish()?;
+    if !check_modules(&modules) {
+        return Err(SaveError::Modules);
+    }
     let base = Game::decode(&mut Decoder::new(&snapshot))?;
     if log.len() > MAX_LOG || manifest.commands as usize != log.len() {
         return Err(SaveError::Decode(DecodeError::Invalid("log length")));
@@ -240,6 +294,7 @@ pub fn read(bytes: &[u8]) -> Result<LoadedSave, SaveError> {
         base,
         log,
         game,
+        modules,
     })
 }
 

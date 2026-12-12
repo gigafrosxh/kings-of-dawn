@@ -33,6 +33,9 @@ pub struct KodAi {
     pub(crate) base: Game,
     pub(crate) commands: Vec<GameCommand>,
     pub(crate) save_name: Option<String>,
+    /// Host module states written with every save and restored from a
+    /// loaded one (`kod_game_set_module`, `kod_game_module`, #167).
+    pub(crate) modules: kod_game::save::Modules,
     poisoned: bool,
 }
 
@@ -141,6 +144,7 @@ pub(crate) fn new_handle(
         base,
         commands,
         save_name,
+        modules: kod_game::save::Modules::new(),
         poisoned: false,
     }))
 }

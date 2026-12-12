@@ -1132,6 +1132,21 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 			ViewModel->SetAiRegistry(Ai);
 			// F-39 game session (#49) on the same world: clock, speeds, saves.
 			ViewModel->SetGameRegistry(MakeShared<FKodGameRegistry>(Ai));
+			// #167: founded states and their settlements (buildings, orders, funds)
+			// are saved and loaded with the game. The view model owns all registries.
+			if (FKodGameRegistry* Game = ViewModel->GetGameRegistry())
+			{
+				if (FKodPolityRegistry* Pol = ViewModel->GetPolityRegistry())
+				{
+					Game->AddSaveModule({TEXT("polity"), [Pol](TArray<uint8>& Out) { return Pol->SaveState(Out); },
+						[Pol](const TArray<uint8>* Bytes) { return Pol->PrepareRestore(Bytes); }});
+				}
+				if (FKodSettlementRegistry* Set = ViewModel->GetSettlementRegistry())
+				{
+					Game->AddSaveModule({TEXT("settlement"), [Set](TArray<uint8>& Out) { return Set->SaveState(Out); },
+						[Set](const TArray<uint8>* Bytes) { return Set->PrepareRestore(Bytes); }});
+				}
+			}
 		}
 		else
 		{

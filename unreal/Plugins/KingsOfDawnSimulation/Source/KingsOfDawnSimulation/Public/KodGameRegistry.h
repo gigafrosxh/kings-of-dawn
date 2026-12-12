@@ -50,6 +50,20 @@ struct KINGSOFDAWNSIMULATION_API FKodSaveInfo
 };
 
 /**
+ * A registry whose state travels with the game save (#167): `Save` writes
+ * its state (the module's own kod_*_save bytes); `Prepare` checks the bytes
+ * of a loaded save (nullptr: the save holds none, start empty) and returns
+ * the step that applies them, or an empty function when they are rejected.
+ * A load applies all modules or none.
+ */
+struct FKodSaveModule
+{
+	FString Key;
+	TFunction<bool(TArray<uint8>&)> Save;
+	TFunction<TFunction<void()>(const TArray<uint8>*)> Prepare;
+};
+
+/**
  * F-39 game session (#49) on the AI registry's handle: the AI panel and the
  * game controls share one world. The real-time driver (Tick) lets days pass
  * while the game runs: speed 1–5 = 1, 2, 5, 10 or 30 days per second.
@@ -82,6 +96,8 @@ public:
 	TArray<FKodSaveInfo> ListSaves() const;
 	/** Next free "Spielstand N" name. */
 	FString NextSaveName() const;
+	/** Adds a registry saved and loaded with the game (key: a-z, 0-9, _). */
+	void AddSaveModule(FKodSaveModule Module);
 
 	/** Real-time driver; returns the days that passed. */
 	uint32 Tick(float DeltaSeconds);
@@ -112,7 +128,10 @@ private:
 	void Refresh();
 	void Autosave(uint8 Slot);
 	void Notify(bool bWorld);
+	/** Hands every module's current state to the session before a save. */
+	bool PushModules();
 	TSharedRef<FKodAiRegistry> Ai;
+	TArray<FKodSaveModule> Modules;
 	FKodGameView Cached;
 	FString SaveDir;
 	FText Message;
