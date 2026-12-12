@@ -539,12 +539,12 @@ bool FKodAtlasViewModel::AttachStats(TSharedPtr<FKodStatsRegistry> Registry)
 		return false;
 	}
 	SetStatsRegistry(Registry);
-	// The view model owns the game and the statistics; the game's delegates end with it.
-	FKodStatsRegistry* S = Registry.Get();
-	Game->AddSaveModule({TEXT("stats"), [S](TArray<uint8>& Out) { return S->SaveState(Out); },
-		[S](const TArray<uint8>* Bytes) { return S->PrepareRestore(Bytes); }});
-	Game->OnNewGame().AddLambda([S]() { S->Clear(); });
-	Game->OnChanged().AddLambda([this]() { SampleStats(); });
+	// The game keeps the statistics it saves alive; the view model is only
+	// reached while it lives (weak binding).
+	Game->AddSaveModule({TEXT("stats"), [Registry](TArray<uint8>& Out) { return Registry->SaveState(Out); },
+		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
+	Game->OnNewGame().AddLambda([Registry]() { Registry->Clear(); });
+	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SampleStats);
 	SampleStats();
 	return true;
 }
