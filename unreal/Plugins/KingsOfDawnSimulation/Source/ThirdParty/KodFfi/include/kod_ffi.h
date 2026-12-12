@@ -256,6 +256,11 @@ typedef struct KodSim KodSim;
 typedef struct KodSymbol KodSymbol;
 
 /**
+ * Opaque handle of the player's UX state.
+ */
+typedef struct KodUx KodUx;
+
+/**
  * Calendar date, astronomical year (1 BC = 0).
  */
 typedef struct KodDate {
@@ -4737,6 +4742,161 @@ enum KodStatus kod_symbol_load(uint32_t abi_version,
                                const uint8_t *data,
                                size_t len,
                                struct KodSymbol **out);
+
+/**
+ * Creates the default state (German, 1920 × 1080, 100 %, tutorial on).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_ux_create(uint32_t abi_version, struct KodUx **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_ux_destroy(struct KodUx *h);
+
+/**
+ * Replaces all preferences at once (rejected as a whole when one value is
+ * invalid). `notify_mask`: bit per category (1 game, 2 diplomacy,
+ * 4 economy, 8 construction). Locale 0 German, 1 English.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_ux_apply(struct KodUx *h,
+                            uint8_t locale,
+                            uint16_t width,
+                            uint16_t height,
+                            uint16_t ui_scale,
+                            uint8_t color_mode,
+                            uint8_t density,
+                            uint8_t tutorial,
+                            uint8_t tooltips,
+                            uint8_t notify_mask,
+                            uint8_t volume_master,
+                            uint8_t volume_music,
+                            uint8_t volume_effects,
+                            uint16_t frame_cap,
+                            uint8_t map_detail,
+                            uint32_t *out_code);
+
+/**
+ * Binds an action to a key (`key` an engine key name) with modifiers.
+ *
+ * # Safety
+ * `h` live handle; `key` valid for `key_len`; `out_code` null or valid.
+ */
+enum KodStatus kod_ux_bind(struct KodUx *h,
+                           uint8_t action,
+                           const uint8_t *key,
+                           size_t key_len,
+                           uint8_t mods,
+                           uint32_t *out_code);
+
+/**
+ * Action bound to a key with modifiers; `out_action` 255 when none.
+ *
+ * # Safety
+ * `h` live handle; `key` valid for `key_len`; `out_action` valid.
+ */
+enum KodStatus kod_ux_action_for(struct KodUx *h,
+                                 const uint8_t *key,
+                                 size_t key_len,
+                                 uint8_t mods,
+                                 uint8_t *out_action);
+
+/**
+ * Restores the default shortcuts.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_ux_reset_shortcuts(struct KodUx *h, uint32_t *out_code);
+
+/**
+ * Completes the current tutorial step (`step` must be it).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_ux_complete_step(struct KodUx *h, uint8_t step, uint32_t *out_code);
+
+/**
+ * Skips (finishes) the tutorial.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_ux_skip_tutorial(struct KodUx *h, uint32_t *out_code);
+
+/**
+ * Starts the tutorial again.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_ux_restart_tutorial(struct KodUx *h, uint32_t *out_code);
+
+/**
+ * Adds a notification (kept only when its category is on). `date` is
+ * `year * 10000 + month * 100 + day` (astronomical year).
+ *
+ * # Safety
+ * `h` live handle; `text` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_ux_notify(struct KodUx *h,
+                             uint8_t category,
+                             const uint8_t *text,
+                             size_t len,
+                             int64_t date,
+                             uint32_t *out_code);
+
+/**
+ * Marks a notification read (`id` 0: all).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_ux_mark_read(struct KodUx *h, uint32_t id, uint32_t *out_code);
+
+/**
+ * Removes a notification (`id` 0: all).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_ux_dismiss(struct KodUx *h, uint32_t id, uint32_t *out_code);
+
+/**
+ * JSON view of the state (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_ux_view_json(struct KodUx *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Writes the state (schema `kod.ux` 1, checksummed save file).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_ux_save(struct KodUx *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a state written by `kod_ux_save` (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_ux_load(uint32_t abi_version,
+                           const uint8_t *data,
+                           size_t len,
+                           struct KodUx **out);
 
 #ifdef __cplusplus
 }  // extern "C"
