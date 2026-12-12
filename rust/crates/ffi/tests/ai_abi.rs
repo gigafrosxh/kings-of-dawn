@@ -496,3 +496,37 @@ fn an_offer_shows_all_its_terms() {
         "{v}"
     );
 }
+
+#[test]
+fn the_view_ends_with_the_calendar() {
+    // #374: no decision or budget is announced that cannot be reached.
+    let at = |year: i32, month: u8| {
+        let mut h = Ai(ptr::null_mut());
+        assert_eq!(
+            unsafe { kod_ai_create(KOD_ABI_VERSION, 2, 0, year, month, 0, &mut h.0) },
+            KodStatus::Ok
+        );
+        h
+    };
+    let end = at(5000, 11);
+    assert!(
+        end.view(0)
+            .contains(r#""next_decision":null,"next_fiscal":null,"#),
+        "{}",
+        end.view(0)
+    );
+    assert_ne!(end.advance(1), 0);
+    let before = at(5000, 10);
+    assert!(
+        before
+            .view(0)
+            .contains(r#""next_decision":[5000,11],"next_fiscal":null,"#)
+    );
+    assert_eq!(before.advance(1), 0);
+    let year_before = at(4999, 12);
+    assert!(
+        year_before
+            .view(0)
+            .contains(r#""next_decision":[5000,1],"next_fiscal":[5000,1],"#)
+    );
+}

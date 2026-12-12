@@ -86,9 +86,13 @@ struct FKodAiView
 	int32 Year = 0;
 	int32 Month = 0;
 	uint32 Months = 0;
+	/** Next decision month; 0 at the end of the calendar (#374). */
 	int32 NextYear = 0;
 	int32 NextMonth = 0;
+	/** Year of the next budget, if one lies ahead (#374). */
 	int32 NextFiscalYear = 0;
+	/** A budget lies ahead; false at the end of the calendar (#374). */
+	bool bFiscalAhead = false;
 	TArray<FKodAiAgentInfo> Agents;
 
 	bool bHasPolity = false;

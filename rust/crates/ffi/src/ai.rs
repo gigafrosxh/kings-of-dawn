@@ -483,19 +483,29 @@ pub fn view_json(world: &AiWorld, polity: PolityRef) -> String {
     let mut o = String::new();
     let (year, month) = world.period();
     let next = next_month(world.period());
+    // A month can be closed only while the one after it stays in the
+    // calendar; at its end no decision or budget lies ahead (null, #374).
+    let valid = |(y, m): (i32, u8)| kod_budget::YEAR_RANGE.contains(&y) && (1..=12).contains(&m);
+    let next_decision = if valid(next_month(next)) {
+        format!("[{},{}]", next.0, next.1)
+    } else {
+        "null".to_owned()
+    };
+    // The fiscal turn runs on entering January; this year's is done.
+    let next_fiscal = if valid((year + 1, 2)) {
+        format!("[{},1]", year + 1)
+    } else {
+        "null".to_owned()
+    };
     let _ = write!(
         o,
-        r#"{{"mode":"{}","period":[{year},{month}],"months":{},"next_decision":[{},{}],"next_fiscal":[{},1],"log_capacity":{LOG_CAPACITY},"agents":["#,
+        r#"{{"mode":"{}","period":[{year},{month}],"months":{},"next_decision":{next_decision},"next_fiscal":{next_fiscal},"log_capacity":{LOG_CAPACITY},"agents":["#,
         if world.mode() == Mode::Realism {
             "realism"
         } else {
             "sandbox"
         },
         world.months(),
-        next.0,
-        next.1,
-        // The fiscal turn runs on entering January; this year's is done.
-        year + 1,
     );
     for (i, (id, a)) in world.agents().iter().enumerate() {
         if i > 0 {
