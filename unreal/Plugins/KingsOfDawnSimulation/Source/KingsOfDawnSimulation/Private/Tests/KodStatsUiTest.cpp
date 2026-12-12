@@ -257,6 +257,21 @@ bool FKodStatsPanelTest::RunTest(const FString& Parameters)
 	P.SetStatsMetric(FKodStatsRegistry::DebtRatio);
 	TestEqual(TEXT("metric selected"), static_cast<int32>(P.GetStatsMetric()), static_cast<int32>(FKodStatsRegistry::DebtRatio));
 
+	// Every tab fits the side panel; with the extra top-bar button, side panel and top bar
+	// still fit side by side at 1080p and 150 % (as KingsOfDawn.Ux.Accessibility).
+	for (uint8 Tab = 0; Tab < 3; ++Tab)
+	{
+		P.SetStatsTab(Tab);
+		P.SlatePrepass(1.f);
+		const TSharedPtr<SWidget> Scroll = KodSlateTest::FindWidget(Root, [](const TSharedRef<SWidget>& Widget) { return Widget->GetType() == TEXT("SScrollBox"); });
+		if (TestTrue(TEXT("side panel"), Scroll.IsValid()))
+		{
+			TestTrue(FString::Printf(TEXT("tab %d fits the side panel (%.0f)"), Tab, Scroll->GetDesiredSize().X), Scroll->GetDesiredSize().X <= 431.f);
+		}
+		const float Width = 470.f + 20.f + static_cast<float>(P.GetClockBarSize().X);
+		TestTrue(FString::Printf(TEXT("tab %d: top bar at 1080p, 150 %% (%.0f)"), Tab, Width * 1.5f), Width * 1.5f <= 1920.f);
+	}
+
 	// The top bar opens it; the command centre lists it.
 	P.SetStatsOpen(false);
 	TestTrue(TEXT("top bar button"), KodStatsHasButton(Root, TEXT("Statistiken")));

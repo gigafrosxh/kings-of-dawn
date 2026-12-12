@@ -426,6 +426,8 @@ Das Panel **Statistiken** (Mockup f38) öffnet sich über die obere Leiste oder 
 - **Zeitreihen:** die acht Dashboards mit allen Kennzahlen, ihrem letzten Wert und ihrer Quelle.
 - **Ranglisten:** BIP, Wachstum, Steuereinnahmen, Schuldenquote, Handelspartner oder Militärquote im letzten Monat.
 
+Das Diagramm füllt die Breite des Seitenpanels. Alle drei Reiter passen bei 150 % UI-Skalierung in das Seitenpanel (v1.2.1, #394).
+
 **Vergleich exportieren** schreibt `Saved/KingsOfDawn/Exports/statistik-<Staat>-m<Kennzahl>-<Jahr>-<Monat>.csv` mit dem Staat und den Vergleichsländern im gewählten Zeitraum.
 
 Tests:

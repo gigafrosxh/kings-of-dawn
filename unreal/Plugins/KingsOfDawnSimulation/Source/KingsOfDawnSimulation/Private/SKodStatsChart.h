@@ -47,7 +47,8 @@ public:
 		return N;
 	}
 
-	virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(420.f, 150.f); }
+	// Small wish width: the chart fills the side panel instead of widening it (#394).
+	virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(300.f, 150.f); }
 
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Culling, FSlateWindowElementList& Out,
 		int32 Layer, const FWidgetStyle& Style, bool bParentEnabled) const override
