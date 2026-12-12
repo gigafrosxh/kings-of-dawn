@@ -242,7 +242,7 @@ bool FKodUxSettingsTest::RunTest(const FString& Parameters)
 	}
 
 	// Escape closes the panel (default shortcut).
-	F.Panel->OnKeyDown(FGeometry(), KodUxKey(EKeys::Escape));
+	F.Panel->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::Escape));
 	TestFalse(TEXT("closed with Escape"), F.Panel->IsSettingsOpen());
 	return true;
 }
@@ -261,23 +261,36 @@ bool FKodUxShortcutsTest::RunTest(const FString& Parameters)
 	const TSharedRef<SKodAtlasPanel> P = F.Panel.ToSharedRef();
 	// Space pauses and resumes, + and - change the speed.
 	TestTrue(TEXT("paused at start"), F.Game->View().bPaused);
-	P->OnKeyDown(FGeometry(), KodUxKey(EKeys::SpaceBar));
+	P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::SpaceBar));
 	TestFalse(TEXT("running after Space"), F.Game->View().bPaused);
-	P->OnKeyDown(FGeometry(), KodUxKey(EKeys::Add));
+	P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::Add));
 	TestEqual(TEXT("faster"), F.Game->View().Speed, static_cast<uint8>(2));
-	P->OnKeyDown(FGeometry(), KodUxKey(EKeys::Subtract));
+	P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::Subtract));
 	TestEqual(TEXT("slower"), F.Game->View().Speed, static_cast<uint8>(1));
-	P->OnKeyDown(FGeometry(), KodUxKey(EKeys::SpaceBar));
+	P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::SpaceBar));
 	TestTrue(TEXT("paused again"), F.Game->View().bPaused);
 	// Ctrl+F opens the command centre, F10 the settings, F9 the game control, Escape closes.
-	P->OnKeyDown(FGeometry(), KodUxKey(EKeys::F, true));
+	P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::F, true));
 	TestTrue(TEXT("command centre"), P->IsSearchOpen());
-	P->OnKeyDown(FGeometry(), KodUxKey(EKeys::F10));
+	P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::F10));
 	TestTrue(TEXT("settings"), P->IsSettingsOpen() && !P->IsSearchOpen());
-	P->OnKeyDown(FGeometry(), KodUxKey(EKeys::F9));
+	P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::F9));
 	TestTrue(TEXT("game control"), P->IsGameOpen() && !P->IsSettingsOpen());
-	P->OnKeyDown(FGeometry(), KodUxKey(EKeys::Escape));
+	P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::Escape));
 	TestFalse(TEXT("all closed"), P->IsGameOpen() || P->IsSettingsOpen() || P->IsSearchOpen());
+
+	// #384: shortcuts are handled before the focused child, so a focused button never takes Space.
+	TestTrue(TEXT("Space handled in preview"), P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::SpaceBar)).IsEventHandled());
+	P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::SpaceBar));
+	TestTrue(TEXT("paused once more"), F.Game->View().bPaused);
+	TestFalse(TEXT("unbound key passes on"), P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::Q)).IsEventHandled());
+	// #385: text inputs keep their keys.
+	P->SetSearchOpen(true);
+	const TSharedPtr<SWidget> TextInput = KodSlateTest::FindWidget(P, [](const TSharedRef<SWidget>& Widget) { return Widget->GetType() == TEXT("SEditableText"); });
+	TestTrue(TEXT("search field is a text input"), TextInput.IsValid() && SKodAtlasPanel::IsTextInput(TextInput));
+	TestFalse(TEXT("a button is not"), SKodAtlasPanel::IsTextInput(KodUxButton(P, TEXT("Einstellungen"))));
+	TestFalse(TEXT("nothing focused is not"), SKodAtlasPanel::IsTextInput(nullptr));
+	P->SetSearchOpen(false);
 
 	// Rebinding in the settings: quick save to Ctrl+S; a used key is refused.
 	P->SetSettingsOpen(true);
@@ -285,23 +298,23 @@ bool FKodUxShortcutsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("shortcut list"), KodSlateTest::HasText(P, TEXT("Schnellspeichern")) && KodSlateTest::HasText(P, TEXT("F5")));
 	P->CaptureShortcut(FKodUxRegistry::QuickSave);
 	TestTrue(TEXT("capture note"), KodUxHasPart(P, TEXT("Neue Taste für „Schnellspeichern“")));
-	P->OnKeyDown(FGeometry(), KodUxKey(EKeys::S, true));
+	P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::S, true));
 	TestEqual(TEXT("Ctrl+S bound"), F.Ux->ActionFor(TEXT("S"), 1), static_cast<int32>(FKodUxRegistry::QuickSave));
 	TestEqual(TEXT("F5 free"), F.Ux->ActionFor(TEXT("F5"), 0), -1);
 	TestTrue(TEXT("shown as Strg+S"), KodSlateTest::HasText(P, TEXT("Strg+S")));
 	P->CaptureShortcut(FKodUxRegistry::Settings);
-	P->OnKeyDown(FGeometry(), KodUxKey(EKeys::SpaceBar));
+	P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::SpaceBar));
 	TestTrue(TEXT("conflict refused"), KodUxHasPart(P, TEXT("schon einer anderen Aktion")));
 	TestEqual(TEXT("Space still pauses"), F.Ux->ActionFor(TEXT("SpaceBar"), 0), static_cast<int32>(FKodUxRegistry::TogglePause));
 	P->CaptureShortcut(FKodUxRegistry::Settings);
-	P->OnKeyDown(FGeometry(), KodUxKey(EKeys::Escape));
+	P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::Escape));
 	TestEqual(TEXT("Escape cancels capture"), P->GetCaptureAction(), static_cast<uint8>(255));
 	TestTrue(TEXT("panel stays"), P->IsSettingsOpen());
 
 	// Quick save with the new key: one save file, a notification.
-	P->OnKeyDown(FGeometry(), KodUxKey(EKeys::S, true));
+	P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::S, true));
 	TestEqual(TEXT("one save"), F.Game->ListSaves().Num(), 1);
-	P->OnKeyDown(FGeometry(), KodUxKey(EKeys::S, true));
+	P->OnPreviewKeyDown(FGeometry(), KodUxKey(EKeys::S, true));
 	TestEqual(TEXT("quick save reuses its file"), F.Game->ListSaves().Num(), 1);
 	TestEqual(TEXT("notifications"), F.Ux->View().Notifications.Num(), 2);
 
