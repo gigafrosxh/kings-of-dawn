@@ -798,7 +798,12 @@ impl AiWorld {
     /// True when every term of an offer from `by` to `to` is a recognition
     /// that already exists.
     fn terms_fulfilled(&self, by: PolityRef, to: PolityRef, terms: &[Term]) -> bool {
-        terms.iter().all(|t| match *t {
+        terms.iter().all(|t| self.term_fulfilled(by, to, *t))
+    }
+
+    /// True when `term` is a recognition that already exists.
+    fn term_fulfilled(&self, by: PolityRef, to: PolityRef, term: Term) -> bool {
+        match term {
             Term::Recognize {
                 side: Side::Proposer,
             } => self.diplomacy.recognizes(by, to),
@@ -806,7 +811,61 @@ impl AiWorld {
                 side: Side::Addressee,
             } => self.diplomacy.recognizes(to, by),
             _ => false,
-        })
+        }
+    }
+
+    /// Value of an offer to `polity`; recognitions that already exist add
+    /// nothing (#360).
+    fn offer_value_now(&self, polity: PolityRef, p: &Proposal) -> Option<(i32, Goal)> {
+        let agent = self.agents.get(&polity)?;
+        let o = self.knowledge.get(&polity)?.observed.get(&p.from)?;
+        let open: Vec<Term> = p
+            .terms
+            .iter()
+            .copied()
+            .filter(|t| !self.term_fulfilled(p.from, p.to, *t))
+            .collect();
+        Some(offer_value(&agent.traits, o, &open))
+    }
+
+    /// Re-judges a planned answer on the current state (#360).
+    fn rejudge(&self, polity: PolityRef, c: &mut Candidate) {
+        if c.action != ActionKind::Respond {
+            return;
+        }
+        let Some(PolityCommand::Diplomacy(DiplomacyCommand::Respond {
+            proposal, accept, ..
+        })) = c.commands.first_mut()
+        else {
+            return;
+        };
+        let Some(p) = self.diplomacy.proposals().get(proposal) else {
+            return;
+        };
+        if p.status != ProposalStatus::Open {
+            return;
+        }
+        if let Some((value, _)) = self.offer_value_now(polity, p) {
+            *accept = value >= 0;
+            c.flag = *accept;
+        }
+    }
+
+    /// An acceptance whose terms all exist already: it only closes the
+    /// offer (#359).
+    fn moot(&self, c: &Candidate) -> bool {
+        matches!(c.commands.as_slice(), [PolityCommand::Diplomacy(
+            respond @ DiplomacyCommand::Respond {
+                accept: true,
+                proposal,
+                ..
+            },
+        )] if self.diplomacy.validate(respond).is_ok()
+            && self
+                .diplomacy
+                .proposals()
+                .get(proposal)
+                .is_some_and(|p| self.terms_fulfilled(p.from, p.to, &p.terms)))
     }
 
     /// Runs the commands of a candidate through the shared path and logs it.
@@ -912,9 +971,18 @@ impl AiWorld {
         // Candidates not possible (yet) wait; each executed decision may make
         // one of them possible, e.g. an accreditation after relations (#354).
         let mut waiting: Vec<Candidate> = Vec::new();
-        for c in candidates {
+        for mut c in candidates {
             if left == 0 {
                 break;
+            }
+            // An answer is judged on the state when it is given, not when it
+            // was planned (#360).
+            self.rejudge(polity, &mut c);
+            // An offer whose terms all exist already is accepted to close it,
+            // without using a decision (#359).
+            if self.moot(&c) {
+                self.carry_out(polity, c, events);
+                continue;
             }
             // A decision fulfilled by an earlier one of this turn (e.g. a
             // recognition granted by accepting an offer) is dropped and uses
@@ -925,7 +993,18 @@ impl AiWorld {
             }
             left -= 1;
             self.carry_out(polity, c, events);
-            while left > 0 {
+            loop {
+                for w in &mut waiting {
+                    self.rejudge(polity, w);
+                }
+                if let Some(i) = waiting.iter().position(|w| self.moot(w)) {
+                    let w = waiting.remove(i);
+                    self.carry_out(polity, w, events);
+                    continue;
+                }
+                if left == 0 {
+                    break;
+                }
                 let Some(i) = waiting.iter().position(|w| !self.fulfilled(w)) else {
                     break;
                 };
@@ -1179,10 +1258,9 @@ impl AiWorld {
             .map(|(id, p)| (*id, p.clone()))
             .collect();
         for (id, p) in &incoming {
-            let Some(o) = k.observed.get(&p.from) else {
+            let Some((value, goal)) = self.offer_value_now(polity, p) else {
                 continue;
             };
-            let (value, goal) = offer_value(&agent.traits, o, &p.terms);
             // Acceptance is judged by value alone: an offer not yet possible
             // may become so through an earlier decision of this turn (#352);
             // one still impossible then is skipped without using a decision

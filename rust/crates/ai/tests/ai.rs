@@ -1230,3 +1230,98 @@ fn an_offer_fulfilled_meanwhile_uses_no_decision() {
         "{accepted:?} {mine:?}"
     );
 }
+
+fn ai_setup(openness: u8) -> AiWorld {
+    let mut w = seed_world(2, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 2,
+    })
+    .unwrap();
+    w
+}
+
+fn offer(w: &mut AiWorld, terms: Vec<Term>) {
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+            by: 1,
+            to: 2,
+            terms,
+            counters: None,
+        }),
+    ))
+    .unwrap();
+}
+
+#[test]
+fn a_fulfilled_offer_is_closed_and_does_not_block_relations() {
+    // #359: the second offer only asks for a recognition the first granted;
+    // it is closed, so the AI offers relations the next month.
+    let mut w = ai_setup(100);
+    let theirs = Term::Recognize {
+        side: Side::Proposer,
+    };
+    let ours = Term::Recognize {
+        side: Side::Addressee,
+    };
+    offer(&mut w, vec![theirs, ours]);
+    offer(&mut w, vec![theirs]);
+    advance(&mut w, 2);
+    let open: Vec<_> = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1 && p.status == ProposalStatus::Open)
+        .collect();
+    assert!(open.is_empty(), "{open:?}");
+    assert!(
+        w.diplomacy()
+            .proposals()
+            .values()
+            .any(|p| p.from == 2 && p.terms.contains(&Term::EstablishRelations)),
+        "{:?}",
+        w.diplomacy().proposals()
+    );
+}
+
+#[test]
+fn an_answer_is_judged_on_the_state_when_given() {
+    // #360: the recognition asked for in the second offer is granted by the
+    // first; the accreditation alone is then worth accepting.
+    let mut w = ai_setup(0);
+    let ours = Term::Recognize {
+        side: Side::Addressee,
+    };
+    offer(&mut w, vec![Term::EstablishRelations, ours]);
+    offer(
+        &mut w,
+        vec![
+            Term::Embassy {
+                side: Side::Proposer,
+            },
+            ours,
+        ],
+    );
+    advance(&mut w, 1);
+    let statuses: Vec<_> = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1)
+        .map(|p| p.status)
+        .collect();
+    assert_eq!(
+        statuses,
+        vec![ProposalStatus::Accepted, ProposalStatus::Accepted]
+    );
+}
