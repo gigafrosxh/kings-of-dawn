@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use kod_ai::*;
 use kod_budget::{BudgetCommand, Category, FiscalDate, TaxKind};
 use kod_core::{ActorId, CommandError, Decode, Decoder, Domain, Encode};
-use kod_diplomacy::{DiplomacyCommand, ProposalStatus, Term};
+use kod_diplomacy::{DiplomacyCommand, ProposalStatus, Side, Term};
 
 const PLAYER: ActorId = ActorId::new(2);
 
@@ -867,4 +867,58 @@ fn a_reserved_ai_still_returns_recognition() {
     .unwrap();
     advance(&mut w, 1);
     assert!(w.diplomacy().recognizes(2, 1));
+}
+
+#[test]
+fn an_open_offer_does_not_block_returned_recognition() {
+    // #339: the AI returns a recognition although its own offer to that
+    // state is still open; the offer stays acceptable (#336).
+    let mut w = seed_world(4, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetControl {
+        polity: 2,
+        control: Control::Player,
+    })
+    .unwrap();
+    w.execute(&act(
+        2,
+        PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+            by: 2,
+            to: 1,
+            terms: vec![
+                Term::EstablishRelations,
+                Term::Recognize {
+                    side: Side::Proposer,
+                },
+            ],
+            counters: None,
+        }),
+    ))
+    .unwrap();
+    w.execute(&AiCommand::SetControl {
+        polity: 2,
+        control: Control::Ai,
+    })
+    .unwrap();
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+            by: 1,
+            target: 2,
+            recognized: true,
+        }),
+    ))
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 8,
+    })
+    .unwrap();
+    advance(&mut w, 1);
+    assert!(w.diplomacy().recognizes(2, 1));
+    let open = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .any(|p| p.from == 2 && p.to == 1 && p.status == ProposalStatus::Open);
+    assert!(open);
 }
