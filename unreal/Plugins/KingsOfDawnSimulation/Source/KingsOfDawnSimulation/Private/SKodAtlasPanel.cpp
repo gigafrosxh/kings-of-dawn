@@ -771,7 +771,13 @@ void SKodAtlasPanel::Rebuild()
 		}
 		if (bSearch)
 		{
+			// #386: a rebuild (month change, new notification) keeps the focus in the search field.
+			const bool bTyping = SearchBox.IsValid() && (SearchBox->HasKeyboardFocus() || SearchBox->HasFocusedDescendants());
 			Side->AddSlot().AutoHeight()[BuildSearchPanel()];
+			if (bTyping && FSlateApplication::IsInitialized())
+			{
+				FSlateApplication::Get().SetKeyboardFocus(SearchBox, EFocusCause::SetDirectly);
+			}
 			return;
 		}
 		if (bNotes)

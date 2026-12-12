@@ -692,6 +692,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildSearchPanel()
 		SAssignNew(SearchBox, SEditableTextBox)
 		.HintText(LOCTEXT("UxSearchHint", "Fenster, Befehl oder Staat suchen … (Enter führt den ersten Treffer aus)"))
 		.Text(FText::FromString(CommandQuery))
+		.IsCaretMovedWhenGainFocus(true)
 		.OnTextChanged_Lambda([this](const FText& Text) { SetSearchText(Text.ToString()); })
 		.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type Type)
 		{
