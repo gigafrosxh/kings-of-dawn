@@ -290,7 +290,10 @@ bool FKodUxShortcutsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("search field is a text input"), TextInput.IsValid() && SKodAtlasPanel::IsTextInput(TextInput));
 	TestFalse(TEXT("a button is not"), SKodAtlasPanel::IsTextInput(KodUxButton(P, TEXT("Einstellungen"))));
 	TestFalse(TEXT("nothing focused is not"), SKodAtlasPanel::IsTextInput(nullptr));
-	P->SetSearchOpen(false);
+	// #389: Esc the search field leaves unhandled bubbles to OnKeyDown and closes the command centre.
+	TestTrue(TEXT("Esc bubbling from the field"), P->OnKeyDown(FGeometry(), KodUxKey(EKeys::Escape)).IsEventHandled());
+	TestFalse(TEXT("command centre closed"), P->IsSearchOpen());
+	TestFalse(TEXT("other keys do not bubble into actions"), P->OnKeyDown(FGeometry(), KodUxKey(EKeys::SpaceBar)).IsEventHandled());
 
 	// Rebinding in the settings: quick save to Ctrl+S; a used key is refused.
 	P->SetSettingsOpen(true);

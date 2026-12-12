@@ -551,6 +551,15 @@ FReply SKodAtlasPanel::OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEve
 
 FReply SKodAtlasPanel::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
+	// #389: a key a text field leaves unhandled bubbles here; "close" still works while typing.
+	if (FKodUxRegistry* Ux = ViewModel.IsValid() ? ViewModel->GetUxRegistry() : nullptr)
+	{
+		if (Ux->ActionFor(Event) == FKodUxRegistry::Close)
+		{
+			RunAction(FKodUxRegistry::Close);
+			return FReply::Handled();
+		}
+	}
 	const int32 Step = Event.IsShiftDown() ? 100 : (Event.IsControlDown() ? 10 : 1);
 	if (Event.GetKey() == EKeys::Left)
 	{
