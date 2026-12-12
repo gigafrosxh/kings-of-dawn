@@ -1467,3 +1467,49 @@ fn the_ranking_follows_the_judgement_now() {
         ]
     );
 }
+
+#[test]
+fn an_own_offer_follows_the_priority_now() {
+    // #371: after accepting relations and recognition the recognition goal
+    // matters less; the relations offer to state 3 is no longer worth it.
+    let mut w = seed_world(3, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetControl {
+        polity: 3,
+        control: Control::Player,
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness: 30,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 2,
+    })
+    .unwrap();
+    offer(
+        &mut w,
+        vec![
+            Term::EstablishRelations,
+            Term::Recognize {
+                side: Side::Proposer,
+            },
+            Term::Recognize {
+                side: Side::Addressee,
+            },
+        ],
+    );
+    advance(&mut w, 1);
+    let mine: Vec<_> = w.log().iter().filter(|d| d.polity == 2).collect();
+    assert!(
+        !mine
+            .iter()
+            .any(|d| d.action == ActionKind::OfferRelations && d.target == 3),
+        "{mine:?}"
+    );
+}

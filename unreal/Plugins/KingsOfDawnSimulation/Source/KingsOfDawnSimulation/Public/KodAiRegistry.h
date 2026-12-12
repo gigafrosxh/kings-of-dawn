@@ -46,6 +46,17 @@ struct FKodAiObservation
 	uint32 Tension = 0;
 };
 
+/** One binding term of an offer (#370). */
+struct FKodAiOfferTerm
+{
+	/** relations, trade, recognize, embassy or drop_claim. */
+	FString Term;
+	/** The proposer is the side acting (recognizing, sending, waiving). */
+	bool bProposer = false;
+	/** Contested region of a claim waiver (0 otherwise). */
+	uint32 Region = 0;
+};
+
 struct FKodAiOffer
 {
 	uint32 Id = 0;
@@ -56,6 +67,8 @@ struct FKodAiOffer
 	bool bRecognition = false;
 	/** The offer establishes relations (else, without trade, it asks for recognition, #331, or only for accreditations or claim waivers, #355). */
 	bool bRelations = false;
+	/** All terms in order, shown before the offer is answered (#370). */
+	TArray<FKodAiOfferTerm> Terms;
 };
 
 struct FKodAiAgentInfo

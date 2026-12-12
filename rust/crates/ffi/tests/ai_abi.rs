@@ -109,7 +109,7 @@ fn player_acts_with_the_same_commands() {
     assert_eq!(code, 0);
     assert!(
         ai.view(1).contains(
-            r#""offers":[{"id":1,"from":1,"to":2,"kind":"relations","recognition":true}]"#
+            r#""offers":[{"id":1,"from":1,"to":2,"kind":"relations","recognition":true,"terms":[{"term":"relations","side":"","region":0},"#
         )
     );
     assert_eq!(
@@ -257,7 +257,7 @@ fn a_pure_relations_offer_is_shown_as_such() {
     let v = ai.view(1);
     assert!(
         v.contains(&format!(
-            r#"{{"id":{},"from":1,"to":4,"kind":"relations","recognition":false}}"#,
+            r#"{{"id":{},"from":1,"to":4,"kind":"relations","recognition":false,"terms":[{{"term":"relations","side":"","region":0}}]}}"#,
             id + 1
         )),
         "{v}"
@@ -296,7 +296,7 @@ fn a_recognition_offer_is_not_shown_as_relations() {
     let v = ai.view(1);
     assert!(
         v.contains(&format!(
-            r#"{{"id":{id},"from":1,"to":4,"kind":"recognition","recognition":true}}"#
+            r#"{{"id":{id},"from":1,"to":4,"kind":"recognition","recognition":true,"terms":[{{"term":"recognize","side":"addressee","region":0}}]}}"#
         )),
         "{v}"
     );
@@ -450,7 +450,48 @@ fn an_accreditation_offer_is_not_shown_as_recognition() {
     let v = ai.view(1);
     assert!(
         v.contains(&format!(
-            r#"{{"id":{id},"from":1,"to":4,"kind":"other","recognition":false}}"#
+            r#"{{"id":{id},"from":1,"to":4,"kind":"other","recognition":false,"terms":[{{"term":"embassy","side":"proposer","region":0}}]}}"#
+        )),
+        "{v}"
+    );
+}
+
+#[test]
+fn an_offer_shows_all_its_terms() {
+    // #370: a claim waiver next to a trade agreement is listed, too.
+    use kod_ai::{AiCommand, AiDomain, Mode, PolityCommand, seed_world};
+    use kod_core::{SaveFile, SimDate, Simulation};
+    use kod_diplomacy::{DiplomacyCommand, Side, Term};
+    let mut w = seed_world(4, Mode::Realism, (1936, 1), true);
+    w.execute(&AiCommand::Act {
+        polity: 1,
+        command: PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+            by: 1,
+            to: 4,
+            terms: vec![
+                Term::EstablishRelations,
+                Term::DropClaim {
+                    side: Side::Addressee,
+                    region: 7,
+                },
+            ],
+            counters: None,
+        }),
+    })
+    .unwrap();
+    let id = *w.diplomacy().proposals().keys().last().unwrap();
+    let date = SimDate::new(1936, 1, 1).unwrap();
+    let bytes = SaveFile::write(&Simulation::<AiDomain>::new(0, date, w));
+    let mut raw = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_ai_load(KOD_ABI_VERSION, bytes.as_ptr(), bytes.len(), &mut raw) },
+        KodStatus::Ok
+    );
+    let ai = Ai(raw);
+    let v = ai.view(1);
+    assert!(
+        v.contains(&format!(
+            r#"{{"id":{id},"from":1,"to":4,"kind":"relations","recognition":false,"terms":[{{"term":"relations","side":"","region":0}},{{"term":"drop_claim","side":"addressee","region":7}}]}}"#
         )),
         "{v}"
     );

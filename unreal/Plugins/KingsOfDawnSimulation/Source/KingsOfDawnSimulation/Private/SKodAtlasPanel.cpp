@@ -6768,6 +6768,40 @@ namespace
 		return FText::Format(LOCTEXT("AiStateName", "Staat {0}"), FText::AsNumber(Id));
 	}
 
+	/** Every term of an offer, as seen by its addressee (#370). */
+	FText KodAiOfferTerms(const FKodAiOffer& O)
+	{
+		const FText From = KodAiName(O.From);
+		TArray<FText> Parts;
+		for (const FKodAiOfferTerm& T : O.Terms)
+		{
+			if (T.Term == TEXT("relations"))
+			{
+				Parts.Add(LOCTEXT("AiTermRelations", "Beziehungen"));
+			}
+			else if (T.Term == TEXT("trade"))
+			{
+				Parts.Add(LOCTEXT("AiTermTrade", "Handelsabkommen"));
+			}
+			else if (T.Term == TEXT("recognize"))
+			{
+				Parts.Add(T.bProposer ? FText::Format(LOCTEXT("AiTermRecognized", "{0} erkennt dich an"), From)
+					: FText::Format(LOCTEXT("AiTermRecognize", "du erkennst {0} an"), From));
+			}
+			else if (T.Term == TEXT("embassy"))
+			{
+				Parts.Add(T.bProposer ? FText::Format(LOCTEXT("AiTermEmbassyIn", "Botschaft von {0} bei dir"), From)
+					: FText::Format(LOCTEXT("AiTermEmbassyOut", "deine Botschaft bei {0}"), From));
+			}
+			else if (T.Term == TEXT("drop_claim"))
+			{
+				Parts.Add(T.bProposer ? FText::Format(LOCTEXT("AiTermTheyWaive", "{0} verzichtet auf den Anspruch auf Region {1}"), From, FText::AsNumber(T.Region))
+					: FText::Format(LOCTEXT("AiTermYouWaive", "du verzichtest auf deinen Anspruch auf Region {0}"), FText::AsNumber(T.Region)));
+			}
+		}
+		return FText::Join(FText::FromString(TEXT(", ")), Parts);
+	}
+
 	/** Money in millions with one decimal ("124,0 Mio. Taler"). */
 	FText KodAiMoney(int64 Value)
 	{
@@ -7045,11 +7079,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildAiPanel()
 				}
 				const uint32 Id = O.Id;
 				Offers->AddSlot().AutoHeight().Padding(4.f, 2.f)
-				[Note(FText::Format(LOCTEXT("AiOffer", "Angebot {0} von {1}: {2}"), FText::AsNumber(Id), KodAiName(O.From),
-					O.bTrade ? LOCTEXT("AiOfferTrade", "Handelsabkommen")
-					: !O.bRelations && !O.bRecognition ? LOCTEXT("AiOfferOther", "Botschaft oder Anspruchsverzicht")
-					: !O.bRelations ? LOCTEXT("AiOfferRecognition", "Anerkennung")
-					: O.bRecognition ? LOCTEXT("AiOfferRelations", "Beziehungen und Anerkennung") : LOCTEXT("AiOfferRelationsOnly", "Beziehungen")))];
+				[Note(FText::Format(LOCTEXT("AiOffer", "Angebot {0} von {1}: {2}"), FText::AsNumber(Id), KodAiName(O.From), KodAiOfferTerms(O)))];
 				const TSharedRef<SUniformGridPanel> Answer = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
 				Answer->AddSlot(0, 0)[MakeButton(LOCTEXT("AiAccept", "Annehmen"), WithRegistry([Polity, Id](FKodAiRegistry& Reg) { Reg.Respond(Polity, Id, true); }))];
 				Answer->AddSlot(1, 0)[MakeButton(LOCTEXT("AiReject", "Ablehnen"), WithRegistry([Polity, Id](FKodAiRegistry& Reg) { Reg.Respond(Polity, Id, false); }))];

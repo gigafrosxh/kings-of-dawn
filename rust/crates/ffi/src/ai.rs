@@ -621,9 +621,32 @@ pub fn view_json(world: &AiWorld, polity: PolityRef) -> String {
             };
             let _ = write!(
                 o,
-                r#"{{"id":{id},"from":{},"to":{},"kind":"{kind}","recognition":{recognition}}}"#,
+                r#"{{"id":{id},"from":{},"to":{},"kind":"{kind}","recognition":{recognition},"terms":["#,
                 p.from, p.to,
             );
+            // Every binding term, so an offer is shown in full before it is
+            // answered (#370).
+            for (j, t) in p.terms.iter().enumerate() {
+                if j > 0 {
+                    o.push(',');
+                }
+                let side = |s: &Side| match s {
+                    Side::Proposer => "proposer",
+                    Side::Addressee => "addressee",
+                };
+                let (term, side, region) = match t {
+                    Term::EstablishRelations => ("relations", "", 0),
+                    Term::TradeAgreement => ("trade", "", 0),
+                    Term::Recognize { side: s } => ("recognize", side(s), 0),
+                    Term::Embassy { side: s } => ("embassy", side(s), 0),
+                    Term::DropClaim { side: s, region } => ("drop_claim", side(s), *region),
+                };
+                let _ = write!(
+                    o,
+                    r#"{{"term":"{term}","side":"{side}","region":{region}}}"#
+                );
+            }
+            o.push_str("]}");
         }
         o.push(']');
     }
