@@ -1325,3 +1325,100 @@ fn an_answer_is_judged_on_the_state_when_given() {
         vec![ProposalStatus::Accepted, ProposalStatus::Accepted]
     );
 }
+
+#[test]
+fn a_fulfilled_offer_is_closed_with_the_budget_spent() {
+    // #362: with one decision, the first offer uses it; the second, already
+    // fulfilled, is still closed this turn.
+    let mut w = ai_setup(100);
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 1,
+    })
+    .unwrap();
+    let theirs = Term::Recognize {
+        side: Side::Proposer,
+    };
+    let ours = Term::Recognize {
+        side: Side::Addressee,
+    };
+    offer(&mut w, vec![theirs, ours]);
+    offer(&mut w, vec![theirs]);
+    advance(&mut w, 1);
+    let open: Vec<_> = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1 && p.status == ProposalStatus::Open)
+        .collect();
+    assert!(open.is_empty(), "{open:?}");
+}
+
+#[test]
+fn a_hostile_ai_closes_a_fulfilled_offer() {
+    // #363: opinion below -50 does not turn a fulfilled offer into a refusal.
+    let mut w = ai_setup(100);
+    for region in 1..=5 {
+        w.execute(&act(
+            1,
+            PolityCommand::Diplomacy(DiplomacyCommand::RaiseDispute {
+                by: 1,
+                against: 2,
+                region,
+            }),
+        ))
+        .unwrap();
+    }
+    offer(
+        &mut w,
+        vec![Term::Recognize {
+            side: Side::Proposer,
+        }],
+    );
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+            by: 1,
+            target: 2,
+            recognized: true,
+        }),
+    ))
+    .unwrap();
+    assert!(w.diplomacy().pair(2, 1).relation.opinion < -50);
+    advance(&mut w, 1);
+    let statuses: Vec<_> = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1)
+        .map(|p| p.status)
+        .collect();
+    assert_eq!(statuses, vec![ProposalStatus::Accepted]);
+}
+
+#[test]
+fn the_explanation_shows_the_value_judged_now() {
+    // #364: the second answer is explained by the accreditation alone.
+    let mut w = ai_setup(0);
+    let ours = Term::Recognize {
+        side: Side::Addressee,
+    };
+    offer(&mut w, vec![Term::EstablishRelations, ours]);
+    offer(
+        &mut w,
+        vec![
+            Term::Embassy {
+                side: Side::Proposer,
+            },
+            ours,
+        ],
+    );
+    advance(&mut w, 1);
+    let answers: Vec<_> = w
+        .log()
+        .iter()
+        .filter(|d| d.polity == 2 && d.action == ActionKind::Respond)
+        .collect();
+    assert_eq!(answers.len(), 2, "{answers:?}");
+    assert_eq!(answers[1].score.fit, 52, "{answers:?}");
+}
