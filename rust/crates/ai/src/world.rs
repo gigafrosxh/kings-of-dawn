@@ -845,9 +845,18 @@ impl AiWorld {
         if p.status != ProposalStatus::Open {
             return;
         }
-        if let Some((value, _)) = self.offer_value_now(polity, p) {
-            *accept = value >= 0;
+        // An offer whose terms all exist already is accepted to close it,
+        // whatever the opinion (#363).
+        let fulfilled = self.terms_fulfilled(p.from, p.to, &p.terms);
+        if let Some((value, goal)) = self.offer_value_now(polity, p) {
+            *accept = fulfilled || value >= 0;
             c.flag = *accept;
+            // The explanation shows the value judged now (#364).
+            c.score.goal = goal;
+            if let Some(k) = self.knowledge.get(&polity) {
+                c.score.priority = k.priorities[goal.index()].max(50);
+            }
+            c.score.fit = clamp_u8(i64::from(value.unsigned_abs()) + 50);
         }
     }
 
@@ -972,16 +981,17 @@ impl AiWorld {
         // one of them possible, e.g. an accreditation after relations (#354).
         let mut waiting: Vec<Candidate> = Vec::new();
         for mut c in candidates {
-            if left == 0 {
-                break;
-            }
             // An answer is judged on the state when it is given, not when it
             // was planned (#360).
             self.rejudge(polity, &mut c);
             // An offer whose terms all exist already is accepted to close it,
-            // without using a decision (#359).
+            // without using a decision, even once the budget is spent (#359,
+            // #362).
             if self.moot(&c) {
                 self.carry_out(polity, c, events);
+                continue;
+            }
+            if left == 0 {
                 continue;
             }
             // A decision fulfilled by an earlier one of this turn (e.g. a
