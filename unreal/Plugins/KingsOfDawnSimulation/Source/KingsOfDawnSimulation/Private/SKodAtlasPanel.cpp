@@ -7135,7 +7135,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildGamePanel()
 		}))];
 		SaveActions->AddSlot(1, 0)[MakeButton(LOCTEXT("GameFork", "Abzweigung speichern"), With([Name, Current](FKodGameRegistry& R)
 		{
-			R.Save(Current.IsEmpty() ? Name : (TEXT("Abzweigung ") + Current).Left(64), 2);
+			R.Save(Current.IsEmpty() ? Name : R.NextForkName(Current), 2);
 		}), false, !Current.IsEmpty())];
 		Box->AddSlot().AutoHeight()[Section(LOCTEXT("GameSaveTitle", "Speichern"), SaveActions)];
 		Box->AddSlot().AutoHeight()[Row(LOCTEXT("GameCurrentSave", "Aktueller Spielstand"),

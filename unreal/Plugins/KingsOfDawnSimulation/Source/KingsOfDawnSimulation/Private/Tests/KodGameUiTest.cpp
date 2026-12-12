@@ -248,4 +248,73 @@ bool FKodGameModulesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKodGameForkNamesTest, "KingsOfDawn.Game.ForkNames",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+/** #379: every fork gets its own name and file; a save never overwrites another save. */
+bool FKodGameForkNamesTest::RunTest(const FString& Parameters)
+{
+	const auto Ai = MakeShared<FKodAiRegistry>();
+	if (!TestTrue(TEXT("AI world"), Ai->Create(6, 1936, true)))
+	{
+		return false;
+	}
+	FKodGameRegistry Game(Ai);
+	const FString Dir = FPaths::ProjectSavedDir() / TEXT("KodGameForkNamesTest");
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	Game.SetSaveDirectory(Dir);
+	auto Names = [&Game]()
+	{
+		TArray<FString> Out;
+		for (const FKodSaveInfo& S : Game.ListSaves())
+		{
+			if (S.Kind != 1)
+			{
+				Out.Add(S.Name);
+			}
+		}
+		Out.Sort();
+		return Out;
+	};
+
+	// Two forks from the same save.
+	TestTrue(TEXT("save"), Game.Save(Game.NextSaveName(), 0));
+	const FString Stem = Dir / TEXT("spielstand-1.kodgame");
+	TestEqual(TEXT("first fork name"), Game.NextForkName(TEXT("Spielstand 1")), FString(TEXT("Abzweigung Spielstand 1")));
+	TestTrue(TEXT("fork 1"), Game.Save(Game.NextForkName(TEXT("Spielstand 1")), 2));
+	const FString Fork1Hash = Game.View().Hash;
+	TestTrue(TEXT("load stem"), Game.Load(Stem));
+	TestTrue(TEXT("play on"), Game.AdvanceDays(40));
+	TestEqual(TEXT("second fork name"), Game.NextForkName(TEXT("Spielstand 1")), FString(TEXT("Abzweigung Spielstand 1 (2)")));
+	TestTrue(TEXT("fork 2"), Game.Save(Game.NextForkName(TEXT("Spielstand 1")), 2));
+	TestEqual(TEXT("three saves"), Names(), TArray<FString>({TEXT("Abzweigung Spielstand 1"), TEXT("Abzweigung Spielstand 1 (2)"), TEXT("Spielstand 1")}));
+	TestTrue(TEXT("first fork kept"), Game.Load(Dir / TEXT("abzweigung-spielstand-1.kodgame")));
+	TestEqual(TEXT("first fork state"), Game.View().Hash, Fork1Hash);
+
+	// Long names stay within 64 bytes and unique.
+	const FString Long = FString::ChrN(60, TEXT('x'));
+	const FString A = Game.NextForkName(Long);
+	TestTrue(TEXT("long fork fits"), FTCHARToUTF8(*A).Length() <= 64);
+	TestTrue(TEXT("long fork saved"), Game.Save(A, 2));
+	const FString B = Game.NextForkName(Long);
+	TestNotEqual(TEXT("long forks differ"), A, B);
+	TestTrue(TEXT("second long fits"), FTCHARToUTF8(*B).Length() <= 64 && B.EndsWith(TEXT(" (2)")));
+
+	// Names that map to the same file keep both saves; the same name updates its save.
+	TestTrue(TEXT("Rom 1"), Game.Save(TEXT("Rom 1"), 0));
+	TestTrue(TEXT("Rom-1"), Game.Save(TEXT("Rom-1"), 0));
+	TestTrue(TEXT("both kept"), Names().Contains(TEXT("Rom 1")) && Names().Contains(TEXT("Rom-1")));
+	const int32 Count = Game.ListSaves().Num();
+	TestTrue(TEXT("Rom 1 again"), Game.Save(TEXT("Rom 1"), 0));
+	TestEqual(TEXT("same name updates"), Game.ListSaves().Num(), Count);
+	TestEqual(TEXT("one Rom 1"), Names().FilterByPredicate([](const FString& N) { return N == TEXT("Rom 1"); }).Num(), 1);
+	// A manual save never takes an autosave slot.
+	TestTrue(TEXT("autosave name"), Game.SetAutosave(1) && Game.AdvanceDays(40) && Game.GetLastAutosave() != 0);
+	const FString AutoName = FString::Printf(TEXT("Autosave %d"), Game.GetLastAutosave());
+	TestTrue(TEXT("manual named like autosave"), Game.Save(AutoName, 0));
+	TestEqual(TEXT("autosave kept"), FKodGameRegistry::ReadInfo(Dir / FString::Printf(TEXT("autosave-%d.kodgame"), Game.GetLastAutosave())).Kind, static_cast<uint8>(1));
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	return true;
+}
+
 #endif

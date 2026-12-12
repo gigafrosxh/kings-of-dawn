@@ -313,7 +313,7 @@ bool FKodGameRegistry::Save(const FString& Name, uint8 Kind)
 	{
 		File.AppendChar(C < 128 && FChar::IsAlnum(C) ? FChar::ToLower(C) : TEXT('-'));
 	}
-	if (File.IsEmpty() || Name.Len() > 64)
+	if (File.IsEmpty() || FTCHARToUTF8(*Name).Length() > 64)
 	{
 		Message = LOCTEXT("NameRule", "Der Name eines Spielstands hat 1 bis 64 Zeichen.");
 		bMessageError = true;
@@ -327,7 +327,18 @@ bool FKodGameRegistry::Save(const FString& Name, uint8 Kind)
 		return false;
 	}
 	IFileManager::Get().MakeDirectory(*SaveDir, true);
-	const FString Path = SaveDir / (File + TEXT(".kodgame"));
+	// A file is reused only by a save of the same name and kind (manual or fork,
+	// not autosave); another save is never overwritten (#379).
+	FString Path = SaveDir / (File + TEXT(".kodgame"));
+	for (int32 N = 2; IFileManager::Get().FileExists(*Path); ++N)
+	{
+		const FKodSaveInfo Old = ReadInfo(Path);
+		if (!Old.bBroken && Old.Name == Name && Old.Kind != 1 && (Old.Kind == 2) == (Kind == 2))
+		{
+			break;
+		}
+		Path = SaveDir / FString::Printf(TEXT("%s-%d.kodgame"), *File, N);
+	}
 	const FTCHARToUTF8 P(*Path);
 	const FTCHARToUTF8 N(*Name);
 	const bool bOk = Finish(kod_game_save_file(Ai->Handle, reinterpret_cast<const uint8*>(P.Get()), P.Length(), reinterpret_cast<const uint8*>(N.Get()), N.Length(), Kind), 0);
@@ -433,6 +444,26 @@ FString FKodGameRegistry::NextSaveName() const
 	for (int32 N = 1;; ++N)
 	{
 		const FString Name = FString::Printf(TEXT("Spielstand %d"), N);
+		if (!Saves.ContainsByPredicate([&Name](const FKodSaveInfo& S) { return S.Name == Name; }))
+		{
+			return Name;
+		}
+	}
+}
+
+FString FKodGameRegistry::NextForkName(const FString& Current) const
+{
+	const TArray<FKodSaveInfo> Saves = ListSaves();
+	for (int32 N = 1;; ++N)
+	{
+		const FString Suffix = N == 1 ? FString() : FString::Printf(TEXT(" (%d)"), N);
+		// Shorten the base until the name fits 64 bytes (UTF-8).
+		FString Base = TEXT("Abzweigung ") + Current;
+		while (!Base.IsEmpty() && FTCHARToUTF8(*(Base + Suffix)).Length() > 64)
+		{
+			Base.LeftChopInline(1);
+		}
+		const FString Name = Base.TrimEnd() + Suffix;
 		if (!Saves.ContainsByPredicate([&Name](const FKodSaveInfo& S) { return S.Name == Name; }))
 		{
 			return Name;
