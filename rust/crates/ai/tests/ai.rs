@@ -1069,3 +1069,55 @@ fn an_offer_made_moot_uses_no_decision() {
         "{mine:?}"
     );
 }
+
+#[test]
+fn an_offer_made_possible_this_turn_is_accepted() {
+    // #352: the accreditation needs the relations accepted first in the
+    // same turn; the AI accepts both instead of declining the second.
+    let mut w = seed_world(2, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness: 100,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 2,
+    })
+    .unwrap();
+    let recognize = |side| Term::Recognize { side };
+    for terms in [
+        vec![
+            Term::EstablishRelations,
+            recognize(Side::Proposer),
+            recognize(Side::Addressee),
+        ],
+        vec![Term::Embassy {
+            side: Side::Proposer,
+        }],
+    ] {
+        w.execute(&act(
+            1,
+            PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+                by: 1,
+                to: 2,
+                terms,
+                counters: None,
+            }),
+        ))
+        .unwrap();
+    }
+    advance(&mut w, 1);
+    let mine: Vec<_> = w.log().iter().filter(|d| d.polity == 2).collect();
+    let accepted = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1 && p.to == 2 && p.status == ProposalStatus::Accepted)
+        .count();
+    assert_eq!(accepted, 2, "{mine:?}");
+}

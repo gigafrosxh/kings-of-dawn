@@ -1152,16 +1152,11 @@ impl AiWorld {
                 continue;
             };
             let (value, goal) = offer_value(&agent.traits, o, &p.terms);
-            // An offer that can no longer be carried out is declined (#348).
-            let accept = value >= 0
-                && self
-                    .diplomacy
-                    .validate(&DiplomacyCommand::Respond {
-                        by: polity,
-                        proposal: *id,
-                        accept: true,
-                    })
-                    .is_ok();
+            // Acceptance is judged by value alone: an offer not yet possible
+            // may become so through an earlier decision of this turn (#352);
+            // one still impossible then is skipped without using a decision
+            // (#348) and stays open until it can be carried out or expires.
+            let accept = value >= 0;
             candidates.push(Candidate {
                 action: ActionKind::Respond,
                 target: p.from,
