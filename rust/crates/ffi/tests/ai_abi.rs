@@ -418,3 +418,40 @@ fn a_refused_month_rolls_back_the_whole_call() {
     assert!(v.contains(r#""period":[5000,10],"months":0"#), "{v}");
     assert!(h.replay());
 }
+
+#[test]
+fn an_accreditation_offer_is_not_shown_as_recognition() {
+    // #355: an open offer of accreditation only is "other".
+    use kod_ai::{AiCommand, AiDomain, Mode, PolityCommand, seed_world};
+    use kod_core::{SaveFile, SimDate, Simulation};
+    use kod_diplomacy::{DiplomacyCommand, Side, Term};
+    let mut w = seed_world(4, Mode::Realism, (1936, 1), true);
+    w.execute(&AiCommand::Act {
+        polity: 1,
+        command: PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+            by: 1,
+            to: 4,
+            terms: vec![Term::Embassy {
+                side: Side::Proposer,
+            }],
+            counters: None,
+        }),
+    })
+    .unwrap();
+    let id = *w.diplomacy().proposals().keys().last().unwrap();
+    let date = SimDate::new(1936, 1, 1).unwrap();
+    let bytes = SaveFile::write(&Simulation::<AiDomain>::new(0, date, w));
+    let mut raw = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_ai_load(KOD_ABI_VERSION, bytes.as_ptr(), bytes.len(), &mut raw) },
+        KodStatus::Ok
+    );
+    let ai = Ai(raw);
+    let v = ai.view(1);
+    assert!(
+        v.contains(&format!(
+            r#"{{"id":{id},"from":1,"to":4,"kind":"other","recognition":false}}"#
+        )),
+        "{v}"
+    );
+}

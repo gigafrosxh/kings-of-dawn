@@ -1121,3 +1121,55 @@ fn an_offer_made_possible_this_turn_is_accepted() {
         .count();
     assert_eq!(accepted, 2, "{mine:?}");
 }
+
+#[test]
+fn a_waiting_offer_is_taken_up_once_possible() {
+    // #354: the higher-valued accreditation needs the relations accepted
+    // later in the same turn; it waits and is accepted after them.
+    let mut w = seed_world(2, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness: 0,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 2,
+    })
+    .unwrap();
+    for terms in [
+        vec![Term::EstablishRelations],
+        vec![
+            Term::Embassy {
+                side: Side::Proposer,
+            },
+            Term::Recognize {
+                side: Side::Proposer,
+            },
+        ],
+    ] {
+        w.execute(&act(
+            1,
+            PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+                by: 1,
+                to: 2,
+                terms,
+                counters: None,
+            }),
+        ))
+        .unwrap();
+    }
+    advance(&mut w, 1);
+    let mine: Vec<_> = w.log().iter().filter(|d| d.polity == 2).collect();
+    let accepted = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1 && p.to == 2 && p.status == ProposalStatus::Accepted)
+        .count();
+    assert_eq!(accepted, 2, "{mine:?}");
+}

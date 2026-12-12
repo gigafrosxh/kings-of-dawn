@@ -54,7 +54,7 @@ struct FKodAiOffer
 	bool bTrade = false;
 	/** The offer also asks for recognition (#329). */
 	bool bRecognition = false;
-	/** The offer establishes relations (else, without trade, it only asks for recognition, #331). */
+	/** The offer establishes relations (else, without trade, it asks for recognition, #331, or only for accreditations or claim waivers, #355). */
 	bool bRelations = false;
 };
 

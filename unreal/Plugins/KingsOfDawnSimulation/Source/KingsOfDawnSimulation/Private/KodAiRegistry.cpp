@@ -265,7 +265,7 @@ FKodAiView FKodAiRegistry::View(uint32 Polity) const
 				&& P->TryGetBoolField(TEXT("recognition"), O.bRecognition);
 			O.bTrade = Kind == TEXT("trade");
 			O.bRelations = Kind == TEXT("relations");
-			bOk &= O.bTrade || O.bRelations || Kind == TEXT("recognition");
+			bOk &= O.bTrade || O.bRelations || Kind == TEXT("recognition") || Kind == TEXT("other");
 			Out.Offers.Add(O);
 		}
 	}
