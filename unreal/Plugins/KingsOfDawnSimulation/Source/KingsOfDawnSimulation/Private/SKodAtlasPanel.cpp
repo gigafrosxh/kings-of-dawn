@@ -506,8 +506,18 @@ SKodAtlasPanel::~SKodAtlasPanel()
 	}
 }
 
-FReply SKodAtlasPanel::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
+bool SKodAtlasPanel::IsTextInput(const TSharedPtr<SWidget>& Focused)
 {
+	return Focused.IsValid() && Focused->GetType().ToString().Contains(TEXT("EditableText"));
+}
+
+FReply SKodAtlasPanel::OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
+{
+	// Text fields keep their keys (Space, numpad, Ctrl+F) while they have the focus (#385).
+	if (CaptureAction == 255 && FSlateApplication::IsInitialized() && IsTextInput(FSlateApplication::Get().GetKeyboardFocusedWidget()))
+	{
+		return FReply::Unhandled();
+	}
 	// F-42: rebinding takes the next key; otherwise the player's shortcuts come first.
 	if (FKodUxRegistry* Ux = ViewModel.IsValid() ? ViewModel->GetUxRegistry() : nullptr)
 	{
@@ -536,6 +546,11 @@ FReply SKodAtlasPanel::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Eve
 			return FReply::Handled();
 		}
 	}
+	return SCompoundWidget::OnPreviewKeyDown(Geometry, Event);
+}
+
+FReply SKodAtlasPanel::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
+{
 	const int32 Step = Event.IsShiftDown() ? 100 : (Event.IsControlDown() ? 10 : 1);
 	if (Event.GetKey() == EKeys::Left)
 	{

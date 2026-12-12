@@ -205,6 +205,10 @@ public:
 	virtual ~SKodAtlasPanel() override;
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+	/** F-42 shortcuts run before the focused child (a focused button would take Space/Enter, #384), not while typing (#385). */
+	virtual FReply OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+	/** True for a text input with keyboard focus: shortcuts leave its keys alone (#385). */
+	static bool IsTextInput(const TSharedPtr<SWidget>& Focused);
 
 	/** Visible detail lines, for tests: Referenzjahr, Datensatz, Ebene, Abdeckung, Staaten. */
 	TArray<FText> GetDetailTexts() const;
