@@ -1106,11 +1106,7 @@ impl AiWorld {
                 .last_offer
                 .get(q)
                 .is_none_or(|at| months_between(*at, self.period) >= REOFFER_MONTHS);
-            // An offer that includes the agent's own recognition replaces
-            // a separate recognition in the same turn; otherwise the
-            // recognition would make the offer unacceptable (#333).
-            let offers_relations = !o.relations && waited;
-            if offers_relations {
+            if !o.relations && waited {
                 let mut terms = vec![Term::EstablishRelations];
                 if !o.recognizes {
                     terms.push(Term::Recognize {
@@ -1163,7 +1159,7 @@ impl AiWorld {
                     })],
                 });
             }
-            if o.recognized_by && !o.recognizes && o.opinion >= 0 && !offers_relations {
+            if o.recognized_by && !o.recognizes && o.opinion >= 0 {
                 candidates.push(Candidate {
                     action: ActionKind::Recognize,
                     target: *q,

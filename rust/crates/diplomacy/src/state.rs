@@ -451,8 +451,11 @@ impl DiplomacyState {
             match *term {
                 Term::Recognize { side } => {
                     let (x, y) = sides(side);
+                    // A recognition granted meanwhile (e.g. unilaterally
+                    // after the offer was made) is already fulfilled: the
+                    // offer stays acceptable (#333, #336).
                     if !self.recognitions.insert((x, y)) {
-                        return Err(conflict("already recognized"));
+                        continue;
                     }
                     events.push(DiplomacyEvent::RecognitionChanged {
                         by: x,
