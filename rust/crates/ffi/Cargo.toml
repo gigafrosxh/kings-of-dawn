@@ -31,6 +31,7 @@ kod-polity = { path = "../polity" }
 kod-population = { path = "../population" }
 kod-scenario = { path = "../scenario" }
 kod-settlement = { path = "../settlement" }
+kod-stats = { path = "../stats" }
 kod-symbol = { path = "../symbol" }
 kod-ux = { path = "../ux" }
 

@@ -1,0 +1,14 @@
+[package]
+name = "kod-stats"
+version = "0.1.0"
+description = "F-38 statistics: metrics, time series, rankings and CSV export from domain data."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
+kod-ai = { path = "../ai" }
+kod-budget = { path = "../budget" }
+kod-market = { path = "../market" }
+kod-population = { path = "../population" }

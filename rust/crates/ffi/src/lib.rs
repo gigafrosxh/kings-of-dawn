@@ -37,6 +37,7 @@ pub mod polity;
 pub mod population;
 pub mod scenario;
 pub mod settlement;
+pub mod stats;
 pub mod symbol;
 pub mod ux;
 

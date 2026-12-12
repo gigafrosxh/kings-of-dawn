@@ -251,6 +251,11 @@ typedef struct KodSettlement KodSettlement;
 typedef struct KodSim KodSim;
 
 /**
+ * Opaque handle of the statistics.
+ */
+typedef struct KodStats KodStats;
+
+/**
  * Opaque symbol-registry handle.
  */
 typedef struct KodSymbol KodSymbol;
@@ -4593,6 +4598,129 @@ enum KodStatus kod_settlement_load(uint32_t abi_version,
                                    const uint8_t *data,
                                    size_t len,
                                    struct KodSettlement **out);
+
+/**
+ * Creates empty statistics.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_stats_create(uint32_t abi_version, struct KodStats **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_stats_destroy(struct KodStats *h);
+
+/**
+ * Records one month from the domain handles (each null or live): the game
+ * world (`kod_game_*`), the population and the markets. The month must
+ * follow the last sampled one (otherwise code 4).
+ *
+ * # Safety
+ * `h` live handle; the domain handles null or live and not used
+ * concurrently; `out_code` null or valid.
+ */
+enum KodStatus kod_stats_sample(struct KodStats *h,
+                                struct KodAi *game,
+                                struct KodPopulation *population,
+                                struct KodMarket *market,
+                                int32_t year,
+                                uint8_t month,
+                                uint32_t *out_code);
+
+/**
+ * Sets the comparison states (at most 5, unique, sampled before).
+ *
+ * # Safety
+ * `h` live handle; `polities` valid for `len`; `out_code` null or valid.
+ */
+enum KodStatus kod_stats_set_comparison(struct KodStats *h,
+                                        const uint32_t *polities,
+                                        size_t len,
+                                        uint32_t *out_code);
+
+/**
+ * Forgets all series (new game).
+ *
+ * # Safety
+ * `h` live handle.
+ */
+enum KodStatus kod_stats_clear(struct KodStats *h);
+
+/**
+ * JSON of all sampled months, states, the comparison and every metric of
+ * one state in a view (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_stats_view_json(struct KodStats *h,
+                                   uint32_t polity,
+                                   uint8_t view_tag,
+                                   uint8_t *buf,
+                                   size_t cap,
+                                   size_t *out_len);
+
+/**
+ * JSON ranking `[{"polity":1,"value":…}]` of a metric in a month, best
+ * first, unknown values (`null`) last (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_stats_ranking_json(struct KodStats *h,
+                                      uint8_t metric_tag,
+                                      uint8_t view_tag,
+                                      int32_t year,
+                                      uint8_t month,
+                                      uint8_t *buf,
+                                      size_t cap,
+                                      size_t *out_len);
+
+/**
+ * CSV export (`period,polity,metric,view,value`; unknown = empty field) of
+ * states and metrics over a month range (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `polities`/`metrics` valid for their lengths; `buf`
+ * null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_stats_export_csv(struct KodStats *h,
+                                    const uint32_t *polities,
+                                    size_t polities_len,
+                                    const uint8_t *metrics,
+                                    size_t metrics_len,
+                                    uint8_t view_tag,
+                                    int32_t from_year,
+                                    uint8_t from_month,
+                                    int32_t to_year,
+                                    uint8_t to_month,
+                                    uint8_t *buf,
+                                    size_t cap,
+                                    size_t *out_len);
+
+/**
+ * Writes the state (schema `kod.stats` 1, checksummed save file).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_stats_save(struct KodStats *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a state written by `kod_stats_save` (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_stats_load(uint32_t abi_version,
+                              const uint8_t *data,
+                              size_t len,
+                              struct KodStats **out);
 
 /**
  * Creates an empty registry.
