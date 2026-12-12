@@ -1513,3 +1513,41 @@ fn an_own_offer_follows_the_priority_now() {
         "{mine:?}"
     );
 }
+
+#[test]
+fn a_planned_recognition_needs_a_good_opinion_still() {
+    // #373: refusing the trade offer lowers the opinion below zero; the
+    // recognition planned before it is no longer returned this turn.
+    let mut w = seed_world(2, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetControl {
+        polity: 2,
+        control: Control::Player,
+    })
+    .unwrap();
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+            by: 1,
+            target: 2,
+            recognized: true,
+        }),
+    ))
+    .unwrap();
+    advance(&mut w, 10);
+    assert_eq!(w.diplomacy().pair(2, 1).relation.opinion, 0);
+    offer(&mut w, vec![Term::TradeAgreement]);
+    w.execute(&AiCommand::SetControl {
+        polity: 2,
+        control: Control::Ai,
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 2,
+    })
+    .unwrap();
+    advance(&mut w, 1);
+    let mine: Vec<_> = w.log().iter().filter(|d| d.polity == 2).collect();
+    assert!(w.diplomacy().pair(2, 1).relation.opinion < 0, "{mine:?}");
+    assert!(!w.diplomacy().recognizes(2, 1), "{mine:?}");
+}

@@ -838,6 +838,16 @@ impl AiWorld {
         ) {
             if let Some(k) = self.knowledge.get(&polity) {
                 c.score.priority = k.priorities[c.score.goal.index()];
+                // The conditions it was planned under must still hold; else
+                // it drops out (#373).
+                let holds = k.observed.get(&c.target).is_some_and(|o| match c.action {
+                    ActionKind::Recognize => !o.recognizes && o.opinion >= 0,
+                    ActionKind::OfferRelations => !o.relations,
+                    _ => o.relations && o.treaty_possible && !o.trade_agreement,
+                });
+                if !holds {
+                    c.score.priority = 0;
+                }
             }
             return;
         }
