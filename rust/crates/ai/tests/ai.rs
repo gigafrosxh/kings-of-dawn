@@ -1173,3 +1173,60 @@ fn a_waiting_offer_is_taken_up_once_possible() {
         .count();
     assert_eq!(accepted, 2, "{mine:?}");
 }
+
+#[test]
+fn an_offer_fulfilled_meanwhile_uses_no_decision() {
+    // #357: the first offer grants the recognition; the second, asking only
+    // for it, uses no decision, the accreditation is accepted instead.
+    let mut w = seed_world(2, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness: 0,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 2,
+    })
+    .unwrap();
+    let ours = Term::Recognize {
+        side: Side::Proposer,
+    };
+    for terms in [
+        vec![Term::EstablishRelations, ours],
+        vec![ours],
+        vec![Term::Embassy {
+            side: Side::Proposer,
+        }],
+    ] {
+        w.execute(&act(
+            1,
+            PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+                by: 1,
+                to: 2,
+                terms,
+                counters: None,
+            }),
+        ))
+        .unwrap();
+    }
+    advance(&mut w, 1);
+    let mine: Vec<_> = w.log().iter().filter(|d| d.polity == 2).collect();
+    let accepted: Vec<_> = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1 && p.to == 2 && p.status == ProposalStatus::Accepted)
+        .map(|p| p.terms.clone())
+        .collect();
+    assert!(
+        accepted.contains(&vec![Term::Embassy {
+            side: Side::Proposer
+        }]),
+        "{accepted:?} {mine:?}"
+    );
+}
