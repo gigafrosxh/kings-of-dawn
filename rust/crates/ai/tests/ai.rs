@@ -1422,3 +1422,48 @@ fn the_explanation_shows_the_value_judged_now() {
     assert_eq!(answers.len(), 2, "{answers:?}");
     assert_eq!(answers[1].score.fit, 52, "{answers:?}");
 }
+
+#[test]
+fn the_ranking_follows_the_judgement_now() {
+    // #368: after the first offer the accreditation for the AI is worth more
+    // than the other one; it gets the last decision.
+    let mut w = ai_setup(0);
+    let theirs = Term::Recognize {
+        side: Side::Proposer,
+    };
+    let ours = Term::Recognize {
+        side: Side::Addressee,
+    };
+    offer(&mut w, vec![Term::EstablishRelations, theirs, ours]);
+    offer(
+        &mut w,
+        vec![
+            Term::Embassy {
+                side: Side::Proposer,
+            },
+            theirs,
+        ],
+    );
+    offer(
+        &mut w,
+        vec![Term::Embassy {
+            side: Side::Addressee,
+        }],
+    );
+    advance(&mut w, 1);
+    let statuses: Vec<_> = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1)
+        .map(|p| p.status)
+        .collect();
+    assert_eq!(
+        statuses,
+        vec![
+            ProposalStatus::Accepted,
+            ProposalStatus::Open,
+            ProposalStatus::Accepted
+        ]
+    );
+}
