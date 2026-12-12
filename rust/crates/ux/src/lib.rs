@@ -452,8 +452,14 @@ impl UxState {
         let mut events = Vec::new();
         match c {
             UxCommand::Apply(p) => {
+                // #387: switching the finished tutorial back on starts it again.
+                let restart = p.tutorial && !self.prefs.tutorial && self.current_step().is_none();
                 self.prefs = p.clone();
                 events.push(UxEvent::PreferencesChanged);
+                if restart {
+                    self.done.clear();
+                    events.push(UxEvent::TutorialRestarted);
+                }
             }
             UxCommand::Bind(action, chord) => {
                 self.shortcuts.insert(*action, chord.clone());

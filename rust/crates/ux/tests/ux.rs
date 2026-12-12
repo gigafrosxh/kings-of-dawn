@@ -127,6 +127,23 @@ fn the_tutorial_runs_in_order() {
         vec![UxEvent::TutorialFinished]
     );
     assert_eq!(s.current_step(), None);
+    // #387: switching the finished tutorial on again restarts it; switching off keeps progress.
+    let mut on = s.prefs.clone();
+    on.tutorial = true;
+    assert_eq!(
+        run(&mut s, UxCommand::Apply(on.clone())).unwrap(),
+        vec![UxEvent::PreferencesChanged, UxEvent::TutorialRestarted]
+    );
+    assert_eq!(s.current_step(), Some(Step::Map));
+    run(&mut s, UxCommand::CompleteStep(Step::Map)).unwrap();
+    let mut off = s.prefs.clone();
+    off.tutorial = false;
+    run(&mut s, UxCommand::Apply(off)).unwrap();
+    assert_eq!(
+        run(&mut s, UxCommand::Apply(on)).unwrap(),
+        vec![UxEvent::PreferencesChanged]
+    );
+    assert_eq!(s.current_step(), Some(Step::Time));
     s.check().unwrap();
 }
 
