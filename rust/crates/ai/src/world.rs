@@ -1099,6 +1099,26 @@ impl AiWorld {
             .map(|p| if p.from == polity { p.to } else { p.from })
             .collect();
         for (q, o) in &k.observed {
+            // Returning a recognition does not wait for an open offer: the
+            // offer stays acceptable (#336, #339).
+            if o.recognized_by && !o.recognizes && o.opinion >= 0 {
+                candidates.push(Candidate {
+                    action: ActionKind::Recognize,
+                    target: *q,
+                    flag: true,
+                    score: UtilityScore {
+                        goal: Goal::Recognition,
+                        priority: k.priorities[Goal::Recognition.index()],
+                        fit: 60,
+                        cost: 0,
+                    },
+                    commands: vec![PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+                        by: polity,
+                        target: *q,
+                        recognized: true,
+                    })],
+                });
+            }
             if pending.contains(q) {
                 continue;
             }
@@ -1156,24 +1176,6 @@ impl AiWorld {
                         to: *q,
                         terms: vec![Term::TradeAgreement],
                         counters: None,
-                    })],
-                });
-            }
-            if o.recognized_by && !o.recognizes && o.opinion >= 0 {
-                candidates.push(Candidate {
-                    action: ActionKind::Recognize,
-                    target: *q,
-                    flag: true,
-                    score: UtilityScore {
-                        goal: Goal::Recognition,
-                        priority: k.priorities[Goal::Recognition.index()],
-                        fit: 60,
-                        cost: 0,
-                    },
-                    commands: vec![PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
-                        by: polity,
-                        target: *q,
-                        recognized: true,
                     })],
                 });
             }
