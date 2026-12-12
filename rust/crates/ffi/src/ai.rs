@@ -607,14 +607,17 @@ pub fn view_json(world: &AiWorld, polity: PolityRef) -> String {
                 o.push(',');
             }
             // Whether the offer asks for recognition (#329); without trade or
-            // relations it is a recognition offer (#331).
+            // relations it is a recognition offer (#331), without any of the
+            // three only accreditations or claim waivers ("other", #355).
             let recognition = p.terms.iter().any(|t| matches!(t, Term::Recognize { .. }));
             let kind = if p.terms.contains(&Term::TradeAgreement) {
                 "trade"
             } else if p.terms.contains(&Term::EstablishRelations) {
                 "relations"
-            } else {
+            } else if recognition {
                 "recognition"
+            } else {
+                "other"
             };
             let _ = write!(
                 o,

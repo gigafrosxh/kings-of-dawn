@@ -7,7 +7,7 @@ Diese Datei ist die maßgebliche Prozess- und Versionsvorgabe für Menschen, Cod
 - Genau ein neues Feature-Modul je Version: v0.1.0 bis v0.19.0, dann **v1.0.0** (F-39, erste wirklich spielbare Version), danach die Minor-Versionen v1.1.0 bis v1.21.0 und als letzte Version im Plan **v2.0.0** (F-41). Versionsnummern sind numerisch, nicht lexikografisch zu sortieren. (Entscheidung des Eigentümers vom 10.12.2026; bis dahin hießen v1.0.0–v1.21.0 v0.20.0–v0.41.0 und v2.0.0 v0.42.0.)
 - Ein nativer GitHub-Milestone `vX.N` umfasst das Feature, seine erste Veröffentlichung und sämtliche anschließenden Patches bis zur Stabilisierung.
 - `vX.N.0` ist das Feature-Release. `vX.N.1` bis `vX.N.5` sind die fünf festen Prioritäts-Patches. Danach folgen bei Bedarf `vX.N.6`, `vX.N.7` usw. Keine neue Feature-Entwicklung während der Stabilisierung.
-- **Major-Versionen (v1.0.0, v2.0.0) als Release Candidates** (Entscheidung des Eigentümers vom 11.12.2026): Das Feature-Release erscheint als GitHub-Pre-Release `vX.0.0-rc.1`; jeder Patch danach als `vX.0.0-rc.2`, `vX.0.0-rc.3` usw. statt `vX.0.1`. Die Patch-Stufen und Prioritäten gelten unverändert: rc.2 entspricht `.1` (P0), rc.3 `.2` (P1) usw.; leere Stufen werden übersprungen. Ist der letzte Release Candidate getestet und ohne bekannte offene Bugs, wird derselbe Stand als finales `vX.0.0` veröffentlicht (kein neuer Code, nur Version und Tag). Minor-Versionen (v1.1.0 usw.) erhalten weiter normale Patches `v1.1.1`, `v1.1.2` usw.
+- **Major-Versionen (v1.0.0, v2.0.0) als Release Candidates** (Entscheidung des Eigentümers vom 11.12.2026): Das Feature-Release erscheint als GitHub-Pre-Release `vX.0.0-rc.1`; jeder Patch danach als `vX.0.0-rc.2`, `vX.0.0-rc.3` usw. statt `vX.0.1`. Die Patch-Regeln aus Abschnitt 3 gelten unverändert; jeder Patch ist der nächste Release Candidate (rc.2 entspricht `.1`, rc.3 `.2` usw.). Ist der letzte Release Candidate getestet und ohne bekannte offene Bugs, wird derselbe Stand als finales `vX.0.0` veröffentlicht (kein neuer Code, nur Version und Tag). Minor-Versionen (v1.1.0 usw.) erhalten weiter normale Patches `v1.1.1`, `v1.1.2` usw.
 - Die technischen Grundlagen #1 und #6–#10 sind Voraussetzungen der ersten Version; kein zusätzliches Feature und keine zusätzliche Minor-Version. Die alten Tracking-Issues #2–#5 bleiben als historische Übersicht erhalten.
 - Jedes Release erhält einen eindeutigen Git-Tag, Release Notes und einen reproduzierbaren Build. Eine Veröffentlichung ist keine Freigabe für das nächste Feature.
 
@@ -17,9 +17,9 @@ Diese Datei ist die maßgebliche Prozess- und Versionsvorgabe für Menschen, Cod
 2. Release `v0.1.0` veröffentlichen.
 3. Den veröffentlichten Build testen: Feature, betroffene Schnittstellen und Regressionen bereits stabilisierter Features.
 4. Für jeden reproduzierbaren neu gefundenen Fehler ein GitHub-Issue erstellen (Label `bug`, genau eines von `P0`–`P4`, Milestone `v0.1`, betroffene Version und geplante Fix-Version). Duplikate verknüpfen statt erneut anlegen.
-5. Bugs aus dem initialen Release-Test nach Priorität in den fünf vorgesehenen Patches abarbeiten.
-6. Nach jedem Patch-Release den veröffentlichten Build erneut testen, einschließlich der korrigierten Fehler und Regressionen. Neu entdeckte Bugs oder fehlgeschlagene Fixes werden sofort als Issues erfasst bzw. wieder geöffnet und im **direkt nächsten Patch** abgearbeitet, unabhängig von ihrer Priorität. Die ursprünglich für diesen Patch vorgesehenen Bugs bleiben ebenfalls Bestandteil des Patch-Umfangs.
-7. Nach dem P4-Patch v0.1.5 alle verbleibenden und neu gefundenen Bugs in v0.1.6 beheben, unabhängig von der Priorität. Wieder veröffentlichen, testen und neue Issues erfassen. Das für v0.1.7, v0.1.8 usw. wiederholen, bis die Abnahme erfolgreich ist.
+5. Bugs aus dem initialen Release-Test nach Priorität abarbeiten: P0 zuerst als `.1`, dann P1 usw. (Reihenfolge siehe Abschnitt 3).
+6. Nach jedem Patch-Release den veröffentlichten Build erneut testen, einschließlich der korrigierten Fehler und Regressionen. Neu entdeckte Bugs oder fehlgeschlagene Fixes werden sofort als Issues erfasst bzw. wieder geöffnet (weiterhin mit P0–P4 gekennzeichnet) und **alle gemeinsam im direkt nächsten Patch** behoben, unabhängig von ihrer Priorität (Entscheidung des Eigentümers vom 12.12.2026). Dann wieder testen und neue Bugs wieder gesammelt in den nächsten Patch, bis ein Test nichts Neues findet. Erst dann geht es mit der nächsten Prioritätsstufe der ursprünglichen Liste aus dem initialen Test weiter.
+7. Sind die ursprüngliche Liste abgearbeitet und alle neu gefundenen Bugs behoben, ist die Stabilisierung abgeschlossen, sobald ein Test des letzten Patches keine neuen Bugs findet.
 8. Erst nach einem vollständig bestandenen Testlauf ohne neue gefundene Fehler und ohne offene bestätigte Bug-Issues in dieser Version sowie erfüllter Feature-Abnahme den Feature-Issue und Milestone schließen. Erst dann Entwicklung von v0.2.0 beginnen.
 
 ## 3. Patch-Zuordnung
@@ -27,14 +27,12 @@ Diese Datei ist die maßgebliche Prozess- und Versionsvorgabe für Menschen, Cod
 | Release | Pflichtumfang |
 |---|---|
 | vX.N.0 | Ein neues Feature |
-| vX.N.1 | P0 aus dem initialen Test |
-| vX.N.2 | P1 aus dem initialen Test + sämtliche neuen Bugs aus .1 |
-| vX.N.3 | P2 aus dem initialen Test + sämtliche neuen Bugs aus .2 |
-| vX.N.4 | P3 aus dem initialen Test + sämtliche neuen Bugs aus .3 |
-| vX.N.5 | P4 aus dem initialen Test + sämtliche neuen Bugs aus .4 |
-| vX.N.6 und höher | Alle noch offenen und neu gefundenen Bugs, unabhängig von P0–P4 |
+| nächster Patch | Die höchste noch offene Prioritätsstufe der ursprünglichen Liste aus dem initialen Test (P0 zuerst, leere Stufen werden übersprungen) |
+| danach | Findet der Test eines Patches neue Bugs, kommen sie **alle** in den nächsten Patch (Kennzeichnung P0–P4 bleibt). Das wiederholt sich, bis ein Test nichts Neues findet; erst dann folgt die nächste Stufe der ursprünglichen Liste. |
 
-Die fünf Patch-Stufen werden auch bei leeren Prioritätsgruppen durchlaufen: ein unveränderter, verifizierter Build darf veröffentlicht werden; keine künstlichen Codeänderungen oder erfundenen Bugs. Vorhandene Bugs dürfen bei dringendem Bedarf früher behoben werden; der nächste reguläre Patch darf P0/P1 aus neuen Tests nicht auf eine spätere Stufe verschieben. Fehlgeschlagene Tests ohne reproduzierbaren Befund werden dokumentiert und erneut geprüft, nicht ignoriert. Keine neuen Features in Patch-Releases. Kein behaupteter absoluter Bugfreiheitsbeweis: Freigabe bedeutet null bekannte offene bestätigte Bugs und bestandener dokumentierter Testumfang.
+Beispiel: `.1` = P0 aus dem initialen Test → Test findet neue P1-, P2- und P3-Bugs → alle in `.2` → Test → neue Bugs alle in `.3` → Test ohne neue Bugs → `.4` = ursprüngliche P1 → usw. Patch-Nummern laufen ohne Lücken; ein unveränderter Build für eine leere Stufe wird nicht veröffentlicht.
+
+Keine künstlichen Codeänderungen oder erfundenen Bugs. Vorhandene Bugs dürfen bei dringendem Bedarf früher behoben werden; Fehlgeschlagene Tests ohne reproduzierbaren Befund werden dokumentiert und erneut geprüft, nicht ignoriert. Keine neuen Features in Patch-Releases. Kein behaupteter absoluter Bugfreiheitsbeweis: Freigabe bedeutet null bekannte offene bestätigte Bugs und bestandener dokumentierter Testumfang.
 
 ## 4. Bug-Prioritäten (GitHub-Labels)
 
@@ -72,7 +70,7 @@ Abnahmekriterium / Regressionstest:
 - [ ] Rust-Unit-/Integrations-/Replay-Tests und relevante Unreal-Automation-/UI-Tests bestanden.
 - [ ] Manuelle Prüfung des veröffentlichten Builds und Regressionstests dokumentiert.
 - [ ] Alle gefundenen Fehler erfasst, behoben und im veröffentlichten Patch nachgetestet.
-- [ ] Mindestens .5 veröffentlicht und getestet; falls notwendig weitere Patches veröffentlicht und getestet.
+- [ ] Alle Prioritätsstufen der ursprünglichen Liste und alle danach gefundenen Bugs in veröffentlichten Patches behoben und getestet; der letzte Test fand nichts Neues.
 - [ ] Keine offenen bestätigten Bugs in diesem Versions-Milestone; letzter Testlauf ohne neue Befunde.
 - [ ] Feature-Issue und Versions-Milestone geschlossen; erst jetzt nächstes Feature freigeben.
 

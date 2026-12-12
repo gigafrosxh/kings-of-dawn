@@ -890,6 +890,9 @@ impl AiWorld {
                 .then(a.target.cmp(&b.target))
         });
         let mut left = budget;
+        // Candidates not possible (yet) wait; each executed decision may make
+        // one of them possible, e.g. an accreditation after relations (#354).
+        let mut waiting: Vec<Candidate> = Vec::new();
         for c in candidates {
             if left == 0 {
                 break;
@@ -898,10 +901,19 @@ impl AiWorld {
             // recognition granted by accepting an offer) is dropped and uses
             // no decision (#346).
             if self.fulfilled(&c) {
+                waiting.push(c);
                 continue;
             }
             left -= 1;
             self.carry_out(polity, c, events);
+            while left > 0 {
+                let Some(i) = waiting.iter().position(|w| !self.fulfilled(w)) else {
+                    break;
+                };
+                left -= 1;
+                let w = waiting.remove(i);
+                self.carry_out(polity, w, events);
+            }
         }
     }
 

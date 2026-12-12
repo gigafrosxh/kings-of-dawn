@@ -7047,6 +7047,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildAiPanel()
 				Offers->AddSlot().AutoHeight().Padding(4.f, 2.f)
 				[Note(FText::Format(LOCTEXT("AiOffer", "Angebot {0} von {1}: {2}"), FText::AsNumber(Id), KodAiName(O.From),
 					O.bTrade ? LOCTEXT("AiOfferTrade", "Handelsabkommen")
+					: !O.bRelations && !O.bRecognition ? LOCTEXT("AiOfferOther", "Botschaft oder Anspruchsverzicht")
 					: !O.bRelations ? LOCTEXT("AiOfferRecognition", "Anerkennung")
 					: O.bRecognition ? LOCTEXT("AiOfferRelations", "Beziehungen und Anerkennung") : LOCTEXT("AiOfferRelationsOnly", "Beziehungen")))];
 				const TSharedRef<SUniformGridPanel> Answer = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
