@@ -1,6 +1,7 @@
 #include "SKodAtlasPanel.h"
 
 #include "KodAtlasColors.h"
+#include "KodColorModes.h"
 #include "KodAtlasViewModel.h"
 #include "KodConstitutionRegistry.h"
 #include "KodAdministrationRegistry.h"
@@ -86,7 +87,7 @@ bool SKodAtlasMap::UpdateDetailNow()
 	}
 	const FVector2D Extent = Span(LastSize, Zoom);
 	const FKodAtlasWindow Win = FKodAtlasViewModel::DetailWindow(Center.X - Extent.X * 0.5, Center.Y - Extent.Y * 0.5,
-		Extent.X, Extent.Y, FMath::CeilToInt32(LastSize.X * LastScale));
+		Extent.X, Extent.Y, FMath::CeilToInt32(LastSize.X * LastScale * KodColorModes::DetailScale(KodColorModes::MapDetail)));
 	TArray<FColor> Pixels;
 	if (Win.Width == 0 || !VM->RenderDetail(Win, Pixels))
 	{
@@ -507,6 +508,34 @@ SKodAtlasPanel::~SKodAtlasPanel()
 
 FReply SKodAtlasPanel::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
+	// F-42: rebinding takes the next key; otherwise the player's shortcuts come first.
+	if (FKodUxRegistry* Ux = ViewModel.IsValid() ? ViewModel->GetUxRegistry() : nullptr)
+	{
+		if (CaptureAction != 255)
+		{
+			if (Event.GetKey().IsModifierKey())
+			{
+				return FReply::Handled();
+			}
+			const uint8 Action = CaptureAction;
+			CaptureAction = 255;
+			if (Event.GetKey() != EKeys::Escape)
+			{
+				SettingsNote = Ux->Bind(Action, Event.GetKey().GetFName().ToString(), FKodUxRegistry::ModsOf(Event))
+					? FText::Format(LOCTEXT("UxBound", "{0}: {1}"), FKodUxRegistry::ActionName(Action),
+						FKodUxRegistry::ChordText(Event.GetKey().GetFName().ToString(), FKodUxRegistry::ModsOf(Event)))
+					: Ux->GetMessage();
+			}
+			Rebuild();
+			return FReply::Handled();
+		}
+		const int32 Action = Ux->ActionFor(Event);
+		if (Action >= 0)
+		{
+			RunAction(static_cast<uint8>(Action));
+			return FReply::Handled();
+		}
+	}
 	const int32 Step = Event.IsShiftDown() ? 100 : (Event.IsControlDown() ? 10 : 1);
 	if (Event.GetKey() == EKeys::Left)
 	{
@@ -521,9 +550,9 @@ FReply SKodAtlasPanel::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Eve
 	return SCompoundWidget::OnKeyDown(Geometry, Event);
 }
 
-TSharedRef<SWidget> SKodAtlasPanel::MakeButton(const FText& Label, TFunction<void()> OnClick, bool bActive, bool bEnabled) const
+TSharedRef<SWidget> SKodAtlasPanel::MakeButton(const FText& Label, TFunction<void()> OnClick, bool bActive, bool bEnabled, const FText& Tip) const
 {
-	return SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(bActive ? KodStyle::Brass : KodStyle::BrassDim).Padding(1.f)
+	return SNew(SBorder).ToolTipText(Tip).BorderImage(KodStyle::White()).BorderBackgroundColor(bActive ? KodStyle::Brass : KodStyle::BrassDim).Padding(1.f)
 	[
 		SNew(SButton)
 		.IsEnabled(bEnabled)
@@ -707,6 +736,30 @@ void SKodAtlasPanel::Rebuild()
 	if (ClockBar.IsValid())
 	{
 		ClockBar->SetContent(BuildClockBar());
+	}
+
+	// F-42: tutorial hint above every panel; command centre, notifications and settings replace the side panel.
+	if (FKodUxRegistry* Ux = VM.GetUxRegistry())
+	{
+		if (Ux->IsValid() && Ux->View().Prefs.bTutorial && Ux->View().Step >= 0)
+		{
+			Side->AddSlot().AutoHeight()[BuildTutorialHint()];
+		}
+		if (bSearch)
+		{
+			Side->AddSlot().AutoHeight()[BuildSearchPanel()];
+			return;
+		}
+		if (bNotes)
+		{
+			Side->AddSlot().AutoHeight()[BuildNotesPanel()];
+			return;
+		}
+		if (bSettings)
+		{
+			Side->AddSlot().AutoHeight()[BuildSettingsPanel()];
+			return;
+		}
 	}
 
 	// F-39: the game control panel likewise replaces the side panel (mockup F-39), in every map mode.
@@ -942,7 +995,7 @@ void SKodAtlasPanel::Rebuild()
 			[
 				SNew(SBox).WidthOverride(18.f).HeightOverride(10.f)
 				[
-					SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(FSlateColor(FLinearColor::FromSRGBColor(Color))).Padding(0.f)
+					SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(FSlateColor(FLinearColor::FromSRGBColor(KodColorModes::Adapt(Color, KodColorModes::Current)))).Padding(0.f)
 				]
 			]
 			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(5.f, 2.f)
@@ -6844,6 +6897,10 @@ namespace
 
 void SKodAtlasPanel::SetGameOpen(bool bOpen)
 {
+	if (bOpen)
+	{
+		bSettings = bNotes = bSearch = false;
+	}
 	bGamePanel = bOpen;
 	bAiPanel = bAiPanel && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
@@ -6923,6 +6980,37 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildClockBar()
 	};
 	const FKodGameView& V = Game->View();
 	const uint8 Next = V.Speed % 5 + 1;
+	// F-42: tooltips name the shortcut; command centre, notifications and settings sit next to System.
+	FKodUxRegistry* Ux = ViewModel->GetUxRegistry();
+	auto UxTip = [Ux](uint8 Action)
+	{
+		if (Ux)
+		{
+			for (const FKodUxShortcut& S : Ux->View().Shortcuts)
+			{
+				if (S.Action == Action)
+				{
+					return FText::Format(LOCTEXT("UxTip", "{0} ({1})"), FKodUxRegistry::ActionName(Action), FKodUxRegistry::ChordText(S.Key, S.Mods));
+				}
+			}
+		}
+		return FText::GetEmpty();
+	};
+	auto ClockUxSlots = [this, Ux, &UxTip]()
+	{
+		const TSharedRef<SHorizontalBox> UxRow = SNew(SHorizontalBox);
+		if (Ux && Ux->IsValid())
+		{
+			UxRow->AddSlot().AutoWidth().Padding(2.f)[MakeButton(LOCTEXT("ClockSearch", "Suche"), [this]() { SetSearchOpen(!bSearch); }, bSearch, true,
+				UxTip(FKodUxRegistry::Search))];
+			const int32 Unread = Ux->View().Unread;
+			UxRow->AddSlot().AutoWidth().Padding(2.f)[MakeButton(Unread > 0 ? FText::Format(LOCTEXT("ClockNotesN", "Meldungen ({0})"), FText::AsNumber(Unread))
+				: LOCTEXT("ClockNotes", "Meldungen"), [this]() { SetNotesOpen(!bNotes); }, bNotes)];
+			UxRow->AddSlot().AutoWidth().Padding(2.f)[MakeButton(LOCTEXT("ClockSettings", "Einstellungen"), [this]() { SetSettingsOpen(!bSettings); }, bSettings, true,
+				UxTip(FKodUxRegistry::Settings))];
+		}
+		return MoveTemp(SHorizontalBox::Slot().AutoWidth()[UxRow]);
+	};
 	// Mockup top bar: date, pause, run, faster, speed; "System" opens the game panel.
 	return SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Panel).Padding(FMargin(8.f, 4.f))
 	[
@@ -6945,7 +7033,9 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildClockBar()
 		+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[MakeButton(LOCTEXT("ClockFaster", "»"), With([Next](FKodGameRegistry& R) { R.SetSpeed(Next); }))]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6.f, 0.f)
 		[SNew(STextBlock).Font(KodStyle::Font(11, true)).ColorAndOpacity(KodStyle::Text).Text(FText::Format(LOCTEXT("ClockSpeed", "×{0}"), FText::AsNumber(V.Speed)))]
-		+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[MakeButton(LOCTEXT("ClockSystem", "System"), [this]() { SetGameOpen(!bGamePanel); }, bGamePanel)]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[MakeButton(LOCTEXT("ClockSystem", "System"), [this]() { SetGameOpen(!bGamePanel); }, bGamePanel,
+			true, UxTip(FKodUxRegistry::GameControl))]
+		+ ClockUxSlots()
 	];
 }
 

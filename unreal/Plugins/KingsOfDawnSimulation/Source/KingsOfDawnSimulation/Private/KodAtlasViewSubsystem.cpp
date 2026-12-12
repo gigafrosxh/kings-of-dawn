@@ -23,6 +23,7 @@
 #include "KodDiplomacyRegistry.h"
 #include "KodAiRegistry.h"
 #include "KodGameRegistry.h"
+#include "KodUxRegistry.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -1313,6 +1314,52 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		}();
 		IFileManager::Get().DeleteDirectory(*Dir, false, true);
 		Checks.Record(TEXT("KodGameCheck"), bPassed);
+	}
+	// F-42 (#52): the player's preferences, shortcuts, tutorial and notifications
+	// (Saved/KingsOfDawn/settings.kodux), applied before the first frame.
+	{
+		const TSharedRef<FKodUxRegistry> Ux = MakeShared<FKodUxRegistry>();
+		if (Ux->Create())
+		{
+			Ux->ApplyToApp(false);
+			ViewModel->SetUxRegistry(Ux);
+			// Messages of the registries become notifications (category switches in the settings).
+			const TWeakPtr<FKodUxRegistry> WeakUx = Ux;
+			const TWeakPtr<FKodAtlasViewModel> WeakModel = ViewModel;
+			auto Hook = [WeakUx, WeakModel](auto* Registry, uint8 Category)
+			{
+				if (!Registry)
+				{
+					return;
+				}
+				const TSharedRef<FString> Last = MakeShared<FString>();
+				Registry->OnChanged().AddLambda([WeakUx, WeakModel, Registry, Category, Last]()
+				{
+					const FString Text = Registry->GetMessage().ToString();
+					if (Text == *Last)
+					{
+						return;
+					}
+					*Last = Text;
+					const TSharedPtr<FKodUxRegistry> U = WeakUx.Pin();
+					const TSharedPtr<FKodAtlasViewModel> M = WeakModel.Pin();
+					if (U && !Text.IsEmpty())
+					{
+						const FKodGameRegistry* G = M ? M->GetGameRegistry() : nullptr;
+						const int64 Date = G && G->IsValid() ? FKodUxRegistry::EncodeDate(G->View().Year, G->View().Month, G->View().Day) : 0;
+						U->Notify(Category, FText::FromString(Text), Date);
+					}
+				});
+			};
+			Hook(ViewModel->GetGameRegistry(), 0);
+			Hook(ViewModel->GetDiplomacyRegistry(), 1);
+			Hook(ViewModel->GetMarketRegistry(), 2);
+			Hook(ViewModel->GetFirmRegistry(), 2);
+			Hook(ViewModel->GetCurrencyRegistry(), 2);
+			Hook(ViewModel->GetBudgetRegistry(), 2);
+			Hook(ViewModel->GetSettlementRegistry(), 3);
+			Hook(ViewModel->GetNetworkRegistry(), 3);
+		}
 	}
 	ViewModel->SetHighlightPolity(HighlightPolity);
 	UpdateTexture();

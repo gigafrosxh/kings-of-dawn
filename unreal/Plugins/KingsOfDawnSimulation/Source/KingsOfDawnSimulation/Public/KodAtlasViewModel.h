@@ -24,6 +24,7 @@ class FKodNetworkRegistry;
 class FKodDiplomacyRegistry;
 class FKodAiRegistry;
 class FKodGameRegistry;
+class FKodUxRegistry;
 struct FKodSettlementSeed;
 
 /** Which territory layer the map colours. */
@@ -201,6 +202,9 @@ public:
 	/** F-39 game session (#49) on the AI registry's world. */
 	void SetGameRegistry(TSharedPtr<FKodGameRegistry> Registry);
 	FKodGameRegistry* GetGameRegistry() const { return GameRegistry.Get(); }
+	/** F-42 player preferences, shortcuts, tutorial and notifications (#52). */
+	void SetUxRegistry(TSharedPtr<FKodUxRegistry> Registry);
+	FKodUxRegistry* GetUxRegistry() const { return UxRegistry.Get(); }
 	/** Settlements to found for a polity: its population regions, else its provinces. */
 	TArray<FKodSettlementSeed> SettlementSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
@@ -329,6 +333,11 @@ private:
 	FDelegateHandle AiChangedHandle;
 	TSharedPtr<FKodGameRegistry> GameRegistry;
 	FDelegateHandle GameChangedHandle;
+	TSharedPtr<FKodUxRegistry> UxRegistry;
+	FDelegateHandle UxChangedHandle;
+	/** Renders without the F-42 colour mode. */
+	void RenderMapRaw(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const;
+	bool RenderDetailRaw(const FKodAtlasWindow& Window, TArray<FColor>& OutPixels) const;
 	void AddRasterSources();
 	TArray<FKodAtlasCell> Cells;
 	FKodAtlasYear YearInfo;
