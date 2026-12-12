@@ -1486,7 +1486,10 @@ pub(crate) fn plan_budget(t: &Traits, k: &Knowledge, expected: Money, debt_servi
 pub(crate) fn offer_value(t: &Traits, o: &Observation, terms: &[Term]) -> (i32, Goal) {
     let open = i32::from(t.openness);
     let mut value = 0;
-    let mut goal = Goal::Recognition;
+    // The goal does not depend on the order of the terms (#366): a claim
+    // term makes it security, else a trade term trade growth.
+    let mut security = false;
+    let mut trade = false;
     for term in terms {
         value += match term {
             Term::EstablishRelations => 10 + open / 5,
@@ -1503,21 +1506,21 @@ pub(crate) fn offer_value(t: &Traits, o: &Observation, terms: &[Term]) -> (i32, 
                 side: Side::Addressee,
             } => 5,
             Term::TradeAgreement => {
-                goal = Goal::TradeGrowth;
+                trade = true;
                 (i32::from(o.trade_factor) - 900) / 20
             }
             Term::DropClaim {
                 side: Side::Proposer,
                 ..
             } => {
-                goal = Goal::Security;
+                security = true;
                 25
             }
             Term::DropClaim {
                 side: Side::Addressee,
                 ..
             } => {
-                goal = Goal::Security;
+                security = true;
                 -(10 + i32::from(t.ambition) / 4)
             }
         };
@@ -1525,6 +1528,13 @@ pub(crate) fn offer_value(t: &Traits, o: &Observation, terms: &[Term]) -> (i32, 
     if o.opinion < -50 {
         value -= 20;
     }
+    let goal = if security {
+        Goal::Security
+    } else if trade {
+        Goal::TradeGrowth
+    } else {
+        Goal::Recognition
+    };
     (value, goal)
 }
 
@@ -1590,6 +1600,24 @@ mod tests {
             openness: 50,
             ambition: 0,
         }
+    }
+
+    #[test]
+    fn the_order_of_terms_does_not_change_the_judgement() {
+        // #366: the same terms in any order give the same value and goal.
+        let mut w = seed_world(2, Mode::Sandbox, (1936, 1), true);
+        w.observe(2);
+        let o = w.knowledge[&2].observed[&1];
+        let trade = Term::TradeAgreement;
+        let claim = Term::DropClaim {
+            side: Side::Proposer,
+            region: 1,
+        };
+        let a = offer_value(&traits(0), &o, &[trade, claim]);
+        let b = offer_value(&traits(0), &o, &[claim, trade]);
+        assert_eq!(a, b);
+        assert_eq!(a.1, Goal::Security);
+        assert_eq!(offer_value(&traits(0), &o, &[trade]).1, Goal::TradeGrowth);
     }
 
     #[test]
