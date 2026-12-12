@@ -298,6 +298,19 @@ impl DiplomacyState {
             } => {
                 check_pair(*by, *to)?;
                 check_terms(terms)?;
+                // A recognition that already exists cannot be offered or
+                // demanded again (#338).
+                for t in terms {
+                    if let Term::Recognize { side } = *t {
+                        let (x, y) = match side {
+                            Side::Proposer => (*by, *to),
+                            Side::Addressee => (*to, *by),
+                        };
+                        if self.recognizes(x, y) {
+                            return Err(conflict("already recognized"));
+                        }
+                    }
+                }
                 if let Some(id) = counters {
                     let p = self.proposal(*id)?;
                     if p.from != *to || p.to != *by {
@@ -443,6 +456,9 @@ impl DiplomacyState {
         // then treaties.
         let mut ordered: Vec<&Term> = p.terms.iter().collect();
         ordered.sort_by_key(|t| t.rank());
+        // Only an offer that changes something earns the diplomatic bonus
+        // (#338): terms fulfilled meanwhile count as done, not as a gain.
+        let mut effective = false;
         for term in ordered {
             let sides = |side: Side| match side {
                 Side::Proposer => (p.from, p.to),
@@ -527,9 +543,12 @@ impl DiplomacyState {
                     self.change_opinion(claimant, against, 10, events);
                 }
             }
+            effective = true;
         }
-        self.change_opinion(p.from, p.to, 5, events);
-        self.change_trust(p.from, p.to, 5);
+        if effective {
+            self.change_opinion(p.from, p.to, 5, events);
+            self.change_trust(p.from, p.to, 5);
+        }
         Ok(())
     }
 
