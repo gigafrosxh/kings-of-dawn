@@ -23,6 +23,7 @@
 #include "KodDiplomacyRegistry.h"
 #include "KodAiRegistry.h"
 #include "KodGameRegistry.h"
+#include "KodStatsRegistry.h"
 #include "KodUxRegistry.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -1314,6 +1315,12 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		}();
 		IFileManager::Get().DeleteDirectory(*Dir, false, true);
 		Checks.Record(TEXT("KodGameCheck"), bPassed);
+	}
+	// F-38 (#48): statistics sampled from the game world, population and markets
+	// once per game month; saved and loaded with the game, cleared by a new game.
+	if (!ViewModel->AttachStats(MakeShared<FKodStatsRegistry>()))
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("Statistics registry could not be created: %s"), *FKodSimulationHandle::LastError());
 	}
 	// F-42 (#52): the player's preferences, shortcuts, tutorial and notifications
 	// (Saved/KingsOfDawn/settings.kodux), applied before the first frame.

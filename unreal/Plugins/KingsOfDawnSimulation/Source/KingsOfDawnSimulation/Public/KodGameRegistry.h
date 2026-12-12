@@ -124,6 +124,8 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FChanged);
 	/** Clock or settings changed (not broadcast for plain day steps). */
 	FChanged& OnChanged() { return Changed; }
+	/** A new game replaced the world (before OnChanged; F-38 statistics start over). */
+	FChanged& OnNewGame() { return NewGameStarted; }
 
 private:
 	bool Finish(int32 Status, const uint32& Code);
@@ -141,4 +143,5 @@ private:
 	double Pending = 0.0;
 	uint8 LastAutosave = 0;
 	FChanged Changed;
+	FChanged NewGameStarted;
 };

@@ -419,3 +419,18 @@ fn months_and_ratios() {
     assert_eq!(ratio(5, 1, 0), None);
     assert_eq!(ratio(i64::MAX, 10, 1), None);
 }
+
+#[test]
+fn the_seed_fixture_is_valid_and_reproducible() {
+    let s = seed_fixture();
+    s.check().unwrap();
+    assert_eq!(s.periods.len(), 14);
+    assert_eq!(s.periods[0], (1936, 1));
+    assert_eq!(s.periods[13], (1937, 2));
+    assert_eq!(s.polities.len(), 20);
+    assert_eq!(seed_fixture(), s);
+    // State 1 has world, population and market data; state 3 only the world.
+    assert!(s.raw(1, Metric::Population, (1937, 2)).is_some());
+    assert!(s.raw(3, Metric::Population, (1937, 2)).is_none());
+    assert!(s.raw(3, Metric::Gdp, (1937, 2)).is_some());
+}

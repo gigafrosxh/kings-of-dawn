@@ -791,6 +791,12 @@ void SKodAtlasPanel::Rebuild()
 			return;
 		}
 	}
+	// F-38: the statistics panel replaces the side panel (mockup f38).
+	if (bStats && VM.GetStatsRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildStatsPanel()];
+		return;
+	}
 
 	// F-39: the game control panel likewise replaces the side panel (mockup F-39), in every map mode.
 	if (bGamePanel && VM.GetGameRegistry())
@@ -6929,7 +6935,7 @@ void SKodAtlasPanel::SetGameOpen(bool bOpen)
 {
 	if (bOpen)
 	{
-		bSettings = bNotes = bSearch = false;
+		bSettings = bNotes = bSearch = bStats = false;
 	}
 	bGamePanel = bOpen;
 	bAiPanel = bAiPanel && !bOpen;
@@ -7029,6 +7035,11 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildClockBar()
 	auto ClockUxSlots = [this, Ux, &UxTip]()
 	{
 		const TSharedRef<SHorizontalBox> UxRow = SNew(SHorizontalBox);
+		// F-38: statistics (mockup f38) next to search, notifications and settings.
+		if (ViewModel.IsValid() && ViewModel->GetStatsRegistry())
+		{
+			UxRow->AddSlot().AutoWidth().Padding(2.f)[MakeButton(LOCTEXT("ClockStats", "Statistiken"), [this]() { SetStatsOpen(!bStats); }, bStats)];
+		}
 		if (Ux && Ux->IsValid())
 		{
 			UxRow->AddSlot().AutoWidth().Padding(2.f)[MakeButton(LOCTEXT("ClockSearch", "Suche"), [this]() { SetSearchOpen(!bSearch); }, bSearch, true,

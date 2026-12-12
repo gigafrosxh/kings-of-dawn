@@ -21,6 +21,7 @@
 #include "KodDiplomacyRegistry.h"
 #include "KodAiRegistry.h"
 #include "KodGameRegistry.h"
+#include "KodStatsRegistry.h"
 #include "KodUxRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -269,6 +270,10 @@ bool FKodAtlasViewModel::HasEconomyData() const
 
 FKodAtlasViewModel::~FKodAtlasViewModel()
 {
+	if (StatsRegistry)
+	{
+		StatsRegistry->OnChanged().Remove(StatsChangedHandle);
+	}
 	if (UxRegistry)
 	{
 		UxRegistry->OnChanged().Remove(UxChangedHandle);
@@ -487,6 +492,61 @@ void FKodAtlasViewModel::SetUxRegistry(TSharedPtr<FKodUxRegistry> Registry)
 		UxChangedHandle = UxRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
 	}
 	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SetStatsRegistry(TSharedPtr<FKodStatsRegistry> Registry)
+{
+	if (StatsRegistry)
+	{
+		StatsRegistry->OnChanged().Remove(StatsChangedHandle);
+	}
+	StatsRegistry = MoveTemp(Registry);
+	if (StatsRegistry)
+	{
+		StatsChangedHandle = StatsRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SampleStats()
+{
+	FKodStatsRegistry* Stats = StatsRegistry.Get();
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (!Stats || !Game || !Game->IsValid())
+	{
+		return;
+	}
+	const FKodGameView& V = Game->View();
+	const FIntPoint Now(V.Year, V.Month);
+	auto Before = [](const FIntPoint& A, const FIntPoint& B) { return A.X < B.X || (A.X == B.X && A.Y < B.Y); };
+	TOptional<FIntPoint> Last = Stats->LastPeriod();
+	if (Last.IsSet() && Before(Now, Last.GetValue()))
+	{
+		Stats->Clear();
+		Last.Reset();
+	}
+	if (!Last.IsSet() || Before(Last.GetValue(), Now))
+	{
+		Stats->Sample(AiRegistry.Get(), PopulationRegistry.Get(), MarketRegistry.Get(), V.Year, V.Month);
+	}
+}
+
+bool FKodAtlasViewModel::AttachStats(TSharedPtr<FKodStatsRegistry> Registry)
+{
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (!Registry || !Game || !Registry->Create())
+	{
+		return false;
+	}
+	SetStatsRegistry(Registry);
+	// The view model owns the game and the statistics; the game's delegates end with it.
+	FKodStatsRegistry* S = Registry.Get();
+	Game->AddSaveModule({TEXT("stats"), [S](TArray<uint8>& Out) { return S->SaveState(Out); },
+		[S](const TArray<uint8>* Bytes) { return S->PrepareRestore(Bytes); }});
+	Game->OnNewGame().AddLambda([S]() { S->Clear(); });
+	Game->OnChanged().AddLambda([this]() { SampleStats(); });
+	SampleStats();
+	return true;
 }
 
 void FKodAtlasViewModel::SetCurrencyRegistry(TSharedPtr<FKodCurrencyRegistry> Registry)

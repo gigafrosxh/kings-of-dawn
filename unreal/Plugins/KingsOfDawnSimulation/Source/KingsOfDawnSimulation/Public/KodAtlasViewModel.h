@@ -25,6 +25,7 @@ class FKodDiplomacyRegistry;
 class FKodAiRegistry;
 class FKodGameRegistry;
 class FKodUxRegistry;
+class FKodStatsRegistry;
 struct FKodSettlementSeed;
 
 /** Which territory layer the map colours. */
@@ -205,6 +206,13 @@ public:
 	/** F-42 player preferences, shortcuts, tutorial and notifications (#52). */
 	void SetUxRegistry(TSharedPtr<FKodUxRegistry> Registry);
 	FKodUxRegistry* GetUxRegistry() const { return UxRegistry.Get(); }
+	/** F-38 statistics (#48), sampled once per game month. */
+	void SetStatsRegistry(TSharedPtr<FKodStatsRegistry> Registry);
+	FKodStatsRegistry* GetStatsRegistry() const { return StatsRegistry.Get(); }
+	/** Records the game's current month if it follows the last sampled one; an earlier month (other game) clears the series first. */
+	void SampleStats();
+	/** Sets the statistics and ties them to the game: save module "stats", a sample per month change, cleared by a new game. Needs the game registry. */
+	bool AttachStats(TSharedPtr<FKodStatsRegistry> Registry);
 	/** Settlements to found for a polity: its population regions, else its provinces. */
 	TArray<FKodSettlementSeed> SettlementSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
@@ -335,6 +343,8 @@ private:
 	FDelegateHandle GameChangedHandle;
 	TSharedPtr<FKodUxRegistry> UxRegistry;
 	FDelegateHandle UxChangedHandle;
+	TSharedPtr<FKodStatsRegistry> StatsRegistry;
+	FDelegateHandle StatsChangedHandle;
 	/** Renders without the F-42 colour mode. */
 	void RenderMapRaw(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const;
 	bool RenderDetailRaw(const FKodAtlasWindow& Window, TArray<FColor>& OutPixels) const;

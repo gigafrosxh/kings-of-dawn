@@ -884,6 +884,37 @@ fn market_values(m: &MarketState, p: PolityRef, period: Period) -> MarketValues 
     (index, fit(prod), fit(exp), fit(imp))
 }
 
+/// Seed fixture: fourteen months (January 1936 to February 1937) of the
+/// game world fixture (20 states) with the population and market fixtures
+/// (states 1 and 2), sampled month by month.
+pub fn seed_fixture() -> StatsState {
+    let mut world = kod_ai::seed_fixture();
+    let population = kod_population::seed_fixture();
+    let market = kod_market::seed_fixture();
+    let mut s = StatsState::new();
+    for _ in 0..14 {
+        let period = world.period();
+        let (polities, observations) = observe(
+            &Sources {
+                world: Some(&world),
+                population: Some(&population),
+                market: Some(&market),
+            },
+            period,
+        );
+        s.execute(&StatsCommand::Sample {
+            period,
+            polities,
+            observations,
+        })
+        .expect("seed sample");
+        world
+            .execute(&kod_ai::AiCommand::AdvanceMonth { period })
+            .expect("seed month");
+    }
+    s
+}
+
 /// Kernel domain.
 pub struct StatsDomain;
 
