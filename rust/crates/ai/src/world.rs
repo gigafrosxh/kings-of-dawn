@@ -772,22 +772,41 @@ impl AiWorld {
                     recognized,
                 }) => self.diplomacy.recognizes(*by, *target) == *recognized,
                 PolityCommand::Diplomacy(DiplomacyCommand::Propose { by, to, terms, .. }) => {
-                    terms.iter().all(|t| match *t {
-                        Term::Recognize {
-                            side: Side::Proposer,
-                        } => self.diplomacy.recognizes(*by, *to),
-                        Term::Recognize {
-                            side: Side::Addressee,
-                        } => self.diplomacy.recognizes(*to, *by),
-                        _ => false,
-                    })
+                    self.terms_fulfilled(*by, *to, terms)
                 }
-                // An acceptance an earlier decision made impossible (#348).
+                // An acceptance an earlier decision made impossible (#348) or
+                // pointless: all its terms are recognitions granted meanwhile
+                // (#357).
                 PolityCommand::Diplomacy(
-                    respond @ DiplomacyCommand::Respond { accept: true, .. },
-                ) => self.diplomacy.validate(respond).is_err(),
+                    respond @ DiplomacyCommand::Respond {
+                        accept: true,
+                        proposal,
+                        ..
+                    },
+                ) => {
+                    self.diplomacy.validate(respond).is_err()
+                        || self
+                            .diplomacy
+                            .proposals()
+                            .get(proposal)
+                            .is_some_and(|p| self.terms_fulfilled(p.from, p.to, &p.terms))
+                }
                 _ => false,
             })
+    }
+
+    /// True when every term of an offer from `by` to `to` is a recognition
+    /// that already exists.
+    fn terms_fulfilled(&self, by: PolityRef, to: PolityRef, terms: &[Term]) -> bool {
+        terms.iter().all(|t| match *t {
+            Term::Recognize {
+                side: Side::Proposer,
+            } => self.diplomacy.recognizes(by, to),
+            Term::Recognize {
+                side: Side::Addressee,
+            } => self.diplomacy.recognizes(to, by),
+            _ => false,
+        })
     }
 
     /// Runs the commands of a candidate through the shared path and logs it.
