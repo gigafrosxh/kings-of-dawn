@@ -431,6 +431,13 @@ bool FKodUxGuidanceTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("tutorial off"), F.Ux->View().Prefs.bTutorial);
 	TestTrue(TEXT("restart"), F.Ux->RestartTutorial());
 	TestTrue(TEXT("hint back"), KodSlateTest::HasText(P, TEXT("Tutorial 1/6 · Karte")));
+	// #387: "Tutorial: Aktiv" in the settings restarts a finished tutorial.
+	TestTrue(TEXT("skip again"), F.Ux->SkipTutorial());
+	FKodUxPrefs On = F.Ux->View().Prefs;
+	On.bTutorial = true;
+	TestTrue(TEXT("apply tutorial on"), F.Ux->Apply(On));
+	TestEqual(TEXT("restarted at the first step"), F.Ux->View().Step, 0);
+	TestTrue(TEXT("hint after apply"), KodSlateTest::HasText(P, TEXT("Tutorial 1/6 · Karte")));
 	return true;
 }
 
