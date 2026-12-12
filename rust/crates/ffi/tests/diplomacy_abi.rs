@@ -253,13 +253,14 @@ fn embassies_disputes_and_month_close() {
 
 #[test]
 fn demands_are_marked_in_the_view() {
-    // #260: only terms of the addressee.
+    // #260: only terms of the addressee (polity 4: 3 already recognizes
+    // 1, which cannot be demanded again, #338).
     let d = Dip::seed();
-    let (id, code) = d.propose(1, 3, &[(4, 1, 7), (0, 1, 0)], 0);
+    let (id, code) = d.propose(1, 4, &[(4, 1, 7), (0, 1, 0)], 0);
     assert_eq!(code, 0);
     let v = d.view(1);
     assert!(
-        v.contains(&format!(r#""id":{id},"from":1,"to":3,"negotiation":{id},"counters":0,"created":[1936,1],"status":"open","demand":true"#)),
+        v.contains(&format!(r#""id":{id},"from":1,"to":4,"negotiation":{id},"counters":0,"created":[1936,1],"status":"open","demand":true"#)),
         "{v}"
     );
 }
