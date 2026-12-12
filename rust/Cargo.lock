@@ -84,6 +84,7 @@ dependencies = [
  "kod-diplomacy",
  "kod-ffi",
  "kod-firm",
+ "kod-game",
  "kod-geography",
  "kod-legislation",
  "kod-market",
@@ -100,6 +101,15 @@ dependencies = [
 name = "kod-firm"
 version = "0.1.0"
 dependencies = [
+ "kod-core",
+]
+
+[[package]]
+name = "kod-game"
+version = "0.1.0"
+dependencies = [
+ "kod-ai",
+ "kod-budget",
  "kod-core",
 ]
 

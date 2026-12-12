@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Styling/SlateBrush.h"
+#include "Containers/Ticker.h"
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "KodAtlasViewSubsystem.generated.h"
 
@@ -35,4 +36,6 @@ private:
 	FSlateBrush MapBrush;
 	UPROPERTY() TObjectPtr<UTexture2D> MapTexture;
 	FDelegateHandle ChangedHandle;
+	/** F-39 real-time driver: lets game days pass while the clock runs. */
+	FTSTicker::FDelegateHandle GameTicker;
 };

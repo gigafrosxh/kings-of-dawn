@@ -164,7 +164,8 @@ typedef enum KodCurrencyErrorReason {
 typedef struct KodAdministration KodAdministration;
 
 /**
- * Opaque AI world handle.
+ * Opaque handle of a game session over an AI world (F-35 world, F-39
+ * clock and saves, `kod_game_*`).
  */
 typedef struct KodAi KodAi;
 
@@ -2569,6 +2570,132 @@ enum KodStatus kod_firm_load(uint32_t abi_version,
                              const uint8_t *data,
                              size_t len,
                              struct KodFirm **out);
+
+/**
+ * New game: mode (0 realism, 1 sandbox), complexity (0..=2), start date and
+ * `play` (1: the player runs state 1; 0: observer mode). Paused, speed 1,
+ * monthly autosaves.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_game_create(uint32_t abi_version,
+                               uint8_t mode,
+                               uint8_t complexity,
+                               int32_t year,
+                               uint8_t month,
+                               uint8_t day,
+                               uint8_t play,
+                               struct KodAi **out);
+
+/**
+ * Pauses (1) or resumes (0).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_game_set_paused(struct KodAi *h, uint8_t paused, uint32_t *out_code);
+
+/**
+ * Speed 1..=5.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_game_set_speed(struct KodAi *h, uint8_t speed, uint32_t *out_code);
+
+/**
+ * Lets `days` (1..=3660) pass. `out_autosave` receives the autosave slot
+ * due (1..=3) or 0.
+ *
+ * # Safety
+ * `h` live handle; `out_code`, `out_autosave` null or valid.
+ */
+enum KodStatus kod_game_advance_days(struct KodAi *h,
+                                     uint32_t days,
+                                     uint32_t *out_code,
+                                     uint8_t *out_autosave);
+
+/**
+ * Sandbox only: jumps to a later date (at most 100 years). The year is an
+ * era year: `bc` 1 = 1 BC, 0 = AD; year zero does not exist.
+ *
+ * # Safety
+ * `h` live handle; `out_code`, `out_autosave` null or valid.
+ */
+enum KodStatus kod_game_jump_to(struct KodAi *h,
+                                uint8_t bc,
+                                uint32_t era_year,
+                                uint8_t month,
+                                uint8_t day,
+                                uint32_t *out_code,
+                                uint8_t *out_autosave);
+
+/**
+ * Observer mode (`polity` 0: every state is run by the AI) or play `polity`.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_game_set_observer(struct KodAi *h, uint32_t polity, uint32_t *out_code);
+
+/**
+ * Autosave policy (0 off, 1 monthly, 2 yearly).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_game_set_autosave(struct KodAi *h, uint8_t policy, uint32_t *out_code);
+
+/**
+ * JSON view: date (with era), pause, speed, rules, autosave, player state
+ * (0 observer), logged commands, closed months, state hash, save name.
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_game_view_json(struct KodAi *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Saves the game to `path` (UTF-8) atomically under `name` (1..=64 bytes)
+ * as kind 0 manual, 1 auto or 2 fork. A fork names the current save as its
+ * parent and becomes the current save; so does a manual save.
+ *
+ * # Safety
+ * `h` live handle; `path`/`name` valid for their lengths.
+ */
+enum KodStatus kod_game_save_file(struct KodAi *h,
+                                  const uint8_t *path,
+                                  size_t path_len,
+                                  const uint8_t *name,
+                                  size_t name_len,
+                                  uint8_t kind);
+
+/**
+ * Loads and verifies a save (checksum, replay, state hash) into a new
+ * handle that continues exactly. A damaged file yields `InvalidSave`.
+ *
+ * # Safety
+ * `path` valid for `path_len`; `out` valid for writes.
+ */
+enum KodStatus kod_game_load_file(uint32_t abi_version,
+                                  const uint8_t *path,
+                                  size_t path_len,
+                                  struct KodAi **out);
+
+/**
+ * Writes the manifest of the save at `path` as JSON (name, kind, parent,
+ * date, rules, commands, hash). Checks magic, schema and checksum; a
+ * damaged file yields `InvalidSave`.
+ *
+ * # Safety
+ * `path` valid for `path_len`; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_game_read_manifest(const uint8_t *path,
+                                      size_t path_len,
+                                      uint8_t *buf,
+                                      size_t cap,
+                                      size_t *out_len);
 
 /**
  * Creates an editor on the synthetic 8 × 4 seed world (tests, UI smoke test).

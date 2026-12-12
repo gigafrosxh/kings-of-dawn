@@ -168,6 +168,12 @@ fn an_offer_skips_existing_recognitions() {
     ))
     .unwrap();
     assert!(w.diplomacy().recognizes(1, 4) && !w.diplomacy().recognizes(4, 1));
+    // A game has one player state (F-39): 4 goes back to the AI for the save.
+    w.execute(&AiCommand::SetControl {
+        polity: 4,
+        control: Control::Ai,
+    })
+    .unwrap();
     let date = SimDate::new(1936, 1, 1).unwrap();
     let bytes = SaveFile::write(&Simulation::<AiDomain>::new(0, date, w));
     let mut raw = ptr::null_mut();
@@ -179,6 +185,12 @@ fn an_offer_skips_existing_recognitions() {
     let mut code = u32::MAX;
     assert_eq!(
         unsafe { kod_ai_offer(ai.0, 1, 4, 0, &mut code) },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 0);
+    // The player switches to state 4 to answer the offer.
+    assert_eq!(
+        unsafe { kod_ai_set_control(ai.0, 4, 1, &mut code) },
         KodStatus::Ok
     );
     assert_eq!(code, 0);
@@ -240,6 +252,12 @@ fn a_pure_relations_offer_is_shown_as_such() {
     ))
     .unwrap();
     assert!(w.diplomacy().recognizes(1, 4) && w.diplomacy().recognizes(4, 1));
+    // A game has one player state (F-39).
+    w.execute(&AiCommand::SetControl {
+        polity: 4,
+        control: Control::Ai,
+    })
+    .unwrap();
     let date = SimDate::new(1936, 1, 1).unwrap();
     let bytes = SaveFile::write(&Simulation::<AiDomain>::new(0, date, w));
     let mut raw = ptr::null_mut();

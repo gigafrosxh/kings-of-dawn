@@ -27,6 +27,7 @@ pub mod constitution;
 pub mod currency;
 pub mod diplomacy;
 pub mod firm;
+pub mod game;
 pub mod geography;
 pub mod legislation;
 pub mod market;

@@ -22,6 +22,10 @@
 #include "KodNetworkRegistry.h"
 #include "KodDiplomacyRegistry.h"
 #include "KodAiRegistry.h"
+#include "KodGameRegistry.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "KodPersonRegistry.h"
 #include "KodPolityRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -74,7 +78,7 @@ namespace
 				TEXT("KodAdministrationCheck"), TEXT("KodLegislationCheck"), TEXT("KodBudgetCheck"),
 				TEXT("KodPopulationCheck"), TEXT("KodMarketCheck"), TEXT("KodSettlementCheck"),
 				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck"), TEXT("KodNetworkCheck"),
-				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck")
+				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck")
 			};
 			for (const TCHAR* Name : Names)
 			{
@@ -1126,6 +1130,8 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		if (bAiCheck ? Ai->CreateFixture() : Ai->Create(20, ViewModel->GetYear(), bAiSandbox))
 		{
 			ViewModel->SetAiRegistry(Ai);
+			// F-39 game session (#49) on the same world: clock, speeds, saves.
+			ViewModel->SetGameRegistry(MakeShared<FKodGameRegistry>(Ai));
 		}
 		else
 		{
@@ -1191,6 +1197,107 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 			}();
 			Checks.Record(TEXT("KodAiCheck"), bPassed);
 		}
+	}
+	// F-39 game control (#49): its own session in a scratch save folder, so the
+	// check never touches the player's saves.
+	const bool bGameCheck = Checks.IsRequested(TEXT("KodGameCheck"));
+	if (bGameCheck)
+	{
+		const TSharedRef<FKodAiRegistry> Ai = MakeShared<FKodAiRegistry>();
+		FKodGameRegistry Game(Ai);
+		const FString Dir = FPaths::ProjectSavedDir() / TEXT("KodGameCheck");
+		IFileManager::Get().DeleteDirectory(*Dir, false, true);
+		Game.SetSaveDirectory(Dir);
+		const bool bPassed = [&Game, &Dir]()
+		{
+			auto Fail = [&Game](const TCHAR* What)
+			{
+				UE_LOG(LogKodSimulation, Warning, TEXT("KodGameCheck: %s (%s)"), What, *Game.GetMessage().ToString());
+				return false;
+			};
+			if (!Game.NewGame(false, 1, 1936, 1, 1, true))
+			{
+				return Fail(TEXT("new game"));
+			}
+			FKodGameView V = Game.View();
+			if (V.States != 20 || V.Player != 1 || !V.bPaused || V.bSandbox || FKodGameRegistry::DateText(V).ToString() != TEXT("1. Januar 1936"))
+			{
+				return Fail(TEXT("new game view"));
+			}
+			if (Game.JumpTo(false, 1950, 1, 1))
+			{
+				return Fail(TEXT("date jump allowed in realism"));
+			}
+			// Real time: speed 3 = 5 days per second.
+			if (!Game.SetSpeed(3) || !Game.SetPaused(false) || Game.Tick(1.f) != 5 || Game.View().Day != 6 || !Game.SetPaused(true) || Game.Tick(1.f) != 0)
+			{
+				return Fail(TEXT("real-time clock"));
+			}
+			// Month end writes the monthly autosave.
+			if (!Game.AdvanceDays(30) || Game.View().Month != 2 || Game.GetLastAutosave() == 0
+				|| !IFileManager::Get().FileExists(*(Dir / FString::Printf(TEXT("autosave-%d.kodgame"), Game.GetLastAutosave()))))
+			{
+				return Fail(TEXT("month end autosave"));
+			}
+			if (!Game.Save(TEXT("Prüfstand"), 0))
+			{
+				return Fail(TEXT("manual save"));
+			}
+			const FKodGameView Saved = Game.View();
+			const FString Path = Dir / TEXT("pr-fstand.kodgame");
+			const FKodSaveInfo Info = FKodGameRegistry::ReadInfo(Path);
+			if (Info.bBroken || Info.Name != TEXT("Prüfstand") || Info.Hash != Saved.Hash || Info.Day != Saved.Day || Info.Month != Saved.Month)
+			{
+				return Fail(TEXT("save manifest"));
+			}
+			if (!Game.AdvanceDays(90) || Game.View().Hash == Saved.Hash || !Game.Load(Path))
+			{
+				return Fail(TEXT("load"));
+			}
+			V = Game.View();
+			if (V.Hash != Saved.Hash || V.Day != Saved.Day || V.Month != Saved.Month || V.SaveName != TEXT("Prüfstand"))
+			{
+				return Fail(TEXT("restored state differs"));
+			}
+			if (!Game.Save(TEXT("Prüfstand Abzweigung"), 2) || FKodGameRegistry::ReadInfo(Dir / TEXT("pr-fstand-abzweigung.kodgame")).Parent != TEXT("Prüfstand"))
+			{
+				return Fail(TEXT("fork"));
+			}
+			// A damaged file is rejected and the running game stays as it was.
+			TArray<uint8> Bytes;
+			const FString Broken = Dir / TEXT("broken.kodgame");
+			if (!FFileHelper::LoadFileToArray(Bytes, *Path) || Bytes.Num() < 64)
+			{
+				return Fail(TEXT("read save bytes"));
+			}
+			Bytes[Bytes.Num() / 2] ^= 0x5A;
+			if (!FFileHelper::SaveArrayToFile(Bytes, *Broken) || Game.Load(Broken) || Game.View().Hash != V.Hash
+				|| !FKodGameRegistry::ReadInfo(Broken).bBroken)
+			{
+				return Fail(TEXT("damaged save accepted"));
+			}
+			if (!Game.SetObserver(0) || Game.View().Player != 0)
+			{
+				return Fail(TEXT("observer mode"));
+			}
+			bool bEqual = false;
+			if (!Game.ReplayCheck(bEqual) || !bEqual)
+			{
+				return Fail(TEXT("replay"));
+			}
+			// Sandbox: no year zero between 1 BC and AD 1, forward jump.
+			if (!Game.NewGame(true, 0, 0, 12, 31, false) || Game.View().States != 8 || !Game.View().bBc || Game.View().EraYear != 1
+				|| !Game.AdvanceDays(1) || Game.View().bBc || Game.View().EraYear != 1 || Game.View().Month != 1
+				|| !Game.JumpTo(false, 50, 6, 1) || Game.View().EraYear != 50 || Game.View().Month != 6)
+			{
+				return Fail(TEXT("sandbox calendar"));
+			}
+			UE_LOG(LogKodSimulation, Display, TEXT("KodGameCheck: 20 states 1. Januar 1936, realism blocks jumps, 5 days/s at 3x, monthly autosave, save/load hash %s, fork parent, damaged save rejected, observer, replay identical, sandbox 1 BC -> AD 1 -> 50"),
+				*Saved.Hash.Left(8));
+			return true;
+		}();
+		IFileManager::Get().DeleteDirectory(*Dir, false, true);
+		Checks.Record(TEXT("KodGameCheck"), bPassed);
 	}
 	ViewModel->SetHighlightPolity(HighlightPolity);
 	UpdateTexture();
@@ -1284,6 +1391,24 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		Panel->SetAiOpen(true);
 		Panel->SetAiTab(1, 3);
 	}
+	if (bGameCheck && !bAiCheck)
+	{
+		Panel->SetGameOpen(true);
+	}
+	// Real-time driver: the clock runs on the core ticker; the atlas year follows the game.
+	{
+		TWeakPtr<FKodAtlasViewModel> WeakVM = ViewModel;
+		GameTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakVM](float Delta)
+		{
+			const TSharedPtr<FKodAtlasViewModel> VM = WeakVM.Pin();
+			FKodGameRegistry* Game = VM ? VM->GetGameRegistry() : nullptr;
+			if (Game && Game->Tick(Delta) > 0 && Game->View().Year != VM->GetYear())
+			{
+				VM->SetYear(Game->View().Year);
+			}
+			return true;
+		}));
+	}
 	Screen = Panel;
 	Viewport->AddViewportWidgetContent(Screen.ToSharedRef(), 5);
 	PC->SetShowMouseCursor(true);
@@ -1312,6 +1437,11 @@ void UKodAtlasViewSubsystem::Hide()
 		GetLocalPlayer()->ViewportClient->RemoveViewportWidgetContent(Screen.ToSharedRef());
 	}
 	Screen.Reset();
+	if (GameTicker.IsValid())
+	{
+		FTSTicker::RemoveTicker(GameTicker);
+		GameTicker.Reset();
+	}
 	if (ViewModel.IsValid())
 	{
 		ViewModel->OnChanged().Remove(ChangedHandle);
