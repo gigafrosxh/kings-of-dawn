@@ -109,7 +109,7 @@ fn player_acts_with_the_same_commands() {
     assert_eq!(code, 0);
     assert!(
         ai.view(1).contains(
-            r#""offers":[{"id":1,"from":1,"to":2,"kind":"relations","recognition":true}]"#
+            r#""offers":[{"id":1,"from":1,"to":2,"kind":"relations","recognition":true,"terms":[{"term":"relations","side":"","region":0},"#
         )
     );
     assert_eq!(
@@ -275,7 +275,7 @@ fn a_pure_relations_offer_is_shown_as_such() {
     let v = ai.view(1);
     assert!(
         v.contains(&format!(
-            r#"{{"id":{},"from":1,"to":4,"kind":"relations","recognition":false}}"#,
+            r#"{{"id":{},"from":1,"to":4,"kind":"relations","recognition":false,"terms":[{{"term":"relations","side":"","region":0}}]}}"#,
             id + 1
         )),
         "{v}"
@@ -314,7 +314,7 @@ fn a_recognition_offer_is_not_shown_as_relations() {
     let v = ai.view(1);
     assert!(
         v.contains(&format!(
-            r#"{{"id":{id},"from":1,"to":4,"kind":"recognition","recognition":true}}"#
+            r#"{{"id":{id},"from":1,"to":4,"kind":"recognition","recognition":true,"terms":[{{"term":"recognize","side":"addressee","region":0}}]}}"#
         )),
         "{v}"
     );
@@ -417,4 +417,134 @@ fn a_rejected_month_without_out_code_is_an_error() {
         KodStatus::Ok
     );
     assert_ne!(code, 0);
+}
+
+#[test]
+fn a_refused_month_rolls_back_the_whole_call() {
+    // #347: two months from October 5000 reach the calendar end; the call
+    // is refused and the world stays in October.
+    let mut h = Ai(ptr::null_mut());
+    assert_eq!(
+        unsafe { kod_ai_create(KOD_ABI_VERSION, 4, 1, 5000, 10, 0, &mut h.0) },
+        KodStatus::Ok
+    );
+    assert_eq!(
+        unsafe { kod_ai_advance_months(h.0, 2, ptr::null_mut()) },
+        KodStatus::SubmitRejected
+    );
+    let v = h.view(1);
+    assert!(v.contains(r#""period":[5000,10],"months":0"#), "{v}");
+    assert!(h.replay());
+}
+
+#[test]
+fn an_accreditation_offer_is_not_shown_as_recognition() {
+    // #355: an open offer of accreditation only is "other".
+    use kod_ai::{AiCommand, AiDomain, Mode, PolityCommand, seed_world};
+    use kod_core::{SaveFile, SimDate, Simulation};
+    use kod_diplomacy::{DiplomacyCommand, Side, Term};
+    let mut w = seed_world(4, Mode::Realism, (1936, 1), true);
+    w.execute(&AiCommand::Act {
+        polity: 1,
+        command: PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+            by: 1,
+            to: 4,
+            terms: vec![Term::Embassy {
+                side: Side::Proposer,
+            }],
+            counters: None,
+        }),
+    })
+    .unwrap();
+    let id = *w.diplomacy().proposals().keys().last().unwrap();
+    let date = SimDate::new(1936, 1, 1).unwrap();
+    let bytes = SaveFile::write(&Simulation::<AiDomain>::new(0, date, w));
+    let mut raw = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_ai_load(KOD_ABI_VERSION, bytes.as_ptr(), bytes.len(), &mut raw) },
+        KodStatus::Ok
+    );
+    let ai = Ai(raw);
+    let v = ai.view(1);
+    assert!(
+        v.contains(&format!(
+            r#"{{"id":{id},"from":1,"to":4,"kind":"other","recognition":false,"terms":[{{"term":"embassy","side":"proposer","region":0}}]}}"#
+        )),
+        "{v}"
+    );
+}
+
+#[test]
+fn an_offer_shows_all_its_terms() {
+    // #370: a claim waiver next to a trade agreement is listed, too.
+    use kod_ai::{AiCommand, AiDomain, Mode, PolityCommand, seed_world};
+    use kod_core::{SaveFile, SimDate, Simulation};
+    use kod_diplomacy::{DiplomacyCommand, Side, Term};
+    let mut w = seed_world(4, Mode::Realism, (1936, 1), true);
+    w.execute(&AiCommand::Act {
+        polity: 1,
+        command: PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+            by: 1,
+            to: 4,
+            terms: vec![
+                Term::EstablishRelations,
+                Term::DropClaim {
+                    side: Side::Addressee,
+                    region: 7,
+                },
+            ],
+            counters: None,
+        }),
+    })
+    .unwrap();
+    let id = *w.diplomacy().proposals().keys().last().unwrap();
+    let date = SimDate::new(1936, 1, 1).unwrap();
+    let bytes = SaveFile::write(&Simulation::<AiDomain>::new(0, date, w));
+    let mut raw = ptr::null_mut();
+    assert_eq!(
+        unsafe { kod_ai_load(KOD_ABI_VERSION, bytes.as_ptr(), bytes.len(), &mut raw) },
+        KodStatus::Ok
+    );
+    let ai = Ai(raw);
+    let v = ai.view(1);
+    assert!(
+        v.contains(&format!(
+            r#"{{"id":{id},"from":1,"to":4,"kind":"relations","recognition":false,"terms":[{{"term":"relations","side":"","region":0}},{{"term":"drop_claim","side":"addressee","region":7}}]}}"#
+        )),
+        "{v}"
+    );
+}
+
+#[test]
+fn the_view_ends_with_the_calendar() {
+    // #374: no decision or budget is announced that cannot be reached.
+    let at = |year: i32, month: u8| {
+        let mut h = Ai(ptr::null_mut());
+        assert_eq!(
+            unsafe { kod_ai_create(KOD_ABI_VERSION, 2, 0, year, month, 0, &mut h.0) },
+            KodStatus::Ok
+        );
+        h
+    };
+    let end = at(5000, 11);
+    assert!(
+        end.view(0)
+            .contains(r#""next_decision":null,"next_fiscal":null,"#),
+        "{}",
+        end.view(0)
+    );
+    assert_ne!(end.advance(1), 0);
+    let before = at(5000, 10);
+    assert!(
+        before
+            .view(0)
+            .contains(r#""next_decision":[5000,11],"next_fiscal":null,"#)
+    );
+    assert_eq!(before.advance(1), 0);
+    let year_before = at(4999, 12);
+    assert!(
+        year_before
+            .view(0)
+            .contains(r#""next_decision":[5000,1],"next_fiscal":[5000,1],"#)
+    );
 }

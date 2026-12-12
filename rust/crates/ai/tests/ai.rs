@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use kod_ai::*;
 use kod_budget::{BudgetCommand, Category, FiscalDate, TaxKind};
 use kod_core::{ActorId, CommandError, Decode, Decoder, Domain, Encode};
-use kod_diplomacy::{DiplomacyCommand, ProposalStatus, Term};
+use kod_diplomacy::{DiplomacyCommand, ProposalStatus, Side, Term};
 
 const PLAYER: ActorId = ActorId::new(2);
 
@@ -814,8 +814,9 @@ fn an_ai_offer_stays_acceptable_after_its_own_recognition() {
     })
     .unwrap();
     advance(&mut w, 1);
-    // The recognition is part of the offer, not a separate act before it.
-    assert!(!w.diplomacy().recognizes(2, 1));
+    // The AI recognises 1 at once and also offers relations (#335: the
+    // separate recognition is not suppressed).
+    assert!(w.diplomacy().recognizes(2, 1));
     let (&id, offer) = w
         .diplomacy()
         .proposals()
@@ -834,4 +835,719 @@ fn an_ai_offer_stays_acceptable_after_its_own_recognition() {
     .unwrap();
     let seen = &w.knowledge(1).unwrap().observed[&2];
     assert!(seen.relations && seen.recognized_by);
+}
+
+#[test]
+fn a_reserved_ai_still_returns_recognition() {
+    // #335: without an offer (openness 0) the AI still recognises a state
+    // that recognises it.
+    let mut w = seed_world(4, Mode::Sandbox, (1936, 1), true);
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+            by: 1,
+            target: 2,
+            recognized: true,
+        }),
+    ))
+    .unwrap();
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness: 0,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 8,
+    })
+    .unwrap();
+    advance(&mut w, 1);
+    assert!(w.diplomacy().recognizes(2, 1));
+}
+
+#[test]
+fn an_open_offer_does_not_block_returned_recognition() {
+    // #339: the AI returns a recognition although its own offer to that
+    // state is still open; the offer stays acceptable (#336).
+    let mut w = seed_world(4, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetControl {
+        polity: 2,
+        control: Control::Player,
+    })
+    .unwrap();
+    w.execute(&act(
+        2,
+        PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+            by: 2,
+            to: 1,
+            terms: vec![
+                Term::EstablishRelations,
+                Term::Recognize {
+                    side: Side::Proposer,
+                },
+            ],
+            counters: None,
+        }),
+    ))
+    .unwrap();
+    w.execute(&AiCommand::SetControl {
+        polity: 2,
+        control: Control::Ai,
+    })
+    .unwrap();
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+            by: 1,
+            target: 2,
+            recognized: true,
+        }),
+    ))
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 8,
+    })
+    .unwrap();
+    advance(&mut w, 1);
+    assert!(w.diplomacy().recognizes(2, 1));
+    let open = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .any(|p| p.from == 2 && p.to == 1 && p.status == ProposalStatus::Open);
+    assert!(open);
+}
+
+#[test]
+fn a_moderate_ai_recognises_and_still_offers() {
+    // #342: with openness 50 the recognition runs before the offer prepared
+    // in the same turn; the offer drops the recognition just granted and is
+    // still sent.
+    let mut w = seed_world(4, Mode::Sandbox, (1936, 1), true);
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+            by: 1,
+            target: 2,
+            recognized: true,
+        }),
+    ))
+    .unwrap();
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness: 50,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 8,
+    })
+    .unwrap();
+    advance(&mut w, 1);
+    assert!(w.diplomacy().recognizes(2, 1));
+    let offer = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .find(|p| p.from == 2 && p.to == 1 && p.status == ProposalStatus::Open)
+        .expect("the AI offered relations");
+    assert!(offer.terms.contains(&Term::EstablishRelations));
+    assert!(!offer.terms.contains(&Term::Recognize {
+        side: Side::Proposer
+    }));
+}
+
+#[test]
+fn an_accepted_recognition_is_not_tried_again() {
+    // #346: the AI accepts an offer that includes its recognition; the
+    // recognition planned in the same turn is dropped, not rejected.
+    let mut w = seed_world(4, Mode::Sandbox, (1936, 1), true);
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+            by: 1,
+            target: 2,
+            recognized: true,
+        }),
+    ))
+    .unwrap();
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+            by: 1,
+            to: 2,
+            terms: vec![
+                Term::EstablishRelations,
+                Term::Recognize {
+                    side: Side::Addressee,
+                },
+            ],
+            counters: None,
+        }),
+    ))
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 8,
+    })
+    .unwrap();
+    advance(&mut w, 1);
+    assert!(w.diplomacy().recognizes(2, 1));
+    assert!(
+        w.diplomacy()
+            .proposals()
+            .values()
+            .any(|p| p.from == 1 && p.to == 2 && p.status == ProposalStatus::Accepted)
+    );
+    let mine: Vec<_> = w.log().iter().filter(|d| d.polity == 2).collect();
+    assert!(
+        mine.iter().all(|d| d.outcome == Outcome::Executed),
+        "{mine:?}"
+    );
+}
+
+#[test]
+fn an_offer_made_moot_uses_no_decision() {
+    // #348: after accepting one offer, a second one with the same relations
+    // can no longer be accepted; it uses no decision, the free one goes to
+    // the offer to state 3.
+    let mut w = seed_world(3, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness: 100,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 2,
+    })
+    .unwrap();
+    let recognize = |side| Term::Recognize { side };
+    for terms in [
+        vec![
+            Term::EstablishRelations,
+            recognize(Side::Proposer),
+            recognize(Side::Addressee),
+        ],
+        vec![Term::EstablishRelations, recognize(Side::Proposer)],
+    ] {
+        w.execute(&act(
+            1,
+            PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+                by: 1,
+                to: 2,
+                terms,
+                counters: None,
+            }),
+        ))
+        .unwrap();
+    }
+    advance(&mut w, 1);
+    let mine: Vec<_> = w.log().iter().filter(|d| d.polity == 2).collect();
+    assert!(
+        mine.iter().all(|d| d.outcome == Outcome::Executed),
+        "{mine:?}"
+    );
+    assert!(
+        w.diplomacy()
+            .proposals()
+            .values()
+            .any(|p| p.from == 2 && p.to == 3),
+        "{mine:?}"
+    );
+}
+
+#[test]
+fn an_offer_made_possible_this_turn_is_accepted() {
+    // #352: the accreditation needs the relations accepted first in the
+    // same turn; the AI accepts both instead of declining the second.
+    let mut w = seed_world(2, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness: 100,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 2,
+    })
+    .unwrap();
+    let recognize = |side| Term::Recognize { side };
+    for terms in [
+        vec![
+            Term::EstablishRelations,
+            recognize(Side::Proposer),
+            recognize(Side::Addressee),
+        ],
+        vec![Term::Embassy {
+            side: Side::Proposer,
+        }],
+    ] {
+        w.execute(&act(
+            1,
+            PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+                by: 1,
+                to: 2,
+                terms,
+                counters: None,
+            }),
+        ))
+        .unwrap();
+    }
+    advance(&mut w, 1);
+    let mine: Vec<_> = w.log().iter().filter(|d| d.polity == 2).collect();
+    let accepted = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1 && p.to == 2 && p.status == ProposalStatus::Accepted)
+        .count();
+    assert_eq!(accepted, 2, "{mine:?}");
+}
+
+#[test]
+fn a_waiting_offer_is_taken_up_once_possible() {
+    // #354: the higher-valued accreditation needs the relations accepted
+    // later in the same turn; it waits and is accepted after them.
+    let mut w = seed_world(2, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness: 0,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 2,
+    })
+    .unwrap();
+    for terms in [
+        vec![Term::EstablishRelations],
+        vec![
+            Term::Embassy {
+                side: Side::Proposer,
+            },
+            Term::Recognize {
+                side: Side::Proposer,
+            },
+        ],
+    ] {
+        w.execute(&act(
+            1,
+            PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+                by: 1,
+                to: 2,
+                terms,
+                counters: None,
+            }),
+        ))
+        .unwrap();
+    }
+    advance(&mut w, 1);
+    let mine: Vec<_> = w.log().iter().filter(|d| d.polity == 2).collect();
+    let accepted = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1 && p.to == 2 && p.status == ProposalStatus::Accepted)
+        .count();
+    assert_eq!(accepted, 2, "{mine:?}");
+}
+
+#[test]
+fn an_offer_fulfilled_meanwhile_uses_no_decision() {
+    // #357: the first offer grants the recognition; the second, asking only
+    // for it, uses no decision, the accreditation is accepted instead.
+    let mut w = seed_world(2, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness: 0,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 2,
+    })
+    .unwrap();
+    let ours = Term::Recognize {
+        side: Side::Proposer,
+    };
+    for terms in [
+        vec![Term::EstablishRelations, ours],
+        vec![ours],
+        vec![Term::Embassy {
+            side: Side::Proposer,
+        }],
+    ] {
+        w.execute(&act(
+            1,
+            PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+                by: 1,
+                to: 2,
+                terms,
+                counters: None,
+            }),
+        ))
+        .unwrap();
+    }
+    advance(&mut w, 1);
+    let mine: Vec<_> = w.log().iter().filter(|d| d.polity == 2).collect();
+    let accepted: Vec<_> = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1 && p.to == 2 && p.status == ProposalStatus::Accepted)
+        .map(|p| p.terms.clone())
+        .collect();
+    assert!(
+        accepted.contains(&vec![Term::Embassy {
+            side: Side::Proposer
+        }]),
+        "{accepted:?} {mine:?}"
+    );
+}
+
+fn ai_setup(openness: u8) -> AiWorld {
+    let mut w = seed_world(2, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 2,
+    })
+    .unwrap();
+    w
+}
+
+fn offer(w: &mut AiWorld, terms: Vec<Term>) {
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+            by: 1,
+            to: 2,
+            terms,
+            counters: None,
+        }),
+    ))
+    .unwrap();
+}
+
+#[test]
+fn a_fulfilled_offer_is_closed_and_does_not_block_relations() {
+    // #359: the second offer only asks for a recognition the first granted;
+    // it is closed, so the AI offers relations the next month.
+    let mut w = ai_setup(100);
+    let theirs = Term::Recognize {
+        side: Side::Proposer,
+    };
+    let ours = Term::Recognize {
+        side: Side::Addressee,
+    };
+    offer(&mut w, vec![theirs, ours]);
+    offer(&mut w, vec![theirs]);
+    advance(&mut w, 2);
+    let open: Vec<_> = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1 && p.status == ProposalStatus::Open)
+        .collect();
+    assert!(open.is_empty(), "{open:?}");
+    assert!(
+        w.diplomacy()
+            .proposals()
+            .values()
+            .any(|p| p.from == 2 && p.terms.contains(&Term::EstablishRelations)),
+        "{:?}",
+        w.diplomacy().proposals()
+    );
+}
+
+#[test]
+fn an_answer_is_judged_on_the_state_when_given() {
+    // #360: the recognition asked for in the second offer is granted by the
+    // first; the accreditation alone is then worth accepting.
+    let mut w = ai_setup(0);
+    let ours = Term::Recognize {
+        side: Side::Addressee,
+    };
+    offer(&mut w, vec![Term::EstablishRelations, ours]);
+    offer(
+        &mut w,
+        vec![
+            Term::Embassy {
+                side: Side::Proposer,
+            },
+            ours,
+        ],
+    );
+    advance(&mut w, 1);
+    let statuses: Vec<_> = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1)
+        .map(|p| p.status)
+        .collect();
+    assert_eq!(
+        statuses,
+        vec![ProposalStatus::Accepted, ProposalStatus::Accepted]
+    );
+}
+
+#[test]
+fn a_fulfilled_offer_is_closed_with_the_budget_spent() {
+    // #362: with one decision, the first offer uses it; the second, already
+    // fulfilled, is still closed this turn.
+    let mut w = ai_setup(100);
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 1,
+    })
+    .unwrap();
+    let theirs = Term::Recognize {
+        side: Side::Proposer,
+    };
+    let ours = Term::Recognize {
+        side: Side::Addressee,
+    };
+    offer(&mut w, vec![theirs, ours]);
+    offer(&mut w, vec![theirs]);
+    advance(&mut w, 1);
+    let open: Vec<_> = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1 && p.status == ProposalStatus::Open)
+        .collect();
+    assert!(open.is_empty(), "{open:?}");
+}
+
+#[test]
+fn a_hostile_ai_closes_a_fulfilled_offer() {
+    // #363: opinion below -50 does not turn a fulfilled offer into a refusal.
+    let mut w = ai_setup(100);
+    for region in 1..=5 {
+        w.execute(&act(
+            1,
+            PolityCommand::Diplomacy(DiplomacyCommand::RaiseDispute {
+                by: 1,
+                against: 2,
+                region,
+            }),
+        ))
+        .unwrap();
+    }
+    offer(
+        &mut w,
+        vec![Term::Recognize {
+            side: Side::Proposer,
+        }],
+    );
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+            by: 1,
+            target: 2,
+            recognized: true,
+        }),
+    ))
+    .unwrap();
+    assert!(w.diplomacy().pair(2, 1).relation.opinion < -50);
+    advance(&mut w, 1);
+    let statuses: Vec<_> = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1)
+        .map(|p| p.status)
+        .collect();
+    assert_eq!(statuses, vec![ProposalStatus::Accepted]);
+}
+
+#[test]
+fn the_explanation_shows_the_value_judged_now() {
+    // #364: the second answer is explained by the accreditation alone.
+    let mut w = ai_setup(0);
+    let ours = Term::Recognize {
+        side: Side::Addressee,
+    };
+    offer(&mut w, vec![Term::EstablishRelations, ours]);
+    offer(
+        &mut w,
+        vec![
+            Term::Embassy {
+                side: Side::Proposer,
+            },
+            ours,
+        ],
+    );
+    advance(&mut w, 1);
+    let answers: Vec<_> = w
+        .log()
+        .iter()
+        .filter(|d| d.polity == 2 && d.action == ActionKind::Respond)
+        .collect();
+    assert_eq!(answers.len(), 2, "{answers:?}");
+    assert_eq!(answers[1].score.fit, 52, "{answers:?}");
+}
+
+#[test]
+fn the_ranking_follows_the_judgement_now() {
+    // #368: after the first offer the accreditation for the AI is worth more
+    // than the other one; it gets the last decision.
+    let mut w = ai_setup(0);
+    let theirs = Term::Recognize {
+        side: Side::Proposer,
+    };
+    let ours = Term::Recognize {
+        side: Side::Addressee,
+    };
+    offer(&mut w, vec![Term::EstablishRelations, theirs, ours]);
+    offer(
+        &mut w,
+        vec![
+            Term::Embassy {
+                side: Side::Proposer,
+            },
+            theirs,
+        ],
+    );
+    offer(
+        &mut w,
+        vec![Term::Embassy {
+            side: Side::Addressee,
+        }],
+    );
+    advance(&mut w, 1);
+    let statuses: Vec<_> = w
+        .diplomacy()
+        .proposals()
+        .values()
+        .filter(|p| p.from == 1)
+        .map(|p| p.status)
+        .collect();
+    assert_eq!(
+        statuses,
+        vec![
+            ProposalStatus::Accepted,
+            ProposalStatus::Open,
+            ProposalStatus::Accepted
+        ]
+    );
+}
+
+#[test]
+fn an_own_offer_follows_the_priority_now() {
+    // #371: after accepting relations and recognition the recognition goal
+    // matters less; the relations offer to state 3 is no longer worth it.
+    let mut w = seed_world(3, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetControl {
+        polity: 3,
+        control: Control::Player,
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness: 30,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 2,
+    })
+    .unwrap();
+    offer(
+        &mut w,
+        vec![
+            Term::EstablishRelations,
+            Term::Recognize {
+                side: Side::Proposer,
+            },
+            Term::Recognize {
+                side: Side::Addressee,
+            },
+        ],
+    );
+    advance(&mut w, 1);
+    let mine: Vec<_> = w.log().iter().filter(|d| d.polity == 2).collect();
+    assert!(
+        !mine
+            .iter()
+            .any(|d| d.action == ActionKind::OfferRelations && d.target == 3),
+        "{mine:?}"
+    );
+}
+
+#[test]
+fn a_planned_recognition_needs_a_good_opinion_still() {
+    // #373: refusing the trade offer lowers the opinion below zero; the
+    // recognition planned before it is no longer returned this turn.
+    let mut w = seed_world(2, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetControl {
+        polity: 2,
+        control: Control::Player,
+    })
+    .unwrap();
+    w.execute(&act(
+        1,
+        PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+            by: 1,
+            target: 2,
+            recognized: true,
+        }),
+    ))
+    .unwrap();
+    advance(&mut w, 10);
+    assert_eq!(w.diplomacy().pair(2, 1).relation.opinion, 0);
+    offer(&mut w, vec![Term::TradeAgreement]);
+    w.execute(&AiCommand::SetControl {
+        polity: 2,
+        control: Control::Ai,
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 2,
+    })
+    .unwrap();
+    advance(&mut w, 1);
+    let mine: Vec<_> = w.log().iter().filter(|d| d.polity == 2).collect();
+    assert!(w.diplomacy().pair(2, 1).relation.opinion < 0, "{mine:?}");
+    assert!(!w.diplomacy().recognizes(2, 1), "{mine:?}");
 }

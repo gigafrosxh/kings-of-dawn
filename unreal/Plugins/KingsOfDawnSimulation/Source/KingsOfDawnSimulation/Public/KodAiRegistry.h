@@ -46,6 +46,17 @@ struct FKodAiObservation
 	uint32 Tension = 0;
 };
 
+/** One binding term of an offer (#370). */
+struct FKodAiOfferTerm
+{
+	/** relations, trade, recognize, embassy or drop_claim. */
+	FString Term;
+	/** The proposer is the side acting (recognizing, sending, waiving). */
+	bool bProposer = false;
+	/** Contested region of a claim waiver (0 otherwise). */
+	uint32 Region = 0;
+};
+
 struct FKodAiOffer
 {
 	uint32 Id = 0;
@@ -54,8 +65,10 @@ struct FKodAiOffer
 	bool bTrade = false;
 	/** The offer also asks for recognition (#329). */
 	bool bRecognition = false;
-	/** The offer establishes relations (else, without trade, it only asks for recognition, #331). */
+	/** The offer establishes relations (else, without trade, it asks for recognition, #331, or only for accreditations or claim waivers, #355). */
 	bool bRelations = false;
+	/** All terms in order, shown before the offer is answered (#370). */
+	TArray<FKodAiOfferTerm> Terms;
 };
 
 struct FKodAiAgentInfo
@@ -73,9 +86,13 @@ struct FKodAiView
 	int32 Year = 0;
 	int32 Month = 0;
 	uint32 Months = 0;
+	/** Next decision month; 0 at the end of the calendar (#374). */
 	int32 NextYear = 0;
 	int32 NextMonth = 0;
+	/** Year of the next budget, if one lies ahead (#374). */
 	int32 NextFiscalYear = 0;
+	/** A budget lies ahead; false at the end of the calendar (#374). */
+	bool bFiscalAhead = false;
 	TArray<FKodAiAgentInfo> Agents;
 
 	bool bHasPolity = false;

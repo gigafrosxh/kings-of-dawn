@@ -278,7 +278,8 @@ pub unsafe extern "C" fn kod_ai_destroy(h: *mut KodAi) {
 }
 
 /// Closes `months` months (1..=1200) as the system: AI turns, diplomacy
-/// month close and, each January, the fiscal year.
+/// month close and, each January, the fiscal year. Atomic: if one month is
+/// refused, none of them is closed.
 ///
 /// # Safety
 /// `h` live handle; `out_code` null or valid.
@@ -294,11 +295,15 @@ pub unsafe extern "C" fn kod_ai_advance_months(
             if !(1..=KOD_AI_MAX_MONTHS).contains(&months) {
                 return bad("months must be 1-1200");
             }
-            // Months pass on the game clock, like time running at speed.
+            // Months pass on the game clock, like time running at speed. All
+            // months or none: a refused day rolls back the whole call (#347).
             let now = handle.game.clock().date;
             let Some(target) = kod_game::add_months(now, months) else {
                 return bad("date out of range");
             };
+            let before = handle.game.clone();
+            let logged = handle.commands.len();
+            let last = handle.commands.last().cloned();
             let mut left = target.to_day_number() - now.to_day_number();
             let mut code = 0;
             while left > 0 {
@@ -306,6 +311,12 @@ pub unsafe extern "C" fn kod_ai_advance_months(
                 if let Err(error) = handle.apply(GameCommand::Advance { days }) {
                     set_error(error.to_string());
                     code = error.code();
+                    // `apply` may have merged days into the last entry.
+                    handle.game = before;
+                    handle.commands.truncate(logged);
+                    if let (Some(slot), Some(last)) = (handle.commands.last_mut(), last) {
+                        *slot = last;
+                    }
                     break;
                 }
                 left -= i64::from(days);
@@ -543,19 +554,29 @@ pub fn view_json(world: &AiWorld, polity: PolityRef) -> String {
     let mut o = String::new();
     let (year, month) = world.period();
     let next = next_month(world.period());
+    // A month can be closed only while the one after it stays in the
+    // calendar; at its end no decision or budget lies ahead (null, #374).
+    let valid = |(y, m): (i32, u8)| kod_budget::YEAR_RANGE.contains(&y) && (1..=12).contains(&m);
+    let next_decision = if valid(next_month(next)) {
+        format!("[{},{}]", next.0, next.1)
+    } else {
+        "null".to_owned()
+    };
+    // The fiscal turn runs on entering January; this year's is done.
+    let next_fiscal = if valid((year + 1, 2)) {
+        format!("[{},1]", year + 1)
+    } else {
+        "null".to_owned()
+    };
     let _ = write!(
         o,
-        r#"{{"mode":"{}","period":[{year},{month}],"months":{},"next_decision":[{},{}],"next_fiscal":[{},1],"log_capacity":{LOG_CAPACITY},"agents":["#,
+        r#"{{"mode":"{}","period":[{year},{month}],"months":{},"next_decision":{next_decision},"next_fiscal":{next_fiscal},"log_capacity":{LOG_CAPACITY},"agents":["#,
         if world.mode() == Mode::Realism {
             "realism"
         } else {
             "sandbox"
         },
         world.months(),
-        next.0,
-        next.1,
-        // The fiscal turn runs on entering January; this year's is done.
-        year + 1,
     );
     for (i, (id, a)) in world.agents().iter().enumerate() {
         if i > 0 {
@@ -667,20 +688,46 @@ pub fn view_json(world: &AiWorld, polity: PolityRef) -> String {
                 o.push(',');
             }
             // Whether the offer asks for recognition (#329); without trade or
-            // relations it is a recognition offer (#331).
+            // relations it is a recognition offer (#331), without any of the
+            // three only accreditations or claim waivers ("other", #355).
             let recognition = p.terms.iter().any(|t| matches!(t, Term::Recognize { .. }));
             let kind = if p.terms.contains(&Term::TradeAgreement) {
                 "trade"
             } else if p.terms.contains(&Term::EstablishRelations) {
                 "relations"
-            } else {
+            } else if recognition {
                 "recognition"
+            } else {
+                "other"
             };
             let _ = write!(
                 o,
-                r#"{{"id":{id},"from":{},"to":{},"kind":"{kind}","recognition":{recognition}}}"#,
+                r#"{{"id":{id},"from":{},"to":{},"kind":"{kind}","recognition":{recognition},"terms":["#,
                 p.from, p.to,
             );
+            // Every binding term, so an offer is shown in full before it is
+            // answered (#370).
+            for (j, t) in p.terms.iter().enumerate() {
+                if j > 0 {
+                    o.push(',');
+                }
+                let side = |s: &Side| match s {
+                    Side::Proposer => "proposer",
+                    Side::Addressee => "addressee",
+                };
+                let (term, side, region) = match t {
+                    Term::EstablishRelations => ("relations", "", 0),
+                    Term::TradeAgreement => ("trade", "", 0),
+                    Term::Recognize { side: s } => ("recognize", side(s), 0),
+                    Term::Embassy { side: s } => ("embassy", side(s), 0),
+                    Term::DropClaim { side: s, region } => ("drop_claim", side(s), *region),
+                };
+                let _ = write!(
+                    o,
+                    r#"{{"term":"{term}","side":"{side}","region":{region}}}"#
+                );
+            }
+            o.push_str("]}");
         }
         o.push(']');
     }

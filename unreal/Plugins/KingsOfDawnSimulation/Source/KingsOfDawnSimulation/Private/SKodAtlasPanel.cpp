@@ -6500,7 +6500,8 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 		Quick->AddSlot(0, 0)[MakeButton(LOCTEXT("DipTalk", "Gespräch"), Preset((R.bRelations ? 0u : 1u) | (R.bRecognizes ? 0u : 2u) | (R.bRecognizedBy ? 0u : 4u)))];
 		Quick->AddSlot(1, 0)[MakeButton(LOCTEXT("DipTradeBtn", "Handel"), Preset(32))];
 		// Accreditations only once permanent embassies exist, as in the negotiations tab (#280).
-		Quick->AddSlot(2, 0)[MakeButton(LOCTEXT("DipEmbassyBtn", "Botschaft"), Preset((R.bAccreditedOut ? 0u : 8u) | (R.bAccreditedIn ? 0u : 16u)), false, Data.bEmbassiesAvailable)];
+		// Without relations the embassy draft also proposes them (#349).
+		Quick->AddSlot(2, 0)[MakeButton(LOCTEXT("DipEmbassyBtn", "Botschaft"), Preset((R.bRelations ? 0u : 1u) | (R.bAccreditedOut ? 0u : 8u) | (R.bAccreditedIn ? 0u : 16u)), false, Data.bEmbassiesAvailable)];
 		// "Abkommen": a full treaty draft, the missing preconditions plus the trade agreement (#275).
 		Quick->AddSlot(3, 0)[MakeButton(LOCTEXT("DipTreatyBtn", "Abkommen"), Preset((R.bRelations ? 0u : 1u) | (R.bRecognizes ? 0u : 2u) | (R.bRecognizedBy ? 0u : 4u) | (R.bTradeAgreement ? 0u : 32u)))];
 		const TSharedRef<SVerticalBox> Actions = SNew(SVerticalBox);
@@ -6529,6 +6530,13 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 				DipInputError = LOCTEXT("DipBadRegion", "Eine positive ganze Zahl als Region eingeben.");
 				return;
 			}
+			// Only regions of the atlas can be contested (#343).
+			const FKodGeoEditor* Geo = ViewModel.IsValid() ? ViewModel->GetGeoEditor() : nullptr;
+			if (Geo && !Geo->FindUnit(*Region))
+			{
+				DipInputError = LOCTEXT("DipUnknownRegion", "Diese Region gibt es im Atlas nicht.");
+				return;
+			}
 			Reg.RaiseDispute(Me, Partner, *Region);
 		}))];
 		Box->AddSlot().AutoHeight()[Section(LOCTEXT("DipActions", "Aktionen"), Actions)];
@@ -6551,10 +6559,20 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 			{1, LOCTEXT("DipTermRelations", "Beziehungen aufnehmen"), !R.bRelations},
 			{2, LOCTEXT("DipTermWeRecognize", "Wir erkennen an"), !R.bRecognizes},
 			{4, LOCTEXT("DipTermTheyRecognize", "Partner erkennt uns an"), !R.bRecognizedBy},
-			{8, LOCTEXT("DipTermOurEmbassy", "Unsere Botschaft dort"), Data.bEmbassiesAvailable && !R.bAccreditedOut},
-			{16, LOCTEXT("DipTermTheirEmbassy", "Seine Botschaft bei uns"), Data.bEmbassiesAvailable && !R.bAccreditedIn},
+			// Accreditations need relations, existing or in the same offer (#349).
+			{8, LOCTEXT("DipTermOurEmbassy", "Unsere Botschaft dort"), Data.bEmbassiesAvailable && !R.bAccreditedOut && (R.bRelations || (DipDraft & 1) != 0)},
+			{16, LOCTEXT("DipTermTheirEmbassy", "Seine Botschaft bei uns"), Data.bEmbassiesAvailable && !R.bAccreditedIn && (R.bRelations || (DipDraft & 1) != 0)},
 			{32, LOCTEXT("DipTermTrade", "Handelsabkommen"), !R.bTradeAgreement},
 		};
+		// Drop terms fulfilled meanwhile (e.g. a recognition granted in the
+		// relations tab), so the draft only sends what is still open (#344).
+		for (const FToggle& Toggle : Toggles)
+		{
+			if (!Toggle.bEnabled)
+			{
+				DipDraft &= ~Toggle.Bit;
+			}
+		}
 		const TSharedRef<SUniformGridPanel> Grid = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
 		for (int32 Index = 0; Index < static_cast<int32>(UE_ARRAY_COUNT(Toggles)); ++Index)
 		{
@@ -6776,6 +6794,40 @@ namespace
 	FText KodAiName(uint32 Id)
 	{
 		return FText::Format(LOCTEXT("AiStateName", "Staat {0}"), FText::AsNumber(Id));
+	}
+
+	/** Every term of an offer, as seen by its addressee (#370). */
+	FText KodAiOfferTerms(const FKodAiOffer& O)
+	{
+		const FText From = KodAiName(O.From);
+		TArray<FText> Parts;
+		for (const FKodAiOfferTerm& T : O.Terms)
+		{
+			if (T.Term == TEXT("relations"))
+			{
+				Parts.Add(LOCTEXT("AiTermRelations", "Beziehungen"));
+			}
+			else if (T.Term == TEXT("trade"))
+			{
+				Parts.Add(LOCTEXT("AiTermTrade", "Handelsabkommen"));
+			}
+			else if (T.Term == TEXT("recognize"))
+			{
+				Parts.Add(T.bProposer ? FText::Format(LOCTEXT("AiTermRecognized", "{0} erkennt dich an"), From)
+					: FText::Format(LOCTEXT("AiTermRecognize", "du erkennst {0} an"), From));
+			}
+			else if (T.Term == TEXT("embassy"))
+			{
+				Parts.Add(T.bProposer ? FText::Format(LOCTEXT("AiTermEmbassyIn", "Botschaft von {0} bei dir"), From)
+					: FText::Format(LOCTEXT("AiTermEmbassyOut", "deine Botschaft bei {0}"), From));
+			}
+			else if (T.Term == TEXT("drop_claim"))
+			{
+				Parts.Add(T.bProposer ? FText::Format(LOCTEXT("AiTermTheyWaive", "{0} verzichtet auf den Anspruch auf Region {1}"), From, FText::AsNumber(T.Region))
+					: FText::Format(LOCTEXT("AiTermYouWaive", "du verzichtest auf deinen Anspruch auf Region {0}"), FText::AsNumber(T.Region)));
+			}
+		}
+		return FText::Join(FText::FromString(TEXT(", ")), Parts);
 	}
 
 	/** Money in millions with one decimal ("124,0 Mio. Taler"). */
@@ -7169,8 +7221,9 @@ TArray<FText> SKodAtlasPanel::GetAiTexts() const
 	Out.Add(FKodAiRegistry::GoalName(Top.Goal));
 	Out.Add(FText::AsNumber(Top.Priority));
 	Out.Add(KodAiMoney(V.bHasPlan ? V.PlanTotal : 0));
-	Out.Add(V.bAi ? FText::Format(LOCTEXT("AiNextValue", "1. {0}"), FKodAiRegistry::PeriodText(V.NextYear, V.NextMonth))
-		: LOCTEXT("AiPlayerDecides", "Spieler entscheidet"));
+	Out.Add(!V.bAi ? LOCTEXT("AiPlayerDecides", "Spieler entscheidet")
+		: V.NextMonth == 0 ? LOCTEXT("AiCalendarEnd", "Kalenderende")
+		: FText::Format(LOCTEXT("AiNextValue", "1. {0}"), FKodAiRegistry::PeriodText(V.NextYear, V.NextMonth)));
 	return Out;
 }
 
@@ -7306,9 +7359,13 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildAiPanel()
 		// A player-controlled state has no AI dates (#293).
 		const FText PlayerDecides = LOCTEXT("AiPlayerDecides", "Spieler entscheidet");
 		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiNext", "Nächste Entscheidung"),
-			V.bAi ? FText::Format(LOCTEXT("AiNextValue", "1. {0}"), FKodAiRegistry::PeriodText(V.NextYear, V.NextMonth)) : PlayerDecides)];
+			!V.bAi ? PlayerDecides
+			: V.NextMonth == 0 ? LOCTEXT("AiCalendarEnd", "Kalenderende")
+			: FText::Format(LOCTEXT("AiNextValue", "1. {0}"), FKodAiRegistry::PeriodText(V.NextYear, V.NextMonth)))];
 		Details->AddSlot().AutoHeight()[Row(LOCTEXT("AiFiscal", "Nächster Haushalt"),
-			V.bAi ? FText::Format(LOCTEXT("AiFiscalValue", "1. Januar {0}"), FText::FromString(FString::FromInt(V.NextFiscalYear))) : PlayerDecides)];
+			!V.bAi ? PlayerDecides
+			: !V.bFiscalAhead ? LOCTEXT("AiCalendarEnd", "Kalenderende")
+			: FText::Format(LOCTEXT("AiFiscalValue", "1. Januar {0}"), FText::FromString(FString::FromInt(V.NextFiscalYear))))];
 		Box->AddSlot().AutoHeight()[Section(LOCTEXT("AiDetails", "Details"), Details)];
 
 		// Actions (mockup: Ziele, Optionen, Begründung, Replay).
@@ -7387,10 +7444,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildAiPanel()
 				}
 				const uint32 Id = O.Id;
 				Offers->AddSlot().AutoHeight().Padding(4.f, 2.f)
-				[Note(FText::Format(LOCTEXT("AiOffer", "Angebot {0} von {1}: {2}"), FText::AsNumber(Id), KodAiName(O.From),
-					O.bTrade ? LOCTEXT("AiOfferTrade", "Handelsabkommen")
-					: !O.bRelations ? LOCTEXT("AiOfferRecognition", "Anerkennung")
-					: O.bRecognition ? LOCTEXT("AiOfferRelations", "Beziehungen und Anerkennung") : LOCTEXT("AiOfferRelationsOnly", "Beziehungen")))];
+				[Note(FText::Format(LOCTEXT("AiOffer", "Angebot {0} von {1}: {2}"), FText::AsNumber(Id), KodAiName(O.From), KodAiOfferTerms(O)))];
 				const TSharedRef<SUniformGridPanel> Answer = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
 				Answer->AddSlot(0, 0)[MakeButton(LOCTEXT("AiAccept", "Annehmen"), WithRegistry([Polity, Id](FKodAiRegistry& Reg) { Reg.Respond(Polity, Id, true); }))];
 				Answer->AddSlot(1, 0)[MakeButton(LOCTEXT("AiReject", "Ablehnen"), WithRegistry([Polity, Id](FKodAiRegistry& Reg) { Reg.Respond(Polity, Id, false); }))];

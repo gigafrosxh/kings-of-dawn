@@ -126,6 +126,93 @@ fn an_identical_open_offer_is_not_sent_twice() {
 }
 
 #[test]
+fn a_recognition_granted_meanwhile_is_fulfilled() {
+    // #336: the proposer recognises the addressee after offering it; the
+    // offer stays acceptable and establishes relations.
+    let mut s = fresh(1936, Mode::Sandbox);
+    let id = propose(&mut s, 1, 2, MUTUAL.to_vec());
+    run(
+        &mut s,
+        C::SetRecognition {
+            by: 1,
+            target: 2,
+            recognized: true,
+        },
+    );
+    run(
+        &mut s,
+        C::Respond {
+            by: 2,
+            proposal: id,
+            accept: true,
+        },
+    );
+    assert!(s.recognizes(1, 2) && s.recognizes(2, 1));
+    assert!(s.relations().values().any(|r| r.relations));
+}
+
+#[test]
+fn an_existing_recognition_is_no_gain() {
+    // #338: an existing recognition cannot be offered again, and an offer
+    // fulfilled meanwhile earns no repeated opinion or trust bonus.
+    let mut s = fresh(1936, Mode::Sandbox);
+    run(
+        &mut s,
+        C::SetRecognition {
+            by: 1,
+            target: 2,
+            recognized: true,
+        },
+    );
+    let again = C::Propose {
+        by: 1,
+        to: 2,
+        terms: vec![Term::Recognize {
+            side: Side::Proposer,
+        }],
+        counters: None,
+    };
+    assert!(check(&s, &again).is_err());
+    let demand = C::Propose {
+        by: 2,
+        to: 1,
+        terms: vec![Term::Recognize {
+            side: Side::Addressee,
+        }],
+        counters: None,
+    };
+    assert!(check(&s, &demand).is_err());
+
+    let id = propose(
+        &mut s,
+        2,
+        1,
+        vec![Term::Recognize {
+            side: Side::Proposer,
+        }],
+    );
+    run(
+        &mut s,
+        C::SetRecognition {
+            by: 2,
+            target: 1,
+            recognized: true,
+        },
+    );
+    let before = s.relations().clone();
+    run(
+        &mut s,
+        C::Respond {
+            by: 1,
+            proposal: id,
+            accept: true,
+        },
+    );
+    assert_eq!(s.proposals()[&id].status, ProposalStatus::Accepted);
+    assert_eq!(s.relations(), &before);
+}
+
+#[test]
 fn acceptance_checks_authority() {
     let mut s = fresh(1936, Mode::Realism);
     let id = propose(&mut s, 1, 2, MUTUAL.to_vec());
@@ -712,12 +799,13 @@ fn term_order_does_not_matter() {
 
 #[test]
 fn demands_ask_only_the_addressee() {
-    // #260
+    // #260 (polity 4: 3 already recognizes 1, which cannot be
+    // offered again, #338)
     let mut s = seed_fixture();
     let demand = propose(
         &mut s,
         1,
-        3,
+        4,
         vec![
             Term::DropClaim {
                 side: Side::Addressee,
@@ -732,7 +820,7 @@ fn demands_ask_only_the_addressee() {
     let offer = propose(
         &mut s,
         1,
-        3,
+        4,
         vec![
             Term::Recognize {
                 side: Side::Addressee,

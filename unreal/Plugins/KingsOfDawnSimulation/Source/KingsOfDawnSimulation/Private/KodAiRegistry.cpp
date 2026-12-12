@@ -86,6 +86,19 @@ namespace
 		return Month >= 1 && Month <= 12;
 	}
 
+	/** A period or null at the end of the calendar (year and month 0, #374). */
+	bool AiReadNextPeriod(const FJsonObject& Object, const TCHAR* Key, int32& Year, int32& Month)
+	{
+		const TSharedPtr<FJsonValue> Value = Object.TryGetField(Key);
+		if (Value.IsValid() && Value->IsNull())
+		{
+			Year = 0;
+			Month = 0;
+			return true;
+		}
+		return AiReadPeriod(Object, Key, Year, Month);
+	}
+
 	TArray<TSharedPtr<FJsonObject>> AiObjects(const FJsonObject& Root, const TCHAR* Key, bool& bOk)
 	{
 		TArray<TSharedPtr<FJsonObject>> Out;
@@ -198,7 +211,7 @@ FKodAiView FKodAiRegistry::View(uint32 Polity) const
 	if (!AiReadJson(Handle, [this, Polity](uint8* Buf, size_t Cap, size_t* Len) { return kod_ai_view_json(Handle, Polity, Buf, Cap, Len); }, Json)
 		|| !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) || !Root
 		|| !AiReadPeriod(*Root, TEXT("period"), Out.Year, Out.Month)
-		|| !AiReadPeriod(*Root, TEXT("next_decision"), Out.NextYear, Out.NextMonth)
+		|| !AiReadNextPeriod(*Root, TEXT("next_decision"), Out.NextYear, Out.NextMonth)
 		|| !Root->TryGetStringField(TEXT("mode"), Mode))
 	{
 		Out.Error = LOCTEXT("InvalidView", "Die KI-Ansicht konnte nicht gelesen werden.");
@@ -206,7 +219,8 @@ FKodAiView FKodAiRegistry::View(uint32 Polity) const
 	}
 	int32 FiscalMonth = 0;
 	bool bOk = AiRead(*Root, TEXT("months"), 0, MAX_uint32, Out.Months)
-		&& AiReadPeriod(*Root, TEXT("next_fiscal"), Out.NextFiscalYear, FiscalMonth);
+		&& AiReadNextPeriod(*Root, TEXT("next_fiscal"), Out.NextFiscalYear, FiscalMonth);
+	Out.bFiscalAhead = FiscalMonth != 0;
 	Out.bSandbox = Mode == TEXT("sandbox");
 	for (const TSharedPtr<FJsonObject>& A : AiObjects(*Root, TEXT("agents"), bOk))
 	{
@@ -276,7 +290,20 @@ FKodAiView FKodAiRegistry::View(uint32 Polity) const
 				&& P->TryGetBoolField(TEXT("recognition"), O.bRecognition);
 			O.bTrade = Kind == TEXT("trade");
 			O.bRelations = Kind == TEXT("relations");
-			bOk &= O.bTrade || O.bRelations || Kind == TEXT("recognition");
+			bOk &= O.bTrade || O.bRelations || Kind == TEXT("recognition") || Kind == TEXT("other");
+			for (const TSharedPtr<FJsonObject>& T : AiObjects(*P, TEXT("terms"), bOk))
+			{
+				FKodAiOfferTerm Term;
+				FString Side;
+				bOk &= T->TryGetStringField(TEXT("term"), Term.Term) && T->TryGetStringField(TEXT("side"), Side)
+					&& AiRead(*T, TEXT("region"), 0, MAX_uint32, Term.Region);
+				const bool bSided = Term.Term == TEXT("recognize") || Term.Term == TEXT("embassy") || Term.Term == TEXT("drop_claim");
+				bOk &= bSided ? (Side == TEXT("proposer") || Side == TEXT("addressee"))
+					: ((Term.Term == TEXT("relations") || Term.Term == TEXT("trade")) && Side.IsEmpty());
+				Term.bProposer = Side == TEXT("proposer");
+				O.Terms.Add(Term);
+			}
+			bOk &= !O.Terms.IsEmpty();
 			Out.Offers.Add(O);
 		}
 	}

@@ -759,12 +759,188 @@ impl AiWorld {
         events.push(AiEvent::Decided(d));
     }
 
+    /// True when every command of `c` would change nothing any more: a
+    /// recognition already in the wanted state, an offer whose terms are
+    /// all recognitions granted meanwhile, or an acceptance an earlier
+    /// decision of this turn made impossible.
+    fn fulfilled(&self, c: &Candidate) -> bool {
+        !c.commands.is_empty()
+            && c.commands.iter().all(|cmd| match cmd {
+                PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+                    by,
+                    target,
+                    recognized,
+                }) => self.diplomacy.recognizes(*by, *target) == *recognized,
+                PolityCommand::Diplomacy(DiplomacyCommand::Propose { by, to, terms, .. }) => {
+                    self.terms_fulfilled(*by, *to, terms)
+                }
+                // An acceptance an earlier decision made impossible (#348) or
+                // pointless: all its terms are recognitions granted meanwhile
+                // (#357).
+                PolityCommand::Diplomacy(
+                    respond @ DiplomacyCommand::Respond {
+                        accept: true,
+                        proposal,
+                        ..
+                    },
+                ) => {
+                    self.diplomacy.validate(respond).is_err()
+                        || self
+                            .diplomacy
+                            .proposals()
+                            .get(proposal)
+                            .is_some_and(|p| self.terms_fulfilled(p.from, p.to, &p.terms))
+                }
+                _ => false,
+            })
+    }
+
+    /// True when every term of an offer from `by` to `to` is a recognition
+    /// that already exists.
+    fn terms_fulfilled(&self, by: PolityRef, to: PolityRef, terms: &[Term]) -> bool {
+        terms.iter().all(|t| self.term_fulfilled(by, to, *t))
+    }
+
+    /// True when `term` is a recognition that already exists.
+    fn term_fulfilled(&self, by: PolityRef, to: PolityRef, term: Term) -> bool {
+        match term {
+            Term::Recognize {
+                side: Side::Proposer,
+            } => self.diplomacy.recognizes(by, to),
+            Term::Recognize {
+                side: Side::Addressee,
+            } => self.diplomacy.recognizes(to, by),
+            _ => false,
+        }
+    }
+
+    /// Value of an offer to `polity`; recognitions that already exist add
+    /// nothing (#360).
+    fn offer_value_now(&self, polity: PolityRef, p: &Proposal) -> Option<(i32, Goal)> {
+        let agent = self.agents.get(&polity)?;
+        let o = self.knowledge.get(&polity)?.observed.get(&p.from)?;
+        let open: Vec<Term> = p
+            .terms
+            .iter()
+            .copied()
+            .filter(|t| !self.term_fulfilled(p.from, p.to, *t))
+            .collect();
+        Some(offer_value(&agent.traits, o, &open))
+    }
+
+    /// Re-judges a planned answer on the current state (#360).
+    fn rejudge(&self, polity: PolityRef, c: &mut Candidate) {
+        // An own diplomatic initiative follows the priority the agent has
+        // now; an earlier decision may have lowered it (#371).
+        if matches!(
+            c.action,
+            ActionKind::Recognize | ActionKind::OfferRelations | ActionKind::OfferTrade
+        ) {
+            if let Some(k) = self.knowledge.get(&polity) {
+                c.score.priority = k.priorities[c.score.goal.index()];
+                // The conditions it was planned under must still hold; else
+                // it drops out (#373).
+                let holds = k.observed.get(&c.target).is_some_and(|o| match c.action {
+                    ActionKind::Recognize => !o.recognizes && o.opinion >= 0,
+                    ActionKind::OfferRelations => !o.relations,
+                    _ => o.relations && o.treaty_possible && !o.trade_agreement,
+                });
+                if !holds {
+                    c.score.priority = 0;
+                }
+            }
+            return;
+        }
+        if c.action != ActionKind::Respond {
+            return;
+        }
+        let Some(PolityCommand::Diplomacy(DiplomacyCommand::Respond {
+            proposal, accept, ..
+        })) = c.commands.first_mut()
+        else {
+            return;
+        };
+        let Some(p) = self.diplomacy.proposals().get(proposal) else {
+            return;
+        };
+        if p.status != ProposalStatus::Open {
+            return;
+        }
+        // An offer whose terms all exist already is accepted to close it,
+        // whatever the opinion (#363).
+        let fulfilled = self.terms_fulfilled(p.from, p.to, &p.terms);
+        if let Some((value, goal)) = self.offer_value_now(polity, p) {
+            *accept = fulfilled || value >= 0;
+            c.flag = *accept;
+            // The explanation shows the value judged now (#364).
+            c.score.goal = goal;
+            if let Some(k) = self.knowledge.get(&polity) {
+                c.score.priority = k.priorities[goal.index()].max(50);
+            }
+            c.score.fit = clamp_u8(i64::from(value.unsigned_abs()) + 50);
+        }
+    }
+
+    /// An acceptance whose terms all exist already: it only closes the
+    /// offer (#359).
+    fn moot(&self, c: &Candidate) -> bool {
+        matches!(c.commands.as_slice(), [PolityCommand::Diplomacy(
+            respond @ DiplomacyCommand::Respond {
+                accept: true,
+                proposal,
+                ..
+            },
+        )] if self.diplomacy.validate(respond).is_ok()
+            && self
+                .diplomacy
+                .proposals()
+                .get(proposal)
+                .is_some_and(|p| self.terms_fulfilled(p.from, p.to, &p.terms)))
+    }
+
     /// Runs the commands of a candidate through the shared path and logs it.
     fn carry_out(&mut self, polity: PolityRef, c: Candidate, events: &mut Vec<AiEvent>) {
         let mut error = 0;
         let mut commands = 0u8;
         for cmd in &c.commands {
             commands = commands.saturating_add(1);
+            // An offer prepared before an earlier decision of this turn drops
+            // recognitions granted meanwhile; they cannot be offered again
+            // (#338, #342).
+            let current;
+            let cmd = match cmd {
+                PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+                    by,
+                    to,
+                    terms,
+                    counters,
+                }) => {
+                    let open: Vec<Term> = terms
+                        .iter()
+                        .copied()
+                        .filter(|t| match *t {
+                            Term::Recognize {
+                                side: Side::Proposer,
+                            } => !self.diplomacy.recognizes(*by, *to),
+                            Term::Recognize {
+                                side: Side::Addressee,
+                            } => !self.diplomacy.recognizes(*to, *by),
+                            _ => true,
+                        })
+                        .collect();
+                    if open.is_empty() {
+                        continue;
+                    }
+                    current = PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+                        by: *by,
+                        to: *to,
+                        terms: open,
+                        counters: *counters,
+                    });
+                    &current
+                }
+                other => other,
+            };
             if let Err(e) = self.act(polity, cmd, events) {
                 error = e.code();
                 break;
@@ -809,19 +985,51 @@ impl AiWorld {
     fn decide(
         &mut self,
         polity: PolityRef,
-        mut candidates: Vec<Candidate>,
+        candidates: Vec<Candidate>,
         budget: u8,
         events: &mut Vec<AiEvent>,
     ) {
-        candidates.retain(|c| c.score.total() > 0);
-        candidates.sort_by(|a, b| {
+        // Before every decision all open candidates are judged again on the
+        // current state and ranked anew (#360, #368): an earlier decision of
+        // this turn may make one possible, pointless or more valuable.
+        let rank = |a: &Candidate, b: &Candidate| {
             b.score
                 .total()
                 .cmp(&a.score.total())
                 .then(a.action.cmp(&b.action))
                 .then(a.target.cmp(&b.target))
-        });
-        for c in candidates.into_iter().take(usize::from(budget)) {
+        };
+        let mut pool = candidates;
+        let mut left = budget;
+        loop {
+            for c in &mut pool {
+                self.rejudge(polity, c);
+            }
+            // An offer whose terms all exist already is accepted to close it,
+            // without using a decision, even once the budget is spent (#359,
+            // #362, #363).
+            if let Some(i) = pool.iter().position(|c| self.moot(c)) {
+                let c = pool.remove(i);
+                self.carry_out(polity, c, events);
+                continue;
+            }
+            if left == 0 {
+                break;
+            }
+            // A decision fulfilled by an earlier one of this turn (e.g. a
+            // recognition granted by accepting an offer) or not possible yet
+            // waits and uses no decision (#346, #354).
+            let best = pool
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.score.total() > 0 && !self.fulfilled(c))
+                .min_by(|(_, a), (_, b)| rank(a, b))
+                .map(|(i, _)| i);
+            let Some(i) = best else {
+                break;
+            };
+            left -= 1;
+            let c = pool.remove(i);
             self.carry_out(polity, c, events);
         }
     }
@@ -1069,10 +1277,13 @@ impl AiWorld {
             .map(|(id, p)| (*id, p.clone()))
             .collect();
         for (id, p) in &incoming {
-            let Some(o) = k.observed.get(&p.from) else {
+            let Some((value, goal)) = self.offer_value_now(polity, p) else {
                 continue;
             };
-            let (value, goal) = offer_value(&agent.traits, o, &p.terms);
+            // Acceptance is judged by value alone: an offer not yet possible
+            // may become so through an earlier decision of this turn (#352);
+            // one still impossible then is skipped without using a decision
+            // (#348) and stays open until it can be carried out or expires.
             let accept = value >= 0;
             candidates.push(Candidate {
                 action: ActionKind::Respond,
@@ -1099,6 +1310,26 @@ impl AiWorld {
             .map(|p| if p.from == polity { p.to } else { p.from })
             .collect();
         for (q, o) in &k.observed {
+            // Returning a recognition does not wait for an open offer: the
+            // offer stays acceptable (#336, #339).
+            if o.recognized_by && !o.recognizes && o.opinion >= 0 {
+                candidates.push(Candidate {
+                    action: ActionKind::Recognize,
+                    target: *q,
+                    flag: true,
+                    score: UtilityScore {
+                        goal: Goal::Recognition,
+                        priority: k.priorities[Goal::Recognition.index()],
+                        fit: 60,
+                        cost: 0,
+                    },
+                    commands: vec![PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+                        by: polity,
+                        target: *q,
+                        recognized: true,
+                    })],
+                });
+            }
             if pending.contains(q) {
                 continue;
             }
@@ -1106,11 +1337,7 @@ impl AiWorld {
                 .last_offer
                 .get(q)
                 .is_none_or(|at| months_between(*at, self.period) >= REOFFER_MONTHS);
-            // An offer that includes the agent's own recognition replaces
-            // a separate recognition in the same turn; otherwise the
-            // recognition would make the offer unacceptable (#333).
-            let offers_relations = !o.relations && waited;
-            if offers_relations {
+            if !o.relations && waited {
                 let mut terms = vec![Term::EstablishRelations];
                 if !o.recognizes {
                     terms.push(Term::Recognize {
@@ -1160,24 +1387,6 @@ impl AiWorld {
                         to: *q,
                         terms: vec![Term::TradeAgreement],
                         counters: None,
-                    })],
-                });
-            }
-            if o.recognized_by && !o.recognizes && o.opinion >= 0 && !offers_relations {
-                candidates.push(Candidate {
-                    action: ActionKind::Recognize,
-                    target: *q,
-                    flag: true,
-                    score: UtilityScore {
-                        goal: Goal::Recognition,
-                        priority: k.priorities[Goal::Recognition.index()],
-                        fit: 60,
-                        cost: 0,
-                    },
-                    commands: vec![PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
-                        by: polity,
-                        target: *q,
-                        recognized: true,
                     })],
                 });
             }
@@ -1286,7 +1495,10 @@ pub(crate) fn plan_budget(t: &Traits, k: &Knowledge, expected: Money, debt_servi
 pub(crate) fn offer_value(t: &Traits, o: &Observation, terms: &[Term]) -> (i32, Goal) {
     let open = i32::from(t.openness);
     let mut value = 0;
-    let mut goal = Goal::Recognition;
+    // The goal does not depend on the order of the terms (#366): a claim
+    // term makes it security, else a trade term trade growth.
+    let mut security = false;
+    let mut trade = false;
     for term in terms {
         value += match term {
             Term::EstablishRelations => 10 + open / 5,
@@ -1303,21 +1515,21 @@ pub(crate) fn offer_value(t: &Traits, o: &Observation, terms: &[Term]) -> (i32, 
                 side: Side::Addressee,
             } => 5,
             Term::TradeAgreement => {
-                goal = Goal::TradeGrowth;
+                trade = true;
                 (i32::from(o.trade_factor) - 900) / 20
             }
             Term::DropClaim {
                 side: Side::Proposer,
                 ..
             } => {
-                goal = Goal::Security;
+                security = true;
                 25
             }
             Term::DropClaim {
                 side: Side::Addressee,
                 ..
             } => {
-                goal = Goal::Security;
+                security = true;
                 -(10 + i32::from(t.ambition) / 4)
             }
         };
@@ -1325,6 +1537,13 @@ pub(crate) fn offer_value(t: &Traits, o: &Observation, terms: &[Term]) -> (i32, 
     if o.opinion < -50 {
         value -= 20;
     }
+    let goal = if security {
+        Goal::Security
+    } else if trade {
+        Goal::TradeGrowth
+    } else {
+        Goal::Recognition
+    };
     (value, goal)
 }
 
@@ -1390,6 +1609,24 @@ mod tests {
             openness: 50,
             ambition: 0,
         }
+    }
+
+    #[test]
+    fn the_order_of_terms_does_not_change_the_judgement() {
+        // #366: the same terms in any order give the same value and goal.
+        let mut w = seed_world(2, Mode::Sandbox, (1936, 1), true);
+        w.observe(2);
+        let o = w.knowledge[&2].observed[&1];
+        let trade = Term::TradeAgreement;
+        let claim = Term::DropClaim {
+            side: Side::Proposer,
+            region: 1,
+        };
+        let a = offer_value(&traits(0), &o, &[trade, claim]);
+        let b = offer_value(&traits(0), &o, &[claim, trade]);
+        assert_eq!(a, b);
+        assert_eq!(a.1, Goal::Security);
+        assert_eq!(offer_value(&traits(0), &o, &[trade]).1, Goal::TradeGrowth);
     }
 
     #[test]
