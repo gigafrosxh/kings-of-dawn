@@ -964,64 +964,52 @@ impl AiWorld {
     fn decide(
         &mut self,
         polity: PolityRef,
-        mut candidates: Vec<Candidate>,
+        candidates: Vec<Candidate>,
         budget: u8,
         events: &mut Vec<AiEvent>,
     ) {
-        candidates.retain(|c| c.score.total() > 0);
-        candidates.sort_by(|a, b| {
+        // Before every decision all open candidates are judged again on the
+        // current state and ranked anew (#360, #368): an earlier decision of
+        // this turn may make one possible, pointless or more valuable.
+        let rank = |a: &Candidate, b: &Candidate| {
             b.score
                 .total()
                 .cmp(&a.score.total())
                 .then(a.action.cmp(&b.action))
                 .then(a.target.cmp(&b.target))
-        });
+        };
+        let mut pool = candidates;
         let mut left = budget;
-        // Candidates not possible (yet) wait; each executed decision may make
-        // one of them possible, e.g. an accreditation after relations (#354).
-        let mut waiting: Vec<Candidate> = Vec::new();
-        for mut c in candidates {
-            // An answer is judged on the state when it is given, not when it
-            // was planned (#360).
-            self.rejudge(polity, &mut c);
+        loop {
+            for c in &mut pool {
+                self.rejudge(polity, c);
+            }
             // An offer whose terms all exist already is accepted to close it,
             // without using a decision, even once the budget is spent (#359,
-            // #362).
-            if self.moot(&c) {
+            // #362, #363).
+            if let Some(i) = pool.iter().position(|c| self.moot(c)) {
+                let c = pool.remove(i);
                 self.carry_out(polity, c, events);
                 continue;
             }
             if left == 0 {
-                continue;
+                break;
             }
             // A decision fulfilled by an earlier one of this turn (e.g. a
-            // recognition granted by accepting an offer) is dropped and uses
-            // no decision (#346).
-            if self.fulfilled(&c) {
-                waiting.push(c);
-                continue;
-            }
+            // recognition granted by accepting an offer) or not possible yet
+            // waits and uses no decision (#346, #354).
+            let best = pool
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.score.total() > 0 && !self.fulfilled(c))
+                .min_by(|(_, a), (_, b)| rank(a, b))
+                .map(|(i, _)| i);
+            let Some(i) = best else {
+                break;
+            };
             left -= 1;
+            let c = pool.remove(i);
             self.carry_out(polity, c, events);
-            loop {
-                for w in &mut waiting {
-                    self.rejudge(polity, w);
-                }
-                if let Some(i) = waiting.iter().position(|w| self.moot(w)) {
-                    let w = waiting.remove(i);
-                    self.carry_out(polity, w, events);
-                    continue;
-                }
-                if left == 0 {
-                    break;
-                }
-                let Some(i) = waiting.iter().position(|w| !self.fulfilled(w)) else {
-                    break;
-                };
-                left -= 1;
-                let w = waiting.remove(i);
-                self.carry_out(polity, w, events);
-            }
         }
     }
 
