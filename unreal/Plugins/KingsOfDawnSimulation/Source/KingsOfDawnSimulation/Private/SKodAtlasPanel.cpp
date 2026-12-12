@@ -14,6 +14,7 @@
 #include "KodNetworkRegistry.h"
 #include "KodDiplomacyRegistry.h"
 #include "KodAiRegistry.h"
+#include "KodGameRegistry.h"
 #include "Internationalization/Internationalization.h"
 #include "Widgets/Input/SSlider.h"
 #include "KodGeoEditor.h"
@@ -473,6 +474,10 @@ void SKodAtlasPanel::Construct(const FArguments& InArgs)
 						}
 					})
 				]
+				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(10.f)
+				[
+					SAssignNew(ClockBar, SBox)
+				]
 				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(14.f, 8.f)
 				[
 					SAssignNew(StatusLine, STextBlock).Font(KodStyle::Font(10, true)).ColorAndOpacity(KodStyle::Text)
@@ -699,6 +704,17 @@ void SKodAtlasPanel::Rebuild()
 	TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
 	auto Step = [Weak](int32 Delta) { return [Weak, Delta]() { if (auto P = Weak.Pin()) P->StepYear(Delta); }; };
 	Side->ClearChildren();
+	if (ClockBar.IsValid())
+	{
+		ClockBar->SetContent(BuildClockBar());
+	}
+
+	// F-39: the game control panel likewise replaces the side panel (mockup F-39), in every map mode.
+	if (bGamePanel && VM.GetGameRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildGamePanel()];
+		return;
+	}
 
 	// F-08: the character editor takes the whole side panel (mockup F-08), closed with X.
 	if (bPersonEditor && VM.GetMapMode() == EKodAtlasMapMode::States && VM.GetPersonRegistry() && VM.GetPolityRegistry())
@@ -1696,6 +1712,7 @@ void SKodAtlasPanel::SetPersonEditorOpen(bool bOpen)
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
 	bAiPanel = bAiPanel && !bOpen;
+	bGamePanel = bGamePanel && !bOpen;
 	PersonMessage.Reset();
 	Rebuild();
 }
@@ -2011,6 +2028,7 @@ void SKodAtlasPanel::SetConstitutionOpen(bool bOpen)
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
 	bAiPanel = bAiPanel && !bOpen;
+	bGamePanel = bGamePanel && !bOpen;
 	Rebuild();
 }
 
@@ -2349,6 +2367,7 @@ void SKodAtlasPanel::SetAdministrationOpen(bool bOpen)
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
 	bAiPanel = bAiPanel && !bOpen;
+	bGamePanel = bGamePanel && !bOpen;
 	Rebuild();
 }
 
@@ -2681,6 +2700,7 @@ void SKodAtlasPanel::SetLegislationOpen(bool bOpen)
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
 	bAiPanel = bAiPanel && !bOpen;
+	bGamePanel = bGamePanel && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3122,6 +3142,7 @@ void SKodAtlasPanel::SetBudgetOpen(bool bOpen)
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
 	bAiPanel = bAiPanel && !bOpen;
+	bGamePanel = bGamePanel && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3507,6 +3528,7 @@ void SKodAtlasPanel::SetPopulationOpen(bool bOpen)
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
 	bAiPanel = bAiPanel && !bOpen;
+	bGamePanel = bGamePanel && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -3856,6 +3878,7 @@ void SKodAtlasPanel::SetMarketOpen(bool bOpen)
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
 	bAiPanel = bAiPanel && !bOpen;
+	bGamePanel = bGamePanel && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
 	bAdministration = bAdministration && !bOpen;
@@ -4154,6 +4177,7 @@ void SKodAtlasPanel::SetSettlementOpen(bool bOpen)
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
 	bAiPanel = bAiPanel && !bOpen;
+	bGamePanel = bGamePanel && !bOpen;
 	bMarket = bMarket && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
 	bConstitution = bConstitution && !bOpen;
@@ -4534,6 +4558,7 @@ void SKodAtlasPanel::SetFirmOpen(bool bOpen)
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
 	bAiPanel = bAiPanel && !bOpen;
+	bGamePanel = bGamePanel && !bOpen;
 	bSettlement = bSettlement && !bOpen;
 	bMarket = bMarket && !bOpen;
 	bPersonEditor = bPersonEditor && !bOpen;
@@ -4990,6 +5015,7 @@ void SKodAtlasPanel::SetCurrencyOpen(bool bOpen)
 	bNetwork = bNetwork && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
 	bAiPanel = bAiPanel && !bOpen;
+	bGamePanel = bGamePanel && !bOpen;
 	bFirm = bFirm && !bOpen;
 	bSettlement = bSettlement && !bOpen;
 	bMarket = bMarket && !bOpen;
@@ -5763,6 +5789,7 @@ void SKodAtlasPanel::SetNetworkOpen(bool bOpen)
 	bPopulation = bPopulation && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
 	bAiPanel = bAiPanel && !bOpen;
+	bGamePanel = bGamePanel && !bOpen;
 	NetInputError = FText::GetEmpty();
 	Rebuild();
 }
@@ -6257,6 +6284,7 @@ void SKodAtlasPanel::SetDiplomacyOpen(bool bOpen)
 {
 	bDiplomacy = bOpen;
 	bAiPanel = bAiPanel && !bOpen;
+	bGamePanel = bGamePanel && !bOpen;
 	bNetwork = bNetwork && !bOpen;
 	bCurrency = bCurrency && !bOpen;
 	bFirm = bFirm && !bOpen;
@@ -6814,9 +6842,341 @@ namespace
 	const TCHAR* const KodAiRoman[] = {TEXT("I"), TEXT("II"), TEXT("III"), TEXT("IV"), TEXT("V")};
 }
 
+void SKodAtlasPanel::SetGameOpen(bool bOpen)
+{
+	bGamePanel = bOpen;
+	bAiPanel = bAiPanel && !bOpen;
+	bDiplomacy = bDiplomacy && !bOpen;
+	bNetwork = bNetwork && !bOpen;
+	bCurrency = bCurrency && !bOpen;
+	bFirm = bFirm && !bOpen;
+	bSettlement = bSettlement && !bOpen;
+	bMarket = bMarket && !bOpen;
+	bPersonEditor = bPersonEditor && !bOpen;
+	bConstitution = bConstitution && !bOpen;
+	bAdministration = bAdministration && !bOpen;
+	bLegislation = bLegislation && !bOpen;
+	bBudget = bBudget && !bOpen;
+	bPopulation = bPopulation && !bOpen;
+	GameNote = FText::GetEmpty();
+	Rebuild();
+}
+
+void SKodAtlasPanel::SetGameTab(uint8 Tab)
+{
+	GameTab = FMath::Min<uint8>(Tab, 2);
+	GameNote = FText::GetEmpty();
+	Rebuild();
+}
+
+namespace
+{
+	FText KodGameModeName(bool bSandbox)
+	{
+		return bSandbox ? LOCTEXT("GameSandbox", "Sandkasten") : LOCTEXT("GameRealism", "Realismus");
+	}
+
+	FText KodGameSpeedLine(uint8 Speed)
+	{
+		return FText::Format(LOCTEXT("GameSpeedLine", "{0} · {1} Tage/s"), FKodGameRegistry::SpeedText(Speed),
+			FText::AsNumber(FKodGameRegistry::DaysPerSecond(Speed)));
+	}
+}
+
+TArray<FText> SKodAtlasPanel::GetGameTexts() const
+{
+	TArray<FText> Out;
+	const FKodGameRegistry* Game = ViewModel.IsValid() ? ViewModel->GetGameRegistry() : nullptr;
+	if (!Game || !Game->IsValid())
+	{
+		return Out;
+	}
+	const FKodGameView& V = Game->View();
+	Out.Add(KodGameModeName(V.bSandbox));
+	Out.Add(FKodGameRegistry::DateText(V));
+	Out.Add(KodGameSpeedLine(V.Speed));
+	Out.Add(V.bPaused ? LOCTEXT("GamePausedYes", "Ja") : LOCTEXT("GamePausedNo", "Nein"));
+	Out.Add(FKodGameRegistry::AutosaveName(V.Autosave));
+	return Out;
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildClockBar()
+{
+	FKodGameRegistry* Game = ViewModel.IsValid() ? ViewModel->GetGameRegistry() : nullptr;
+	if (!Game || !Game->IsValid())
+	{
+		return SNullWidget::NullWidget;
+	}
+	const TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	auto With = [Weak](TFunction<void(FKodGameRegistry&)> Command)
+	{
+		return [Weak, Command]()
+		{
+			if (const TSharedPtr<FKodAtlasViewModel> Model = Weak.Pin())
+			{
+				if (FKodGameRegistry* Reg = Model->GetGameRegistry())
+				{
+					Command(*Reg);
+				}
+			}
+		};
+	};
+	const FKodGameView& V = Game->View();
+	const uint8 Next = V.Speed % 5 + 1;
+	// Mockup top bar: date, pause, run, faster, speed; "System" opens the game panel.
+	return SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Panel).Padding(FMargin(8.f, 4.f))
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4.f, 0.f, 10.f, 0.f)
+		[
+			SNew(SBox).MinDesiredWidth(170.f)
+			[
+				SNew(STextBlock).Font(KodStyle::Font(12, true)).ColorAndOpacity(KodStyle::Brass)
+				.Text_Lambda([Weak]()
+				{
+					const TSharedPtr<FKodAtlasViewModel> Model = Weak.Pin();
+					const FKodGameRegistry* Reg = Model ? Model->GetGameRegistry() : nullptr;
+					return Reg ? FKodGameRegistry::DateText(Reg->View()) : FText::GetEmpty();
+				})
+			]
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[MakeButton(LOCTEXT("ClockPause", "Pause"), With([](FKodGameRegistry& R) { R.SetPaused(true); }), V.bPaused)]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[MakeButton(LOCTEXT("ClockRun", "Start"), With([](FKodGameRegistry& R) { R.SetPaused(false); }), !V.bPaused)]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[MakeButton(LOCTEXT("ClockFaster", "»"), With([Next](FKodGameRegistry& R) { R.SetSpeed(Next); }))]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6.f, 0.f)
+		[SNew(STextBlock).Font(KodStyle::Font(11, true)).ColorAndOpacity(KodStyle::Text).Text(FText::Format(LOCTEXT("ClockSpeed", "×{0}"), FText::AsNumber(V.Speed)))]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[MakeButton(LOCTEXT("ClockSystem", "System"), [this]() { SetGameOpen(!bGamePanel); }, bGamePanel)]
+	];
+}
+
+TSharedRef<SWidget> SKodAtlasPanel::BuildGamePanel()
+{
+	FKodGameRegistry* Game = ViewModel->GetGameRegistry();
+	auto Note = [](const FText& Text, bool bWarning = false)
+	{
+		return SNew(STextBlock).Text(Text).Font(KodStyle::Font(10))
+			.ColorAndOpacity(bWarning ? KodStyle::Warning : KodStyle::TextDim).AutoWrapText(true);
+	};
+	const TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight()
+	[
+		SNew(SBorder).BorderImage(KodStyle::White()).BorderBackgroundColor(KodStyle::Header).Padding(FMargin(10.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[SNew(STextBlock).Text(LOCTEXT("GameTitle", "Spielsteuerung")).Font(KodStyle::Font(13, true)).ColorAndOpacity(KodStyle::Brass)]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[MakeCloseButton([this]() { SetGameOpen(false); })]
+		]
+	];
+	if (!Game || !Game->IsValid())
+	{
+		Box->AddSlot().AutoHeight().Padding(4.f, 6.f)
+		[Note(Game ? Game->View().Error : LOCTEXT("GameUnavailable", "Kein Spiel geladen."), true)];
+		return Box;
+	}
+	const FKodGameView V = Game->View();
+
+	// Tabs (mockup: Spielmodus, Zeit, Spielstände).
+	const TSharedRef<SUniformGridPanel> Tabs = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+	const FText TabLabels[] = {LOCTEXT("GameTabMode", "Spielmodus"), LOCTEXT("GameTabTime", "Zeit"), LOCTEXT("GameTabSaves", "Spielstände")};
+	for (uint8 Index = 0; Index < 3; ++Index)
+	{
+		Tabs->AddSlot(Index, 0)[MakeButton(TabLabels[Index], [this, Index]() { SetGameTab(Index); }, GameTab == Index)];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f, 4.f)[Tabs];
+	const FText Message = !GameNote.IsEmpty() ? GameNote : Game->GetMessage();
+	if (!Message.IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(4.f, 1.f)[Note(Message, GameNote.IsEmpty() && Game->IsMessageError())];
+	}
+
+	const TWeakPtr<FKodAtlasViewModel> Weak = ViewModel;
+	auto With = [this, Weak](TFunction<void(FKodGameRegistry&)> Command)
+	{
+		return [this, Weak, Command]()
+		{
+			GameNote = FText::GetEmpty();
+			if (const TSharedPtr<FKodAtlasViewModel> Model = Weak.Pin())
+			{
+				if (FKodGameRegistry* Reg = Model->GetGameRegistry())
+				{
+					Command(*Reg);
+				}
+			}
+			Rebuild();
+		};
+	};
+	const FText Control = V.Player != 0 ? FText::Format(LOCTEXT("GamePlayerState", "Spieler · {0}"), KodAiName(V.Player))
+		: LOCTEXT("GameObserver", "Beobachter");
+
+	if (GameTab == 0)
+	{
+		const TSharedRef<SVerticalBox> Details = SNew(SVerticalBox);
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("GameMode", "Modus"), KodGameModeName(V.bSandbox))];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("GameComplexity", "Komplexität"), FKodGameRegistry::ComplexityName(V.Complexity))];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("GameControl", "Steuerung"), Control)];
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("GameStart", "Datum"), FKodGameRegistry::DateText(V))];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("GameRunning", "Laufendes Spiel"), Details)];
+		Box->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(V.Player != 0 ? LOCTEXT("GameToObserver", "Beobachtermodus") : LOCTEXT("GameTakeState", "Staat 1 übernehmen"),
+			With([Player = V.Player](FKodGameRegistry& R) { R.SetObserver(Player != 0 ? 0 : 1); }))];
+		Box->AddSlot().AutoHeight().Padding(4.f, 2.f)
+		[Note(V.bSandbox ? LOCTEXT("GameSandboxRules", "Sandkasten: Datumssprünge und Charakteränderungen erlaubt.")
+			: LOCTEXT("GameRealismRules", "Realismus: Die Zeit läuft nur vorwärts, ohne Sprünge."))];
+
+		// New game: mode, complexity, start year (astronomical; year 0 = 1 v. Chr.).
+		const TSharedRef<SVerticalBox> Setup = SNew(SVerticalBox);
+		const TSharedRef<SUniformGridPanel> Modes = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+		Modes->AddSlot(0, 0)[MakeButton(KodGameModeName(false), [this]() { bNewSandbox = false; Rebuild(); }, !bNewSandbox)];
+		Modes->AddSlot(1, 0)[MakeButton(KodGameModeName(true), [this]() { bNewSandbox = true; Rebuild(); }, bNewSandbox)];
+		Setup->AddSlot().AutoHeight()[Modes];
+		const TSharedRef<SUniformGridPanel> Levels = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+		const FText LevelLabels[] = {LOCTEXT("GameSimple", "Einfach"), LOCTEXT("GameStandard", "Standard"), LOCTEXT("GameFull", "Voll")};
+		for (uint8 Index = 0; Index < 3; ++Index)
+		{
+			Levels->AddSlot(Index, 0)[MakeButton(LevelLabels[Index], [this, Index]() { NewComplexity = Index; Rebuild(); }, NewComplexity == Index)];
+		}
+		Setup->AddSlot().AutoHeight()[Levels];
+		const bool bBc = NewYear <= 0;
+		Setup->AddSlot().AutoHeight()[Row(LOCTEXT("GameNewStart", "Start"),
+			FKodGameRegistry::DateText(1, 1, bBc, bBc ? 1 - NewYear : NewYear))];
+		const TSharedRef<SUniformGridPanel> Years = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+		const int32 Steps[] = {-100, -10, -1, 1, 10, 100};
+		for (int32 Index = 0; Index < 6; ++Index)
+		{
+			const int32 Delta = Steps[Index];
+			Years->AddSlot(Index, 0)[MakeButton(FText::FromString(FString::Printf(TEXT("%+d"), Delta)),
+				[this, Delta]() { NewYear = FMath::Clamp(NewYear + Delta, -4999, 4999); Rebuild(); })];
+		}
+		Setup->AddSlot().AutoHeight()[Years];
+		Setup->AddSlot().AutoHeight().Padding(2.f)
+		[MakeButton(LOCTEXT("GameNew", "Neues Spiel starten"), With([this](FKodGameRegistry& R)
+		{
+			if (R.NewGame(bNewSandbox, NewComplexity, NewYear, 1, 1, true))
+			{
+				GameNote = LOCTEXT("GameStarted", "Neues Spiel gestartet (pausiert).");
+			}
+		}))];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("GameNewTitle", "Neues Spiel"), Setup)];
+	}
+	else if (GameTab == 1)
+	{
+		// Time / selection (mockup: Pause, 1×–5×).
+		const TSharedRef<SUniformGridPanel> Speeds = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+		Speeds->AddSlot(0, 0)[MakeButton(LOCTEXT("GamePause", "Pause"), With([Paused = V.bPaused](FKodGameRegistry& R) { R.SetPaused(!Paused); }), V.bPaused)];
+		for (uint8 Speed = 1; Speed <= 5; ++Speed)
+		{
+			Speeds->AddSlot(Speed, 0)[MakeButton(FKodGameRegistry::SpeedText(Speed), With([Speed](FKodGameRegistry& R)
+			{
+				R.SetSpeed(Speed);
+				R.SetPaused(false);
+			}), !V.bPaused && V.Speed == Speed)];
+		}
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("GameTime", "Zeit / Auswahl"), Speeds)];
+
+		// Details (mockup: Modus, Datum, Geschwindigkeit, Pause, Autosave).
+		const TArray<FText> Texts = GetGameTexts();
+		const TSharedRef<SVerticalBox> Details = SNew(SVerticalBox);
+		const FText Labels[] = {LOCTEXT("GameMode", "Modus"), LOCTEXT("GameDate", "Datum"), LOCTEXT("GameSpeed", "Geschwindigkeit"),
+			LOCTEXT("GamePaused", "Pause"), LOCTEXT("GameAutosave", "Autosave")};
+		for (int32 Index = 0; Index < Texts.Num() && Index < 5; ++Index)
+		{
+			Details->AddSlot().AutoHeight()[Row(Labels[Index], Texts[Index])];
+		}
+		Details->AddSlot().AutoHeight()[Row(LOCTEXT("GameControl", "Steuerung"), Control)];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("GameDetails", "Details"), Details)];
+
+		// Actions: single steps, sandbox jumps, replay.
+		const TSharedRef<SUniformGridPanel> Actions = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+		Actions->AddSlot(0, 0)[MakeButton(LOCTEXT("GameDay", "+1 Tag"), With([](FKodGameRegistry& R) { R.AdvanceDays(1); }))];
+		Actions->AddSlot(1, 0)[MakeButton(LOCTEXT("GameMonth", "+30 Tage"), With([](FKodGameRegistry& R) { R.AdvanceDays(30); }))];
+		const int32 Era = V.bBc ? -V.EraYear : V.EraYear;
+		auto Jump = [Era, Month = V.Month, Day = V.Day](int32 Years)
+		{
+			return [Era, Month, Day, Years](FKodGameRegistry& R)
+			{
+				// Era years skip zero: 1 v. Chr. + 1 = 1 n. Chr.
+				int32 Target = Era + Years;
+				if (Era < 0 && Target >= 0)
+				{
+					++Target;
+				}
+				R.JumpTo(Target < 0, FMath::Abs(Target), static_cast<uint8>(Month), static_cast<uint8>(FMath::Min(Day, 28)));
+			};
+		};
+		Actions->AddSlot(0, 1)[MakeButton(LOCTEXT("GameJump1", "Sprung +1 Jahr"), With(Jump(1)), false, V.bSandbox)];
+		Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("GameJump10", "Sprung +10 Jahre"), With(Jump(10)), false, V.bSandbox)];
+		Actions->AddSlot(0, 2)[MakeButton(LOCTEXT("GameReplay", "Replay"), With([this, Months = V.Months](FKodGameRegistry& R)
+		{
+			bool bEqual = false;
+			if (R.ReplayCheck(bEqual))
+			{
+				GameNote = bEqual ? FText::Format(LOCTEXT("GameReplayOk", "Replay identisch: {0} Monate erneut simuliert."), FText::AsNumber(Months))
+					: LOCTEXT("GameReplayDiff", "Replay weicht ab.");
+			}
+		}))];
+		Actions->AddSlot(1, 2)[MakeButton(LOCTEXT("GameSaveQuick", "Spiel speichern"), [this]() { SetGameTab(2); })];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("GameActions", "Aktionen"), Actions)];
+		if (!V.bSandbox)
+		{
+			Box->AddSlot().AutoHeight().Padding(4.f, 2.f)[Note(LOCTEXT("GameJumpSandbox", "Datumssprünge gibt es nur im Sandkasten."))];
+		}
+	}
+	else
+	{
+		// Saves: manual save, fork, autosave policy, list with load.
+		const FString Name = Game->NextSaveName();
+		const FString Current = V.SaveName;
+		const TSharedRef<SUniformGridPanel> SaveActions = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+		SaveActions->AddSlot(0, 0)[MakeButton(LOCTEXT("GameSave", "Spiel speichern"), With([this, Name](FKodGameRegistry& R)
+		{
+			R.Save(Name, 0);
+		}))];
+		SaveActions->AddSlot(1, 0)[MakeButton(LOCTEXT("GameFork", "Abzweigung speichern"), With([Name, Current](FKodGameRegistry& R)
+		{
+			R.Save(Current.IsEmpty() ? Name : (TEXT("Abzweigung ") + Current).Left(64), 2);
+		}), false, !Current.IsEmpty())];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("GameSaveTitle", "Speichern"), SaveActions)];
+		Box->AddSlot().AutoHeight()[Row(LOCTEXT("GameCurrentSave", "Aktueller Spielstand"),
+			Current.IsEmpty() ? LOCTEXT("GameUnsaved", "nicht gespeichert") : FText::FromString(Current))];
+		const TSharedRef<SUniformGridPanel> Auto = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
+		for (uint8 Policy = 0; Policy < 3; ++Policy)
+		{
+			Auto->AddSlot(Policy, 0)[MakeButton(FKodGameRegistry::AutosaveName(Policy), With([Policy](FKodGameRegistry& R) { R.SetAutosave(Policy); }), V.Autosave == Policy)];
+		}
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("GameAutosaveTitle", "Autosave (3 Plätze, rotierend)"), Auto)];
+
+		const TArray<FKodSaveInfo> Saves = Game->ListSaves();
+		const TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+		if (Saves.IsEmpty())
+		{
+			List->AddSlot().AutoHeight().Padding(4.f)[Note(LOCTEXT("GameNoSaves", "Noch keine Spielstände."))];
+		}
+		for (const FKodSaveInfo& S : Saves)
+		{
+			const FText Line = S.bBroken ? FText::Format(LOCTEXT("GameSaveBroken", "{0} · {1}"), FText::FromString(FPaths::GetCleanFilename(S.Path)), S.Error)
+				: FText::Format(LOCTEXT("GameSaveLine", "{0} · {1} · {2} · {3}"), FText::FromString(S.Name), FKodGameRegistry::KindName(S.Kind),
+					FKodGameRegistry::DateText(S.Day, S.Month, S.bBc, S.EraYear), KodGameModeName(S.bSandbox));
+			const FString Path = S.Path;
+			List->AddSlot().AutoHeight().Padding(2.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+				[SNew(STextBlock).Font(KodStyle::Font(10)).ColorAndOpacity(S.bBroken ? KodStyle::Warning : KodStyle::Text).AutoWrapText(true).Text(Line)]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[MakeButton(LOCTEXT("GameLoad", "Laden"), With([Path](FKodGameRegistry& R) { R.Load(Path); }), false, !S.bBroken)]
+			];
+		}
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("GameSavesTitle", "Spielstände"), SNew(SBox).MaxDesiredHeight(360.f)[SNew(SScrollBox) + SScrollBox::Slot()[List]])];
+	}
+	return Box;
+}
+
 void SKodAtlasPanel::SetAiOpen(bool bOpen)
 {
 	bAiPanel = bOpen;
+	bGamePanel = bGamePanel && !bOpen;
 	bDiplomacy = bDiplomacy && !bOpen;
 	bNetwork = bNetwork && !bOpen;
 	bCurrency = bCurrency && !bOpen;

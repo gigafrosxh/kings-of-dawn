@@ -5,6 +5,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Styling/SlateBrush.h"
 #include "Widgets/SLeafWidget.h"
+#include "Widgets/Layout/SBox.h"
 #include "KodAtlas.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -157,6 +158,13 @@ public:
 	void SetAiTab(uint8 Tab, uint32 Polity = 0);
 	/** Detail values of the goals tab, for tests: Staat, Ziel, Priorität, Budget, Nächste Entscheidung. */
 	TArray<FText> GetAiTexts() const;
+	/** F-39 game control panel (#49): mode, time and saves; replaces the side panel while open. */
+	void SetGameOpen(bool bOpen);
+	bool IsGameOpen() const { return bGamePanel; }
+	/** Selects the game tab (0 game mode, 1 time, 2 saves). */
+	void SetGameTab(uint8 Tab);
+	/** Detail values of the time tab, for tests: Modus, Datum, Geschwindigkeit, Pause, Autosave. */
+	TArray<FText> GetGameTexts() const;
 	/** Visible detail lines of the firms panel, for tests: Unternehmen, Eigentümer, Beschäftigte, Kapazität, Gewinn. */
 	TArray<FText> GetFirmTexts() const;
 	/** Square close button of the editors ("X"); sized to its label (#119). */
@@ -283,6 +291,16 @@ private:
 	FString NetName;
 	FString NetCapacity = TEXT("100");
 	FText NetInputError;
+	TSharedRef<SWidget> BuildGamePanel();
+	TSharedRef<SWidget> BuildClockBar();
+	bool bGamePanel = false;
+	/** Game panel state: tab (0 game mode, 1 time, 2 saves), new-game settings, last note. */
+	uint8 GameTab = 1;
+	bool bNewSandbox = false;
+	uint8 NewComplexity = 1;
+	int32 NewYear = 1936;
+	FText GameNote;
+	TSharedPtr<SBox> ClockBar;
 	TSharedRef<SWidget> BuildAiPanel();
 	bool bAiPanel = false;
 	/** AI panel state: tab (0 goals, 1 decisions, 2 debug), state, options and reasons shown, last note. */

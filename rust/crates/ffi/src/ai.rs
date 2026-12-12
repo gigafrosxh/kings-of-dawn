@@ -17,20 +17,72 @@ use kod_ai::{
     PolityCommand, PolityRef, Traits,
 };
 use kod_budget::Category;
-use kod_core::{Decode, Decoder, Encode, SaveFile, SimDate, Simulation};
+use kod_core::{CommandError, Encode, SaveFile, SimDate, Simulation};
 use kod_diplomacy::{DiplomacyCommand, ProposalStatus, Side, Term};
+use kod_game::{Complexity, Game, GameCommand, GameEvent, MAX_ADVANCE_DAYS};
 
 use super::{KodStatus, check_abi, copy_out, guard, set_error, write_out};
 
 /// Most months one call may close.
 pub const KOD_AI_MAX_MONTHS: u32 = 1_200;
 
-/// Opaque AI world handle.
+/// Opaque handle of a game session over an AI world (F-35 world, F-39
+/// clock and saves, `kod_game_*`).
 pub struct KodAi {
-    world: AiWorld,
-    start: Vec<u8>,
-    commands: Vec<AiCommand>,
+    pub(crate) game: Game,
+    pub(crate) base: Game,
+    pub(crate) commands: Vec<GameCommand>,
+    pub(crate) save_name: Option<String>,
     poisoned: bool,
+}
+
+impl KodAi {
+    /// Applies a command and logs it; consecutive day advances merge into
+    /// one entry (the same state either way).
+    pub(crate) fn apply(&mut self, c: GameCommand) -> Result<Vec<GameEvent>, CommandError> {
+        let events = self.game.execute(&c)?;
+        if let (Some(GameCommand::Advance { days: a }), GameCommand::Advance { days: b }) =
+            (self.commands.last_mut(), &c)
+            && *a + *b <= MAX_ADVANCE_DAYS
+        {
+            *a += *b;
+            return Ok(events);
+        }
+        self.commands.push(c);
+        Ok(events)
+    }
+
+    fn apply_ai(&mut self, c: AiCommand) -> Result<(), CommandError> {
+        let c = match c {
+            AiCommand::SetControl {
+                polity,
+                control: Control::Player,
+            } => GameCommand::SetObserver {
+                polity: Some(polity),
+            },
+            AiCommand::SetControl {
+                polity,
+                control: Control::Ai,
+            } => {
+                if self.game.player() != Some(polity) {
+                    return Err(CommandError::Conflict(
+                        "state is not run by the player".to_owned(),
+                    ));
+                }
+                GameCommand::SetObserver { polity: None }
+            }
+            other => GameCommand::Ai(other),
+        };
+        self.apply(c).map(|_| ())
+    }
+}
+
+/// Complexity level matching a world's number of states.
+pub(crate) fn complexity_for(states: usize) -> Complexity {
+    Complexity::ALL
+        .into_iter()
+        .find(|c| states <= c.states() as usize)
+        .unwrap_or(Complexity::Full)
 }
 
 macro_rules! try_status {
@@ -42,7 +94,7 @@ macro_rules! try_status {
     };
 }
 
-fn bad(msg: &str) -> KodStatus {
+pub(crate) fn bad(msg: &str) -> KodStatus {
     set_error(msg);
     KodStatus::InvalidArgument
 }
@@ -57,7 +109,10 @@ fn mode_of(mode: u8) -> Result<Mode, KodStatus> {
 
 /// # Safety
 /// `h` null or a live, exclusively used handle.
-unsafe fn with_handle(h: *mut KodAi, body: impl FnOnce(&mut KodAi) -> KodStatus) -> KodStatus {
+pub(crate) unsafe fn with_handle(
+    h: *mut KodAi,
+    body: impl FnOnce(&mut KodAi) -> KodStatus,
+) -> KodStatus {
     if h.is_null() {
         set_error("null handle");
         return KodStatus::NullPointer;
@@ -75,13 +130,25 @@ unsafe fn with_handle(h: *mut KodAi, body: impl FnOnce(&mut KodAi) -> KodStatus)
     status
 }
 
-fn new_handle(world: AiWorld) -> *mut KodAi {
+pub(crate) fn new_handle(
+    base: Game,
+    commands: Vec<GameCommand>,
+    game: Game,
+    save_name: Option<String>,
+) -> *mut KodAi {
     Box::into_raw(Box::new(KodAi {
-        start: world.to_canonical_bytes(),
-        world,
-        commands: Vec::new(),
+        game,
+        base,
+        commands,
+        save_name,
         poisoned: false,
     }))
+}
+
+fn world_handle(world: AiWorld) -> Result<*mut KodAi, KodStatus> {
+    let complexity = complexity_for(world.agents().len());
+    let game = Game::from_world(world, complexity).map_err(|e| bad(&e.to_string()))?;
+    Ok(new_handle(game.clone(), Vec::new(), game, None))
 }
 
 fn create(
@@ -98,8 +165,9 @@ fn create(
             return KodStatus::NullPointer;
         }
         let world = try_status!(world());
+        let handle = try_status!(world_handle(world));
         // SAFETY: checked non-null; caller guarantees validity.
-        unsafe { write_out(out, new_handle(world)) }
+        unsafe { write_out(out, handle) }
     })
 }
 
@@ -133,11 +201,11 @@ unsafe fn run(
     // SAFETY: forwarded caller contract.
     unsafe {
         with_handle(h, |handle| {
-            let list = try_status!(commands(&handle.world));
+            let list = try_status!(commands(handle.game.world()));
             let mut code = 0;
             for command in list {
-                match handle.world.execute(&command) {
-                    Ok(_) => handle.commands.push(command),
+                match handle.apply_ai(command) {
+                    Ok(()) => {}
                     Err(error) => {
                         set_error(error.to_string());
                         code = error.code();
@@ -227,25 +295,31 @@ pub unsafe extern "C" fn kod_ai_advance_months(
             if !(1..=KOD_AI_MAX_MONTHS).contains(&months) {
                 return bad("months must be 1-1200");
             }
-            // All months or none: a refused month rolls back the months
-            // closed before it in this call (#347).
-            let before = handle.world.clone();
+            // Months pass on the game clock, like time running at speed. All
+            // months or none: a refused day rolls back the whole call (#347).
+            let now = handle.game.clock().date;
+            let Some(target) = kod_game::add_months(now, months) else {
+                return bad("date out of range");
+            };
+            let before = handle.game.clone();
             let logged = handle.commands.len();
+            let last = handle.commands.last().cloned();
+            let mut left = target.to_day_number() - now.to_day_number();
             let mut code = 0;
-            for _ in 0..months {
-                let command = AiCommand::AdvanceMonth {
-                    period: handle.world.period(),
-                };
-                match handle.world.execute(&command) {
-                    Ok(_) => handle.commands.push(command),
-                    Err(error) => {
-                        set_error(error.to_string());
-                        code = error.code();
-                        handle.world = before;
-                        handle.commands.truncate(logged);
-                        break;
+            while left > 0 {
+                let days = left.min(i64::from(MAX_ADVANCE_DAYS)) as u32;
+                if let Err(error) = handle.apply(GameCommand::Advance { days }) {
+                    set_error(error.to_string());
+                    code = error.code();
+                    // `apply` may have merged days into the last entry.
+                    handle.game = before;
+                    handle.commands.truncate(logged);
+                    if let (Some(slot), Some(last)) = (handle.commands.last_mut(), last) {
+                        *slot = last;
                     }
+                    break;
                 }
+                left -= i64::from(days);
             }
             report(out_code, code)
         })
@@ -419,10 +493,7 @@ pub unsafe extern "C" fn kod_ai_replay_check(h: *mut KodAi, out_equal: *mut u8) 
                 set_error("null output pointer");
                 return KodStatus::NullPointer;
             }
-            let Ok(mut replay) = AiWorld::decode(&mut Decoder::new(&handle.start)) else {
-                set_error("start world unreadable");
-                return KodStatus::InvalidSave;
-            };
+            let mut replay = handle.base.clone();
             let mut equal = true;
             for c in &handle.commands {
                 if replay.execute(c).is_err() {
@@ -430,7 +501,7 @@ pub unsafe extern "C" fn kod_ai_replay_check(h: *mut KodAi, out_equal: *mut u8) 
                     break;
                 }
             }
-            equal &= replay.to_canonical_bytes() == handle.world.to_canonical_bytes();
+            equal &= replay.to_canonical_bytes() == handle.game.to_canonical_bytes();
             write_out(out_equal, u8::from(equal))
         })
     }
@@ -716,7 +787,7 @@ pub unsafe extern "C" fn kod_ai_view_json(
     unsafe {
         with_handle(h, |handle| {
             copy_out(
-                view_json(&handle.world, polity).as_bytes(),
+                view_json(handle.game.world(), polity).as_bytes(),
                 buf,
                 cap,
                 out_len,
@@ -739,9 +810,9 @@ pub unsafe extern "C" fn kod_ai_save(
     // SAFETY: forwarded caller contract.
     unsafe {
         with_handle(h, |handle| {
-            let (year, month) = handle.world.period();
+            let (year, month) = handle.game.world().period();
             let date = SimDate::new(year, month, 1).expect("validated world month");
-            let sim = Simulation::<AiDomain>::new(0, date, handle.world.clone());
+            let sim = Simulation::<AiDomain>::new(0, date, handle.game.world().clone());
             copy_out(&SaveFile::write(&sim), buf, cap, out_len)
         })
     }
@@ -771,8 +842,9 @@ pub unsafe extern "C" fn kod_ai_load(
         let bytes = unsafe { std::slice::from_raw_parts(data, len) };
         match SaveFile::load::<AiDomain>(bytes) {
             Ok(sim) if sim.queued() == 0 => {
+                let handle = try_status!(world_handle(sim.state().clone()));
                 // SAFETY: checked non-null; caller guarantees validity.
-                unsafe { write_out(out, new_handle(sim.state().clone())) }
+                unsafe { write_out(out, handle) }
             }
             Ok(_) => {
                 set_error("save contains pending AI commands");
