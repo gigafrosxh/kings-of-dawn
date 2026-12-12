@@ -137,6 +137,9 @@ bool FKodAiUiTest::RunTest(const FString& Parameters)
 	if (Contact && TestTrue(TEXT("offer button"), Click(*FString::Printf(TEXT("Staat %u: Beziehungen anbieten"), Contact->Polity))))
 	{
 		TestTrue(TEXT("offer pending"), Ai->View(1).Offers.ContainsByPredicate([Contact](const FKodAiOffer& O) { return O.From == 1 && O.To == Contact->Polity; }));
+		// #370: the view carries every term of the offer.
+		TestTrue(TEXT("offer terms"), Ai->View(1).Offers.ContainsByPredicate([Contact](const FKodAiOffer& O)
+			{ return O.From == 1 && O.To == Contact->Polity && !O.Terms.IsEmpty() && O.Terms[0].Term == TEXT("relations"); }));
 	}
 
 	// Debug: character and limited knowledge.

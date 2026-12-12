@@ -830,6 +830,17 @@ impl AiWorld {
 
     /// Re-judges a planned answer on the current state (#360).
     fn rejudge(&self, polity: PolityRef, c: &mut Candidate) {
+        // An own diplomatic initiative follows the priority the agent has
+        // now; an earlier decision may have lowered it (#371).
+        if matches!(
+            c.action,
+            ActionKind::Recognize | ActionKind::OfferRelations | ActionKind::OfferTrade
+        ) {
+            if let Some(k) = self.knowledge.get(&polity) {
+                c.score.priority = k.priorities[c.score.goal.index()];
+            }
+            return;
+        }
         if c.action != ActionKind::Respond {
             return;
         }

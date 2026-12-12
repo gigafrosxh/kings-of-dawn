@@ -266,6 +266,19 @@ FKodAiView FKodAiRegistry::View(uint32 Polity) const
 			O.bTrade = Kind == TEXT("trade");
 			O.bRelations = Kind == TEXT("relations");
 			bOk &= O.bTrade || O.bRelations || Kind == TEXT("recognition") || Kind == TEXT("other");
+			for (const TSharedPtr<FJsonObject>& T : AiObjects(*P, TEXT("terms"), bOk))
+			{
+				FKodAiOfferTerm Term;
+				FString Side;
+				bOk &= T->TryGetStringField(TEXT("term"), Term.Term) && T->TryGetStringField(TEXT("side"), Side)
+					&& AiRead(*T, TEXT("region"), 0, MAX_uint32, Term.Region);
+				const bool bSided = Term.Term == TEXT("recognize") || Term.Term == TEXT("embassy") || Term.Term == TEXT("drop_claim");
+				bOk &= bSided ? (Side == TEXT("proposer") || Side == TEXT("addressee"))
+					: ((Term.Term == TEXT("relations") || Term.Term == TEXT("trade")) && Side.IsEmpty());
+				Term.bProposer = Side == TEXT("proposer");
+				O.Terms.Add(Term);
+			}
+			bOk &= !O.Terms.IsEmpty();
 			Out.Offers.Add(O);
 		}
 	}
