@@ -384,3 +384,58 @@ Standardtasten: Leertaste Pause/Weiter, Num + schneller, Num − langsamer, Strg
 **Einschränkungen:** Die Texte der Oberfläche sind deutsch; „English“ stellt bisher nur Zahlen- und Datumsformat um (Übersetzungen folgen mit der Lokalisierung). Das Spiel hat außer den Hymnen (eigene Audiodateien) noch keinen Ton; Musik- und Effektlautstärke werden gespeichert, wirken aber erst, wenn es sie gibt. Der Farbmodus färbt Karte und Legende, nicht die Panels. Die Einstellungen werden beim Öffnen der Atlasansicht geladen und angewendet.
 
 Die UI-Tests `KingsOfDawn.Ux.Settings`, `KingsOfDawn.Ux.Shortcuts`, `KingsOfDawn.Ux.SearchTutorialNotifications` und `KingsOfDawn.Ux.Accessibility` prüfen Panel und Mockup-Bereiche, Übernehmen und Ablehnen als Ganzes, Zahlenformat, Skalierung, Speichern und Laden der Datei, beschädigte Datei, alle Standardtasten, Neubelegung mit Konfliktprüfung, Schnellspeichern, Befehlszentrale, Tutorialfortschritt, Meldungen mit Bereichsschaltern, Kontrast, Farbmodi und die Breite bei 1080p und 1440p mit 150 % Skalierung. Die Rust-Tests in `kod-ux` und `kod-ffi` (`ux_abi`) prüfen Standardwerte, Validierung, eindeutige Tasten, Tutorialreihenfolge, Meldungsgrenze, Speichern/Laden mit Invariantenprüfung und die C-ABI.
+
+## Statistiken, Ranglisten und Analyse (F-38)
+
+Der Rust-Kern `kod-stats` (Schema `kod.stats` 1) erfasst einmal pro Spielmonat Kennzahlen aus den Domänen. Quellen:
+
+- Spielwelt (F-35/F-39): BIP als Jahresoutput, Steuereinnahmen, Staatsausgaben, Saldo, Schulden, Gesundheits-, Bildungs- und Militärausgaben des laufenden Jahres sowie die Zahl der Handelspartner mit Handelsabkommen.
+- Bevölkerung (F-19): Einwohner, Stadtanteil, Erwerbspersonen, Geburten- und Sterberate des Vorjahres, Anteil mit Schulbildung. Ohne Spielwelt-Eintrag gilt das Haushaltseinkommen als BIP (Einkommensansatz).
+- Märkte (F-16): Verbraucherpreisindex sowie Produktions-, Export- und Importwert des letzten abgeschlossenen Monats.
+
+Die 24 Kennzahlen (`Metric`) gehören zu acht Dashboards: Bevölkerung, Produktion, Haushalt, Handel, Gesundheit, Bildung, Militär und Umwelt. Jede Kennzahl hat Einheit und Quelle.
+
+Abgeleitete Werte rechnet der Kern selbst; der Host kann sie nicht senden:
+
+- Wachstum und Inflation vergleichen mit dem Wert zwölf Monate zuvor.
+- Die Schuldenquote ist das Verhältnis Schulden zu BIP, die Militärquote das Verhältnis Militärausgaben zu BIP.
+
+Geldbeträge gibt es in vier Ansichten: nominal, real (mit dem Preisindex desselben Staats deflationiert), pro Kopf und real pro Kopf. Andere Kennzahlen bleiben in jeder Ansicht unverändert.
+
+Was keine Quelle hält, bleibt **unbekannt**: in JSON `null`, im CSV ein leeres Feld, in der Oberfläche „unbekannt“, nie 0. Ein abgeleiteter Wert ist unbekannt, sobald eine Eingabe fehlt.
+
+Pro Reihe bleiben höchstens 240 Monate (20 Jahre) erhalten; der älteste Monat fällt zuerst heraus. Bis zu fünf Vergleichsstaaten werden mit dem Spielstand gespeichert.
+
+Weitere Regeln:
+
+- **Rangliste:** bekannte Werte absteigend, gleiche Werte nach Staat; unbekannte Werte stehen am Ende.
+- **Export:** CSV mit den Spalten `period,polity,metric,view,value`. Die Zeilen entsprechen genau den Zeitreihen der Abfragen.
+- **Erfassung:** Nur `Sample` und `Clear` des Systems ändern die Reihen. Ein Monat lässt sich nicht zweimal erfassen.
+
+Die C-ABI heißt `kod_stats_*`:
+
+- `kod_stats_sample` liest die Handles von Spiel, Bevölkerung und Märkten; jeder darf null sein.
+- `kod_stats_view_json` liefert alle Kennzahlen eines Staats in einer Ansicht, `kod_stats_ranking_json` die Rangliste.
+- `kod_stats_export_csv` erzeugt den Export; dazu kommen `kod_stats_set_comparison`, `kod_stats_clear`, `kod_stats_save` und `kod_stats_load`.
+
+In Unreal erfasst `FKodStatsRegistry` jeden Monatswechsel der Partie (`FKodAtlasViewModel::AttachStats`). Die Statistik reist als Modul `stats` im Spielstand mit; eine neue Partie beginnt sie neu.
+
+Das Panel **Statistiken** (Mockup f38) öffnet sich über die obere Leiste oder die Befehlszentrale. Es hat drei Reiter:
+
+- **Weltvergleich:** Staat wählen, Verlauf als Liniendiagramm für den Staat und die Vergleichsländer (ein unbekannter Monat bleibt eine Lücke), Schalter nominal/real und pro Kopf, Zeitraum 12 Monate, 5 Jahre oder 20 Jahre. Details zeigen BIP, BIP pro Kopf, Inflation, Wachstum und die Zahl der Vergleichsstaaten. Darunter die Vergleichsländer (höchstens fünf) und die Aktionen BIP, Bevölkerung, Inflation und Export.
+- **Zeitreihen:** die acht Dashboards mit allen Kennzahlen, ihrem letzten Wert und ihrer Quelle.
+- **Ranglisten:** BIP, Wachstum, Steuereinnahmen, Schuldenquote, Handelspartner oder Militärquote im letzten Monat.
+
+**Vergleich exportieren** schreibt `Saved/KingsOfDawn/Exports/statistik-<Staat>-m<Kennzahl>-<Jahr>-<Monat>.csv` mit dem Staat und den Vergleichsländern im gewählten Zeitraum.
+
+Tests:
+
+- Rust: `kod-stats` prüft Herkunft aus den Domänen, Summen über Regionen und Märkte, Ableitungen, Ansichten, Ranglisten, Validierung, Export gleich Zeitreihen sowie Speichern und Laden mit Invariantenprüfung. `kod-ffi` (`stats_abi`) prüft die C-ABI.
+- UI: `KingsOfDawn.Stats.Sampling` prüft die Monatserfassung im Spiel, Rangliste, Export, Vergleich, Speichern/Laden und die neue Partie. `KingsOfDawn.Stats.Panel` prüft die Bereiche und Bedienelemente des Mockups, Details, Diagrammlinien, die Ansicht pro Kopf ohne Bevölkerung, den Export, die Dashboards und die Ranglisten.
+
+**Verbleibende Einschränkungen:**
+
+1. Die Staaten der Spielwelt haben keine eigene Bevölkerung und keine Märkte. Für sie sind Bevölkerung, Preise, Inflation, Pro-Kopf- und reale Werte unbekannt, bis Bevölkerung (F-19) und Märkte (F-16) mit der Spielwelt verbunden sind.
+2. Umwelt hat noch keine Datenquelle; die Kennzahl ist immer unbekannt.
+3. Ein Sprung über mehrere Monate (Sandbox) erfasst nur den Zielmonat; die übersprungenen Monate bleiben unbekannt.
+4. Staatennamen der Spielwelt erscheinen als „Staat N“, wie im KI-Panel.

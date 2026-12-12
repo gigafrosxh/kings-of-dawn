@@ -53,7 +53,7 @@ void SKodAtlasPanel::CloseAllPanels()
 {
 	bGamePanel = bAiPanel = bDiplomacy = bNetwork = bCurrency = bFirm = bSettlement = bMarket = false;
 	bPersonEditor = bConstitution = bAdministration = bLegislation = bBudget = bPopulation = false;
-	bSettings = bNotes = bSearch = false;
+	bSettings = bNotes = bSearch = bStats = false;
 	CaptureAction = 255;
 }
 
@@ -549,6 +549,7 @@ TArray<SKodAtlasPanel::FKodCommand> SKodAtlasPanel::SearchCommands() const
 	auto Act = [Self](uint8 Action) { return [Self, Action]() { Self->bSearch = false; Self->RunAction(Action); }; };
 	All.Add({LOCTEXT("UxCmdSettings", "Einstellungen"), Key(FKodUxRegistry::Settings), [Self]() { Self->SetSettingsOpen(true); }});
 	All.Add({LOCTEXT("UxCmdNotes", "Meldungen"), FText::GetEmpty(), [Self]() { Self->SetNotesOpen(true); }});
+	All.Add({LOCTEXT("UxCmdStats", "Statistiken"), FText::GetEmpty(), [Self]() { Self->SetStatsOpen(true); }});
 	if (ViewModel->GetGameRegistry() && ViewModel->GetGameRegistry()->IsValid())
 	{
 		All.Add({LOCTEXT("UxCmdGame", "Spielsteuerung"), Key(FKodUxRegistry::GameControl), [Self]() { Self->SetGameOpen(true); }});

@@ -187,6 +187,33 @@ public:
 	/** Labels of the current command centre results. */
 	TArray<FText> GetSearchResults() const;
 	bool RunSearchResult(int32 Index);
+	/** F-38 statistics panel (#48): tabs 0 Weltvergleich, 1 Zeitreihen, 2 Ranglisten; replaces the side panel. */
+	void SetStatsOpen(bool bOpen);
+	bool IsStatsOpen() const { return bStats; }
+	void SetStatsTab(uint8 Tab);
+	uint8 GetStatsTab() const { return StatsTab; }
+	/** Selected metric (kod-stats tag) of chart and ranking. */
+	void SetStatsMetric(uint8 Metric);
+	uint8 GetStatsMetric() const { return StatsMetric; }
+	/** Real (deflated) and per-capita switches of the value view. */
+	void SetStatsReal(bool bReal);
+	void SetStatsPerCapita(bool bPerCapita);
+	uint8 GetStatsViewTag() const;
+	/** Period of chart and export in months (12, 60 or 240). */
+	void SetStatsRange(int32 Months);
+	int32 GetStatsRange() const { return StatsRange; }
+	/** Focus state (0 = the player's state, else the first). */
+	void SetStatsPolity(uint32 Polity);
+	uint32 GetStatsPolity() const;
+	void SetStatsDashboard(uint8 Dashboard);
+	/** Adds or removes a comparison state (at most 5, kept in kod-stats). */
+	void ToggleStatsCompare(uint32 Polity);
+	/** Writes the comparison CSV (focus and comparison states, selected metric and view, period); returns the file path. */
+	FString ExportStats();
+	/** Details for tests: BIP, BIP pro Kopf, Inflation, Wachstum, Vergleich. */
+	TArray<FText> GetStatsTexts() const;
+	/** Known points of the chart lines (focus first). */
+	int32 GetStatsChartPoints() const;
 	/** Runs a shortcut action (kod-ux tags). */
 	void RunAction(uint8 Action);
 	/** The next key press is bound to `Action` (255 = cancel). */
@@ -323,6 +350,17 @@ private:
 	FString NetCapacity = TEXT("100");
 	FText NetInputError;
 	TSharedRef<SWidget> BuildSettingsPanel();
+	TSharedRef<SWidget> BuildStatsPanel();
+	bool bStats = false;
+	uint8 StatsTab = 0;
+	uint8 StatsMetric = 3;
+	bool bStatsReal = false;
+	bool bStatsPerCapita = false;
+	int32 StatsRange = 12;
+	uint32 StatsPolity = 0;
+	uint8 StatsDashboard = 1;
+	FText StatsNote;
+	TSharedPtr<class SKodStatsChart> StatsChart;
 	TSharedRef<SWidget> BuildNotesPanel();
 	TSharedRef<SWidget> BuildSearchPanel();
 	TSharedRef<SWidget> BuildTutorialHint();

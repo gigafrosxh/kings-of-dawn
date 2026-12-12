@@ -136,6 +136,8 @@ public:
 	/** Seed fixture: 20 AI states, realism, January 1936. */
 	bool CreateFixture();
 	bool IsValid() const { return Handle != nullptr; }
+	/** Raw handle for read-only use by other registries (F-38 statistics sample the world). */
+	KodAi* GetHandle() const { return Handle; }
 	FKodAiView View(uint32 Polity) const;
 
 	bool AdvanceMonths(uint32 Months);

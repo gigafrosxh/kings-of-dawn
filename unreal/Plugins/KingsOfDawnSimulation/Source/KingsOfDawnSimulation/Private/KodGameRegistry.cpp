@@ -169,6 +169,7 @@ bool FKodGameRegistry::NewGame(bool bSandbox, uint8 Complexity, int32 Year, uint
 	Pending = 0.0;
 	LastAutosave = 0;
 	Ai->Adopt(Handle);
+	NewGameStarted.Broadcast();
 	Notify(true);
 	return true;
 }
