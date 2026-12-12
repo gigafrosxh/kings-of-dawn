@@ -1,6 +1,7 @@
 #include "KodAtlasViewModel.h"
 
 #include "KodAtlasColors.h"
+#include "KodColorModes.h"
 
 #include "Dom/JsonObject.h"
 #include "KodGeoEditor.h"
@@ -20,6 +21,7 @@
 #include "KodDiplomacyRegistry.h"
 #include "KodAiRegistry.h"
 #include "KodGameRegistry.h"
+#include "KodUxRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
 #include "kod_ffi.h"
@@ -267,6 +269,10 @@ bool FKodAtlasViewModel::HasEconomyData() const
 
 FKodAtlasViewModel::~FKodAtlasViewModel()
 {
+	if (UxRegistry)
+	{
+		UxRegistry->OnChanged().Remove(UxChangedHandle);
+	}
 	if (GeoEditor)
 	{
 		GeoEditor->OnChanged().Remove(GeoChangedHandle);
@@ -465,6 +471,20 @@ void FKodAtlasViewModel::SetGameRegistry(TSharedPtr<FKodGameRegistry> Registry)
 	if (GameRegistry)
 	{
 		GameChangedHandle = GameRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SetUxRegistry(TSharedPtr<FKodUxRegistry> Registry)
+{
+	if (UxRegistry)
+	{
+		UxRegistry->OnChanged().Remove(UxChangedHandle);
+	}
+	UxRegistry = MoveTemp(Registry);
+	if (UxRegistry)
+	{
+		UxChangedHandle = UxRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
 	}
 	Changed.Broadcast();
 }
@@ -1253,6 +1273,23 @@ void ColorizeMap(const uint32* Ids, const uint8* Land, int32 W, int32 H, uint32 
 
 void FKodAtlasViewModel::RenderMap(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const
 {
+	RenderMapRaw(OutPixels, OutWidth, OutHeight);
+	// F-42: colour mode of the player (presentation only).
+	KodColorModes::AdaptAll(OutPixels, KodColorModes::Current);
+}
+
+bool FKodAtlasViewModel::RenderDetail(const FKodAtlasWindow& Win, TArray<FColor>& OutPixels) const
+{
+	if (!RenderDetailRaw(Win, OutPixels))
+	{
+		return false;
+	}
+	KodColorModes::AdaptAll(OutPixels, KodColorModes::Current);
+	return true;
+}
+
+void FKodAtlasViewModel::RenderMapRaw(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const
+{
 	OutWidth = static_cast<int32>(ImageWidth);
 	OutHeight = static_cast<int32>(ImageHeight);
 	const int32 W = OutWidth, H = OutHeight;
@@ -1497,7 +1534,7 @@ FKodAtlasWindow FKodAtlasViewModel::DetailWindow(double MinU, double MinV, doubl
 	return Win;
 }
 
-bool FKodAtlasViewModel::RenderDetail(const FKodAtlasWindow& Win, TArray<FColor>& OutPixels) const
+bool FKodAtlasViewModel::RenderDetailRaw(const FKodAtlasWindow& Win, TArray<FColor>& OutPixels) const
 {
 	if (!IsReady() || Win.Width == 0 || Win.Height == 0 || (MapMode == EKodAtlasMapMode::Terrain || MapMode == EKodAtlasMapMode::Climate
 		|| MapMode == EKodAtlasMapMode::Economy || MapMode == EKodAtlasMapMode::Culture || MapMode == EKodAtlasMapMode::Admin || MapMode == EKodAtlasMapMode::States))

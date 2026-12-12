@@ -1,0 +1,10 @@
+[package]
+name = "kod-ux"
+version = "0.1.0"
+description = "F-42 user experience: preferences, shortcuts, tutorial and notifications."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }

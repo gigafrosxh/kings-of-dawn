@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "KodUxRegistry.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Styling/SlateBrush.h"
 #include "Widgets/SLeafWidget.h"
@@ -167,6 +168,32 @@ public:
 	TArray<FText> GetGameTexts() const;
 	/** Visible detail lines of the firms panel, for tests: Unternehmen, Eigentümer, Beschäftigte, Kapazität, Gewinn. */
 	TArray<FText> GetFirmTexts() const;
+	/** F-42 settings panel (#52): tabs 0 Anzeige, 1 Bedienung, 2 Audio, 3 Barrierefreiheit; replaces the side panel. */
+	void SetSettingsOpen(bool bOpen);
+	bool IsSettingsOpen() const { return bSettings; }
+	void SetSettingsTab(uint8 Tab);
+	uint8 GetSettingsTab() const { return SettingsTab; }
+	/** Draft of the open settings panel ("Einstellungen übernehmen" applies it). */
+	FKodUxPrefs& GetSettingsDraft() { return SettingsDraft; }
+	/** Details of the settings panel, for tests: Sprache, Auflösung, UI-Skalierung, Farbmodus, Tutorial. */
+	TArray<FText> GetSettingsTexts() const;
+	/** F-42 notification centre. */
+	void SetNotesOpen(bool bOpen);
+	bool IsNotesOpen() const { return bNotes; }
+	/** F-42 command centre: search over windows, commands and states. */
+	void SetSearchOpen(bool bOpen);
+	bool IsSearchOpen() const { return bSearch; }
+	void SetSearchText(const FString& Text);
+	/** Labels of the current command centre results. */
+	TArray<FText> GetSearchResults() const;
+	bool RunSearchResult(int32 Index);
+	/** Runs a shortcut action (kod-ux tags). */
+	void RunAction(uint8 Action);
+	/** The next key press is bound to `Action` (255 = cancel). */
+	void CaptureShortcut(uint8 Action);
+	uint8 GetCaptureAction() const { return CaptureAction; }
+	/** Desired size of the top bar (after a prepass), for layout tests. */
+	FVector2D GetClockBarSize() const;
 	/** Square close button of the editors ("X"); sized to its label (#119). */
 	TSharedRef<SWidget> MakeCloseButton(TFunction<void()> OnClick) const;
 	SLATE_BEGIN_ARGS(SKodAtlasPanel) {}
@@ -188,7 +215,7 @@ public:
 
 private:
 	void Rebuild();
-	TSharedRef<SWidget> MakeButton(const FText& Label, TFunction<void()> OnClick, bool bActive = false, bool bEnabled = true) const;
+	TSharedRef<SWidget> MakeButton(const FText& Label, TFunction<void()> OnClick, bool bActive = false, bool bEnabled = true, const FText& Tip = FText::GetEmpty()) const;
 	TSharedRef<SWidget> Section(const FText& Title, const TSharedRef<SWidget>& Body) const;
 	// bWrapLabel: label and value share the width and both wrap (long user-defined names, #256).
 	TSharedRef<SWidget> Row(const FText& Label, const FText& Value, bool bWarn = false, bool bWrapLabel = false) const;
@@ -291,6 +318,30 @@ private:
 	FString NetName;
 	FString NetCapacity = TEXT("100");
 	FText NetInputError;
+	TSharedRef<SWidget> BuildSettingsPanel();
+	TSharedRef<SWidget> BuildNotesPanel();
+	TSharedRef<SWidget> BuildSearchPanel();
+	TSharedRef<SWidget> BuildTutorialHint();
+	void FillSearchResults();
+	/** Closes every panel that replaces the side panel. */
+	void CloseAllPanels();
+	struct FKodCommand
+	{
+		FText Label;
+		FText Hint;
+		TFunction<void()> Run;
+	};
+	TArray<FKodCommand> SearchCommands() const;
+	bool bSettings = false;
+	uint8 SettingsTab = 0;
+	FKodUxPrefs SettingsDraft;
+	FText SettingsNote;
+	uint8 CaptureAction = 255;
+	bool bNotes = false;
+	bool bSearch = false;
+	FString CommandQuery;
+	TSharedPtr<SVerticalBox> SearchResultsBox;
+	TSharedPtr<class SEditableTextBox> SearchBox;
 	TSharedRef<SWidget> BuildGamePanel();
 	TSharedRef<SWidget> BuildClockBar();
 	bool bGamePanel = false;

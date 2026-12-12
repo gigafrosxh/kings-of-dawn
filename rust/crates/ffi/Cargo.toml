@@ -32,6 +32,7 @@ kod-population = { path = "../population" }
 kod-scenario = { path = "../scenario" }
 kod-settlement = { path = "../settlement" }
 kod-symbol = { path = "../symbol" }
+kod-ux = { path = "../ux" }
 
 [features]
 # Exports kod_test_panic for the C smoke test. Never enable in shipped builds.
