@@ -461,6 +461,7 @@ pub unsafe extern "C" fn kod_game_save_file(
                 &handle.base,
                 &handle.commands,
                 &handle.game,
+                &handle.modules,
             ) {
                 Ok(b) => b,
                 Err(e) => return bad(&e.to_string()),
@@ -510,6 +511,8 @@ pub unsafe extern "C" fn kod_game_load_file(
         match save::read(&bytes) {
             Ok(l) => {
                 let handle = new_handle(l.base, l.log, l.game, Some(l.manifest.name));
+                // SAFETY: freshly allocated, not yet shared.
+                unsafe { (*handle).modules = l.modules };
                 // SAFETY: checked non-null; caller guarantees validity.
                 unsafe { write_out(out, handle) }
             }
@@ -548,4 +551,95 @@ pub unsafe extern "C" fn kod_game_read_manifest(
             }
         }
     })
+}
+
+/// Sets the state of host module `key` (1–32 bytes of `a-z`, `0-9`, `_`)
+/// for every later save of this session: `data` is that module's own save
+/// (e.g. `kod_settlement_save`), at least one byte, stored unchanged under
+/// the save checksum (#167). A save holds at most 32 modules.
+///
+/// # Safety
+/// `h` a live handle; `key` valid for `key_len` bytes; `data` valid for
+/// `data_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_game_set_module(
+    h: *mut KodAi,
+    key: *const u8,
+    key_len: usize,
+    data: *const u8,
+    data_len: usize,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_handle(h, |handle| {
+            let key = try_status!(utf8(key, key_len));
+            if !save::valid_module_key(key) {
+                return bad("module key: 1 to 32 bytes of a-z, 0-9, _");
+            }
+            if data.is_null() || data_len == 0 {
+                return bad("module data must not be empty");
+            }
+            if !handle.modules.contains_key(key) && handle.modules.len() >= save::MAX_MODULES {
+                return bad("at most 32 modules");
+            }
+            // SAFETY: caller guarantees `data_len` readable bytes.
+            let bytes = std::slice::from_raw_parts(data, data_len).to_vec();
+            handle.modules.insert(key.to_owned(), bytes);
+            KodStatus::Ok
+        })
+    }
+}
+
+/// Removes every host module state (a new game keeps none).
+///
+/// # Safety
+/// `h` a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_game_clear_modules(h: *mut KodAi) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_handle(h, |handle| {
+            handle.modules.clear();
+            KodStatus::Ok
+        })
+    }
+}
+
+/// Copies the state of host module `key` (two-call pattern). `out_found`
+/// is 1 when the session holds it (after a load: when the save held it),
+/// else 0 with `out_len` 0 and status Ok.
+///
+/// # Safety
+/// `h` a live handle; `key` valid for `key_len` bytes; `buf` valid for
+/// `cap` bytes or null; `out_len` and `out_found` valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_game_module(
+    h: *mut KodAi,
+    key: *const u8,
+    key_len: usize,
+    buf: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+    out_found: *mut u8,
+) -> KodStatus {
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        with_handle(h, |handle| {
+            let key = try_status!(utf8(key, key_len));
+            if out_len.is_null() || out_found.is_null() {
+                set_error("null output pointer");
+                return KodStatus::NullPointer;
+            }
+            match handle.modules.get(key) {
+                Some(bytes) => {
+                    write_out(out_found, 1u8);
+                    copy_out(bytes, buf, cap, out_len)
+                }
+                None => {
+                    write_out(out_found, 0u8);
+                    write_out(out_len, 0usize)
+                }
+            }
+        })
+    }
 }

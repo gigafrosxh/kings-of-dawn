@@ -2,6 +2,7 @@
 
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
+#include "KingsOfDawnSimulationLog.h"
 #include "KodAiRegistry.h"
 #include "KodSimulationHandle.h"
 #include "Misc/Paths.h"
@@ -33,6 +34,7 @@ namespace
 			{TEXT("not a game save"), LOCTEXT("Foreign", "Die Datei ist kein Spielstand von Kings of Dawn.")},
 			{TEXT("read failed"), LOCTEXT("Read", "Der Spielstand konnte nicht gelesen werden.")},
 			{TEXT("write failed"), LOCTEXT("Write", "Der Spielstand konnte nicht geschrieben werden.")},
+			{TEXT("save modules"), LOCTEXT("Modules", "Die Spieldaten konnten nicht in den Spielstand übernommen werden.")},
 		};
 		for (const FRule& Rule : Rules)
 		{
@@ -188,10 +190,41 @@ bool FKodGameRegistry::SetSpeed(uint8 Speed)
 	return bOk;
 }
 
+void FKodGameRegistry::AddSaveModule(FKodSaveModule Module)
+{
+	Modules.Add(MoveTemp(Module));
+}
+
+bool FKodGameRegistry::PushModules()
+{
+	if (!Ai->Handle || kod_game_clear_modules(Ai->Handle) != KOD_STATUS_OK)
+	{
+		return false;
+	}
+	for (const FKodSaveModule& Module : Modules)
+	{
+		TArray<uint8> Bytes;
+		const FTCHARToUTF8 K(*Module.Key);
+		if (!Module.Save || !Module.Save(Bytes) || Bytes.IsEmpty()
+			|| kod_game_set_module(Ai->Handle, reinterpret_cast<const uint8*>(K.Get()), K.Length(), Bytes.GetData(), Bytes.Num()) != KOD_STATUS_OK)
+		{
+			UE_LOG(LogKodSimulation, Warning, TEXT("Game save: module %s not saved: %s"), *Module.Key, *FKodSimulationHandle::LastError());
+			return false;
+		}
+	}
+	return true;
+}
+
 void FKodGameRegistry::Autosave(uint8 Slot)
 {
 	if (Slot == 0)
 	{
+		return;
+	}
+	if (!PushModules())
+	{
+		Message = LOCTEXT("ModulesNotSaved", "Die Spieldaten konnten nicht in den Spielstand übernommen werden.");
+		bMessageError = true;
 		return;
 	}
 	const FString Name = FString::Printf(TEXT("Autosave %d"), Slot);
@@ -286,6 +319,13 @@ bool FKodGameRegistry::Save(const FString& Name, uint8 Kind)
 		bMessageError = true;
 		return false;
 	}
+	if (!PushModules())
+	{
+		Message = LOCTEXT("ModulesNotSaved", "Die Spieldaten konnten nicht in den Spielstand übernommen werden.");
+		bMessageError = true;
+		Notify(false);
+		return false;
+	}
 	IFileManager::Get().MakeDirectory(*SaveDir, true);
 	const FString Path = SaveDir / (File + TEXT(".kodgame"));
 	const FTCHARToUTF8 P(*Path);
@@ -306,6 +346,37 @@ bool FKodGameRegistry::Load(const FString& Path)
 	if (!Finish(kod_game_load_file(KOD_ABI_VERSION, reinterpret_cast<const uint8*>(P.Get()), P.Length(), &Handle), 0) || !Handle)
 	{
 		return false;
+	}
+	// Every module first checks its saved state; only when all accept do the
+	// world and the registries change (#167).
+	TArray<TFunction<void()>> Steps;
+	for (const FKodSaveModule& Module : Modules)
+	{
+		const FTCHARToUTF8 K(*Module.Key);
+		const uint8* Key = reinterpret_cast<const uint8*>(K.Get());
+		size_t Len = 0;
+		uint8 bFound = 0;
+		TArray<uint8> Bytes;
+		int32 Status = kod_game_module(Handle, Key, K.Length(), nullptr, 0, &Len, &bFound);
+		if (bFound && Status == KOD_STATUS_BUFFER_TOO_SMALL)
+		{
+			Bytes.SetNumUninitialized(static_cast<int32>(Len));
+			Status = kod_game_module(Handle, Key, K.Length(), Bytes.GetData(), Len, &Len, &bFound);
+		}
+		TFunction<void()> Step = (Status == KOD_STATUS_OK && Module.Prepare) ? Module.Prepare(bFound ? &Bytes : nullptr) : TFunction<void()>();
+		if (!Step)
+		{
+			kod_ai_destroy(Handle);
+			Message = FText::Format(LOCTEXT("ModuleRejected", "Der Spielstand enthält ungültige Spieldaten ({0}) und wurde nicht geladen."), FText::FromString(Module.Key));
+			bMessageError = true;
+			Notify(false);
+			return false;
+		}
+		Steps.Add(MoveTemp(Step));
+	}
+	for (const TFunction<void()>& Step : Steps)
+	{
+		Step();
 	}
 	Pending = 0.0;
 	Ai->Adopt(Handle);

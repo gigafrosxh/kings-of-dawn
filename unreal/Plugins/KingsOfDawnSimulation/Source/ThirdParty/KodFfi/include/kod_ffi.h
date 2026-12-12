@@ -2698,6 +2698,47 @@ enum KodStatus kod_game_read_manifest(const uint8_t *path,
                                       size_t *out_len);
 
 /**
+ * Sets the state of host module `key` (1–32 bytes of `a-z`, `0-9`, `_`)
+ * for every later save of this session: `data` is that module's own save
+ * (e.g. `kod_settlement_save`), at least one byte, stored unchanged under
+ * the save checksum (#167). A save holds at most 32 modules.
+ *
+ * # Safety
+ * `h` a live handle; `key` valid for `key_len` bytes; `data` valid for
+ * `data_len` bytes.
+ */
+enum KodStatus kod_game_set_module(struct KodAi *h,
+                                   const uint8_t *key,
+                                   size_t key_len,
+                                   const uint8_t *data,
+                                   size_t data_len);
+
+/**
+ * Removes every host module state (a new game keeps none).
+ *
+ * # Safety
+ * `h` a live handle.
+ */
+enum KodStatus kod_game_clear_modules(struct KodAi *h);
+
+/**
+ * Copies the state of host module `key` (two-call pattern). `out_found`
+ * is 1 when the session holds it (after a load: when the save held it),
+ * else 0 with `out_len` 0 and status Ok.
+ *
+ * # Safety
+ * `h` a live handle; `key` valid for `key_len` bytes; `buf` valid for
+ * `cap` bytes or null; `out_len` and `out_found` valid for writes.
+ */
+enum KodStatus kod_game_module(struct KodAi *h,
+                               const uint8_t *key,
+                               size_t key_len,
+                               uint8_t *buf,
+                               size_t cap,
+                               size_t *out_len,
+                               uint8_t *out_found);
+
+/**
  * Creates an editor on the synthetic 8 × 4 seed world (tests, UI smoke test).
  *
  * # Safety
