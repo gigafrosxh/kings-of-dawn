@@ -1014,3 +1014,58 @@ fn an_accepted_recognition_is_not_tried_again() {
         "{mine:?}"
     );
 }
+
+#[test]
+fn an_offer_made_moot_uses_no_decision() {
+    // #348: after accepting one offer, a second one with the same relations
+    // can no longer be accepted; it uses no decision, the free one goes to
+    // the offer to state 3.
+    let mut w = seed_world(3, Mode::Sandbox, (1936, 1), true);
+    w.execute(&AiCommand::SetTraits {
+        polity: 2,
+        traits: Traits {
+            thrift: 0,
+            openness: 100,
+            ambition: 0,
+        },
+    })
+    .unwrap();
+    w.execute(&AiCommand::SetDecisionBudget {
+        polity: 2,
+        decisions: 2,
+    })
+    .unwrap();
+    let recognize = |side| Term::Recognize { side };
+    for terms in [
+        vec![
+            Term::EstablishRelations,
+            recognize(Side::Proposer),
+            recognize(Side::Addressee),
+        ],
+        vec![Term::EstablishRelations, recognize(Side::Proposer)],
+    ] {
+        w.execute(&act(
+            1,
+            PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+                by: 1,
+                to: 2,
+                terms,
+                counters: None,
+            }),
+        ))
+        .unwrap();
+    }
+    advance(&mut w, 1);
+    let mine: Vec<_> = w.log().iter().filter(|d| d.polity == 2).collect();
+    assert!(
+        mine.iter().all(|d| d.outcome == Outcome::Executed),
+        "{mine:?}"
+    );
+    assert!(
+        w.diplomacy()
+            .proposals()
+            .values()
+            .any(|p| p.from == 2 && p.to == 3),
+        "{mine:?}"
+    );
+}

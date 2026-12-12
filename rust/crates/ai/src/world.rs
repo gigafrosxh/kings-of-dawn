@@ -760,8 +760,9 @@ impl AiWorld {
     }
 
     /// True when every command of `c` would change nothing any more: a
-    /// recognition already in the wanted state, or an offer whose terms are
-    /// all recognitions granted meanwhile.
+    /// recognition already in the wanted state, an offer whose terms are
+    /// all recognitions granted meanwhile, or an acceptance an earlier
+    /// decision of this turn made impossible.
     fn fulfilled(&self, c: &Candidate) -> bool {
         !c.commands.is_empty()
             && c.commands.iter().all(|cmd| match cmd {
@@ -781,6 +782,10 @@ impl AiWorld {
                         _ => false,
                     })
                 }
+                // An acceptance an earlier decision made impossible (#348).
+                PolityCommand::Diplomacy(
+                    respond @ DiplomacyCommand::Respond { accept: true, .. },
+                ) => self.diplomacy.validate(respond).is_err(),
                 _ => false,
             })
     }
@@ -1147,7 +1152,16 @@ impl AiWorld {
                 continue;
             };
             let (value, goal) = offer_value(&agent.traits, o, &p.terms);
-            let accept = value >= 0;
+            // An offer that can no longer be carried out is declined (#348).
+            let accept = value >= 0
+                && self
+                    .diplomacy
+                    .validate(&DiplomacyCommand::Respond {
+                        by: polity,
+                        proposal: *id,
+                        accept: true,
+                    })
+                    .is_ok();
             candidates.push(Candidate {
                 action: ActionKind::Respond,
                 target: p.from,

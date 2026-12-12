@@ -6472,7 +6472,8 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 		Quick->AddSlot(0, 0)[MakeButton(LOCTEXT("DipTalk", "Gespräch"), Preset((R.bRelations ? 0u : 1u) | (R.bRecognizes ? 0u : 2u) | (R.bRecognizedBy ? 0u : 4u)))];
 		Quick->AddSlot(1, 0)[MakeButton(LOCTEXT("DipTradeBtn", "Handel"), Preset(32))];
 		// Accreditations only once permanent embassies exist, as in the negotiations tab (#280).
-		Quick->AddSlot(2, 0)[MakeButton(LOCTEXT("DipEmbassyBtn", "Botschaft"), Preset((R.bAccreditedOut ? 0u : 8u) | (R.bAccreditedIn ? 0u : 16u)), false, Data.bEmbassiesAvailable)];
+		// Without relations the embassy draft also proposes them (#349).
+		Quick->AddSlot(2, 0)[MakeButton(LOCTEXT("DipEmbassyBtn", "Botschaft"), Preset((R.bRelations ? 0u : 1u) | (R.bAccreditedOut ? 0u : 8u) | (R.bAccreditedIn ? 0u : 16u)), false, Data.bEmbassiesAvailable)];
 		// "Abkommen": a full treaty draft, the missing preconditions plus the trade agreement (#275).
 		Quick->AddSlot(3, 0)[MakeButton(LOCTEXT("DipTreatyBtn", "Abkommen"), Preset((R.bRelations ? 0u : 1u) | (R.bRecognizes ? 0u : 2u) | (R.bRecognizedBy ? 0u : 4u) | (R.bTradeAgreement ? 0u : 32u)))];
 		const TSharedRef<SVerticalBox> Actions = SNew(SVerticalBox);
@@ -6530,8 +6531,9 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 			{1, LOCTEXT("DipTermRelations", "Beziehungen aufnehmen"), !R.bRelations},
 			{2, LOCTEXT("DipTermWeRecognize", "Wir erkennen an"), !R.bRecognizes},
 			{4, LOCTEXT("DipTermTheyRecognize", "Partner erkennt uns an"), !R.bRecognizedBy},
-			{8, LOCTEXT("DipTermOurEmbassy", "Unsere Botschaft dort"), Data.bEmbassiesAvailable && !R.bAccreditedOut},
-			{16, LOCTEXT("DipTermTheirEmbassy", "Seine Botschaft bei uns"), Data.bEmbassiesAvailable && !R.bAccreditedIn},
+			// Accreditations need relations, existing or in the same offer (#349).
+			{8, LOCTEXT("DipTermOurEmbassy", "Unsere Botschaft dort"), Data.bEmbassiesAvailable && !R.bAccreditedOut && (R.bRelations || (DipDraft & 1) != 0)},
+			{16, LOCTEXT("DipTermTheirEmbassy", "Seine Botschaft bei uns"), Data.bEmbassiesAvailable && !R.bAccreditedIn && (R.bRelations || (DipDraft & 1) != 0)},
 			{32, LOCTEXT("DipTermTrade", "Handelsabkommen"), !R.bTradeAgreement},
 		};
 		// Drop terms fulfilled meanwhile (e.g. a recognition granted in the
