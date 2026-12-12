@@ -400,3 +400,21 @@ fn a_rejected_month_without_out_code_is_an_error() {
     );
     assert_ne!(code, 0);
 }
+
+#[test]
+fn a_refused_month_rolls_back_the_whole_call() {
+    // #347: two months from October 5000 reach the calendar end; the call
+    // is refused and the world stays in October.
+    let mut h = Ai(ptr::null_mut());
+    assert_eq!(
+        unsafe { kod_ai_create(KOD_ABI_VERSION, 4, 1, 5000, 10, 0, &mut h.0) },
+        KodStatus::Ok
+    );
+    assert_eq!(
+        unsafe { kod_ai_advance_months(h.0, 2, ptr::null_mut()) },
+        KodStatus::SubmitRejected
+    );
+    let v = h.view(1);
+    assert!(v.contains(r#""period":[5000,10],"months":0"#), "{v}");
+    assert!(h.replay());
+}

@@ -1037,7 +1037,8 @@ void kod_ai_destroy(struct KodAi *h);
 
 /**
  * Closes `months` months (1..=1200) as the system: AI turns, diplomacy
- * month close and, each January, the fiscal year.
+ * month close and, each January, the fiscal year. Atomic: if one month is
+ * refused, none of them is closed.
  *
  * # Safety
  * `h` live handle; `out_code` null or valid.

@@ -6501,6 +6501,13 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 				DipInputError = LOCTEXT("DipBadRegion", "Eine positive ganze Zahl als Region eingeben.");
 				return;
 			}
+			// Only regions of the atlas can be contested (#343).
+			const FKodGeoEditor* Geo = ViewModel.IsValid() ? ViewModel->GetGeoEditor() : nullptr;
+			if (Geo && !Geo->FindUnit(*Region))
+			{
+				DipInputError = LOCTEXT("DipUnknownRegion", "Diese Region gibt es im Atlas nicht.");
+				return;
+			}
 			Reg.RaiseDispute(Me, Partner, *Region);
 		}))];
 		Box->AddSlot().AutoHeight()[Section(LOCTEXT("DipActions", "Aktionen"), Actions)];
@@ -6527,6 +6534,15 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDiplomacyPanel()
 			{16, LOCTEXT("DipTermTheirEmbassy", "Seine Botschaft bei uns"), Data.bEmbassiesAvailable && !R.bAccreditedIn},
 			{32, LOCTEXT("DipTermTrade", "Handelsabkommen"), !R.bTradeAgreement},
 		};
+		// Drop terms fulfilled meanwhile (e.g. a recognition granted in the
+		// relations tab), so the draft only sends what is still open (#344).
+		for (const FToggle& Toggle : Toggles)
+		{
+			if (!Toggle.bEnabled)
+			{
+				DipDraft &= ~Toggle.Bit;
+			}
+		}
 		const TSharedRef<SUniformGridPanel> Grid = SNew(SUniformGridPanel).SlotPadding(FMargin(2.f));
 		for (int32 Index = 0; Index < static_cast<int32>(UE_ARRAY_COUNT(Toggles)); ++Index)
 		{

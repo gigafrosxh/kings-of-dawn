@@ -759,12 +759,75 @@ impl AiWorld {
         events.push(AiEvent::Decided(d));
     }
 
+    /// True when every command of `c` would change nothing any more: a
+    /// recognition already in the wanted state, or an offer whose terms are
+    /// all recognitions granted meanwhile.
+    fn fulfilled(&self, c: &Candidate) -> bool {
+        !c.commands.is_empty()
+            && c.commands.iter().all(|cmd| match cmd {
+                PolityCommand::Diplomacy(DiplomacyCommand::SetRecognition {
+                    by,
+                    target,
+                    recognized,
+                }) => self.diplomacy.recognizes(*by, *target) == *recognized,
+                PolityCommand::Diplomacy(DiplomacyCommand::Propose { by, to, terms, .. }) => {
+                    terms.iter().all(|t| match *t {
+                        Term::Recognize {
+                            side: Side::Proposer,
+                        } => self.diplomacy.recognizes(*by, *to),
+                        Term::Recognize {
+                            side: Side::Addressee,
+                        } => self.diplomacy.recognizes(*to, *by),
+                        _ => false,
+                    })
+                }
+                _ => false,
+            })
+    }
+
     /// Runs the commands of a candidate through the shared path and logs it.
     fn carry_out(&mut self, polity: PolityRef, c: Candidate, events: &mut Vec<AiEvent>) {
         let mut error = 0;
         let mut commands = 0u8;
         for cmd in &c.commands {
             commands = commands.saturating_add(1);
+            // An offer prepared before an earlier decision of this turn drops
+            // recognitions granted meanwhile; they cannot be offered again
+            // (#338, #342).
+            let current;
+            let cmd = match cmd {
+                PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+                    by,
+                    to,
+                    terms,
+                    counters,
+                }) => {
+                    let open: Vec<Term> = terms
+                        .iter()
+                        .copied()
+                        .filter(|t| match *t {
+                            Term::Recognize {
+                                side: Side::Proposer,
+                            } => !self.diplomacy.recognizes(*by, *to),
+                            Term::Recognize {
+                                side: Side::Addressee,
+                            } => !self.diplomacy.recognizes(*to, *by),
+                            _ => true,
+                        })
+                        .collect();
+                    if open.is_empty() {
+                        continue;
+                    }
+                    current = PolityCommand::Diplomacy(DiplomacyCommand::Propose {
+                        by: *by,
+                        to: *to,
+                        terms: open,
+                        counters: *counters,
+                    });
+                    &current
+                }
+                other => other,
+            };
             if let Err(e) = self.act(polity, cmd, events) {
                 error = e.code();
                 break;
@@ -821,7 +884,18 @@ impl AiWorld {
                 .then(a.action.cmp(&b.action))
                 .then(a.target.cmp(&b.target))
         });
-        for c in candidates.into_iter().take(usize::from(budget)) {
+        let mut left = budget;
+        for c in candidates {
+            if left == 0 {
+                break;
+            }
+            // A decision fulfilled by an earlier one of this turn (e.g. a
+            // recognition granted by accepting an offer) is dropped and uses
+            // no decision (#346).
+            if self.fulfilled(&c) {
+                continue;
+            }
+            left -= 1;
             self.carry_out(polity, c, events);
         }
     }
