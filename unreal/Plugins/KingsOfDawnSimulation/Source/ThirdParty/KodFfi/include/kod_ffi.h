@@ -72,7 +72,7 @@
 /**
  * Number of heirs listed per title in the view.
  */
-#define VIEW_HEIRS 10
+#define KOD_DYNASTY_VIEW_HEIRS 10
 
 /**
  * Share of the inhabitants of a settlement who work, basis points (game rule).

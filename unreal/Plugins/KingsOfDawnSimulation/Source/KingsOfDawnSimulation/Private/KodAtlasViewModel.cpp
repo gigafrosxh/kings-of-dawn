@@ -22,6 +22,7 @@
 #include "KodAiRegistry.h"
 #include "KodGameRegistry.h"
 #include "KodStatsRegistry.h"
+#include "KodDynastyRegistry.h"
 #include "KodUxRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -270,6 +271,10 @@ bool FKodAtlasViewModel::HasEconomyData() const
 
 FKodAtlasViewModel::~FKodAtlasViewModel()
 {
+	if (DynastyRegistry)
+	{
+		DynastyRegistry->OnChanged().Remove(DynastyChangedHandle);
+	}
 	if (StatsRegistry)
 	{
 		StatsRegistry->OnChanged().Remove(StatsChangedHandle);
@@ -492,6 +497,46 @@ void FKodAtlasViewModel::SetUxRegistry(TSharedPtr<FKodUxRegistry> Registry)
 		UxChangedHandle = UxRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
 	}
 	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SetDynastyRegistry(TSharedPtr<FKodDynastyRegistry> Registry)
+{
+	if (DynastyRegistry)
+	{
+		DynastyRegistry->OnChanged().Remove(DynastyChangedHandle);
+	}
+	DynastyRegistry = MoveTemp(Registry);
+	if (DynastyRegistry)
+	{
+		DynastyChangedHandle = DynastyRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SyncDynasty()
+{
+	FKodDynastyRegistry* Dynasty = DynastyRegistry.Get();
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (Dynasty && Game && Game->IsValid())
+	{
+		Dynasty->SyncToYear(Game->View().Year);
+	}
+}
+
+bool FKodAtlasViewModel::AttachDynasty(TSharedPtr<FKodDynastyRegistry> Registry)
+{
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (!Registry || !Game || !Registry->Create(Game->IsValid() ? Game->View().Year : 1936))
+	{
+		return false;
+	}
+	SetDynastyRegistry(Registry);
+	// The game keeps the dynasties it saves alive (weak binding as for the statistics).
+	Game->AddSaveModule({TEXT("dynasty"), [Registry](TArray<uint8>& Out) { return Registry->SaveState(Out); },
+		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
+	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
+	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncDynasty);
+	return true;
 }
 
 void FKodAtlasViewModel::SetStatsRegistry(TSharedPtr<FKodStatsRegistry> Registry)

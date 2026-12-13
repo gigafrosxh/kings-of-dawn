@@ -214,6 +214,35 @@ public:
 	TArray<FText> GetStatsTexts() const;
 	/** Known points of the chart lines (focus first). */
 	int32 GetStatsChartPoints() const;
+	/** F-09 dynasties panel (#19): tabs 0 Stammbaum, 1 Erbfolge, 2 Biografie; replaces the side panel. */
+	void SetDynastyOpen(bool bOpen);
+	bool IsDynastyOpen() const { return bDynasty; }
+	void SetDynastyTab(uint8 Tab);
+	uint8 GetDynastyTab() const { return DynastyTab; }
+	/** Selected house (0 or unknown: the first house). */
+	void SetDynastyHouse(uint32 House);
+	uint32 GetDynastyHouse() const;
+	/** Selected member (default: head of the house). */
+	void SelectDynastyMember(uint32 Member);
+	uint32 GetDynastyMember() const;
+	/** Selected title (default: highest title of the head). */
+	void SelectDynastyTitle(uint32 Title);
+	uint32 GetDynastyTitle() const;
+	/** "Nachfolge simulieren": shows what would happen if the holder of the selected title died now (no change). */
+	void SimulateDynastySuccession();
+	bool IsDynastyPreviewShown() const { return bDynastyPreview; }
+	/** "Erbfolge ändern": the next succession law for the selected title. */
+	bool CycleDynastyRule();
+	/** "Titel zuweisen": grants the selected vacant title to the selected member. */
+	bool GrantDynastyTitle();
+	/** "Mitglied hinzufügen": a child of the selected member (and spouse) born in the current year; returns its id. */
+	uint32 AddDynastyChild();
+	/** The holder of the selected title abdicates. */
+	bool AbdicateDynastyTitle();
+	/** The selected adult becomes regent of the selected title's minor holder. */
+	bool SetDynastyRegent();
+	/** Details for tests: Haus, Oberhaupt, Erbfolge, Regent, Ansprüche. */
+	TArray<FText> GetDynastyDetails() const;
 	/** Runs a shortcut action (kod-ux tags). */
 	void RunAction(uint8 Action);
 	/** The next key press is bound to `Action` (255 = cancel). */
@@ -361,6 +390,14 @@ private:
 	uint8 StatsDashboard = 1;
 	FText StatsNote;
 	TSharedPtr<class SKodStatsChart> StatsChart;
+	TSharedRef<SWidget> BuildDynastyPanel();
+	bool bDynasty = false;
+	uint8 DynastyTab = 0;
+	uint32 DynastyHouse = 0;
+	uint32 DynastyMember = 0;
+	uint32 DynastyTitle = 0;
+	bool bDynastyPreview = false;
+	FText DynastyNote;
 	TSharedRef<SWidget> BuildNotesPanel();
 	TSharedRef<SWidget> BuildSearchPanel();
 	TSharedRef<SWidget> BuildTutorialHint();

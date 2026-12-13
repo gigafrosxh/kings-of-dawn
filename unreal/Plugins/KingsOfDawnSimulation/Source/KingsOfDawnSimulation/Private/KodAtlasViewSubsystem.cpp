@@ -24,6 +24,7 @@
 #include "KodAiRegistry.h"
 #include "KodGameRegistry.h"
 #include "KodStatsRegistry.h"
+#include "KodDynastyRegistry.h"
 #include "KodUxRegistry.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -1321,6 +1322,12 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (!ViewModel->AttachStats(MakeShared<FKodStatsRegistry>()))
 	{
 		UE_LOG(LogKodSimulation, Warning, TEXT("Statistics registry could not be created: %s"), *FKodSimulationHandle::LastError());
+	}
+	// F-09 (#19): dynasties, succession and biographies; the seed house starts in
+	// the game year, ages with the clock and travels with the game save.
+	if (!ViewModel->AttachDynasty(MakeShared<FKodDynastyRegistry>()))
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("Dynasty registry could not be created: %s"), *FKodSimulationHandle::LastError());
 	}
 	// F-42 (#52): the player's preferences, shortcuts, tutorial and notifications
 	// (Saved/KingsOfDawn/settings.kodux), applied before the first frame.

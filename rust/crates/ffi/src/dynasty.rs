@@ -483,7 +483,7 @@ fn opt<T: std::fmt::Display>(v: Option<T>) -> String {
 }
 
 /// Number of heirs listed per title in the view.
-pub const VIEW_HEIRS: usize = 10;
+pub const KOD_DYNASTY_VIEW_HEIRS: usize = 10;
 
 /// JSON snapshot: year, dynasties with members, members (age, kinship,
 /// spouses, titles), titles (law, holder, regent, crisis, history, heirs and
@@ -564,7 +564,10 @@ pub fn view_json(s: &DynastyState) -> String {
         let _ = write!(
             o,
             "],\"heirs\":[{}],\"preview\":",
-            ids(s.heirs(t.id, VIEW_HEIRS).into_iter().map(|x| x.0))
+            ids(s
+                .heirs(t.id, KOD_DYNASTY_VIEW_HEIRS)
+                .into_iter()
+                .map(|x| x.0))
         );
         match s.simulate(t.id) {
             Some(p) => {
