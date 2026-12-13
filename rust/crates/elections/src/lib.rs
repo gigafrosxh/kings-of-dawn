@@ -1814,14 +1814,17 @@ pub fn seed_fixture_at(year: Year) -> ElectionsState {
             },
         );
     }
-    let parties: [(&str, u32); 5] = [
-        ("Arbeiterpartei", 2),
-        ("Volkspartei", 4),
-        ("Liberale Union", 3),
-        ("Bauernbund", 5),
-        ("Nationale Sammlung", 6),
+    // Founding years before the start (as the example house of kod-dynasty,
+    // #397): no party of the example parliament is founded in the start year.
+    let parties: [(&str, u32, Year); 5] = [
+        ("Arbeiterpartei", 2, 37),
+        ("Volkspartei", 4, 42),
+        ("Liberale Union", 3, 50),
+        ("Bauernbund", 5, 24),
+        ("Nationale Sammlung", 6, 12),
     ];
-    for (name, i) in parties {
+    for (name, i, ago) in parties {
+        s.year = year.saturating_sub(ago);
         let program = s.ideologies[&IdeologyId(i)].profile;
         run(
             &mut s,
@@ -1832,6 +1835,7 @@ pub fn seed_fixture_at(year: Year) -> ElectionsState {
             },
         );
     }
+    s.year = year;
     // District: name, seats, adults per sex (thousands) per class, value modifier.
     let districts: [(&str, u16, [u64; 4], [i8; 4]); 4] = [
         ("Hauptstadt", 45, [60, 420, 300, 60], [0, -15, 0, 0]),

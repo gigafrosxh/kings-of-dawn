@@ -486,3 +486,50 @@ Tests:
 2. Geburten entstehen nur über „Mitglied hinzufügen“; die Simulation erzeugt keine Kinder von selbst.
 3. Ehen enden nur durch den Tod; Scheidung und Annullierung fehlen.
 4. Eine Nachfolgekrise löst noch keine Thronansprüche oder Kriege aus.
+
+## Parteien, Ideologien und Wahlen (F-11)
+
+Der Rust-Kern `kod-elections` (Schema `kod.elections` 1) führt Ideologien, Parteien, Wahlkreise, Wählergruppen, das Wahlrecht, Wahlen und Koalitionen.
+
+- **Ideologie:** Name und Werteprofil auf vier Achsen von −100 bis +100: Wirtschaft (Plan – Markt), Gesellschaft (progressiv – traditionell), Staat (liberal – autoritär) und Nation (international – national).
+- **Partei:** Sie wird auf einer Ideologie gegründet. Ihr Wahlprogramm darf je Achse höchstens 40 vom Profil der Ideologie abweichen. Eine Kampagne (0–100 %) erhöht ihre Anziehung bis zur nächsten Wahl.
+- **Wahlkreis:** Name und feste Sitzzahl (1–500, zusammen höchstens 1000).
+- **Wählergruppe:** Erwachsene eines Wahlkreises nach Schicht (Bauern, Arbeiter, Mittelschicht, Oberschicht) und Geschlecht, mit Werteprofil, Anzahl je Altersstufe (18, 21, 25, 30) und Wahlbeteiligung.
+- **Wahlrecht:** Verfahren (D'Hondt, Sainte-Laguë oder relative Mehrheitswahl), landesweite Sperrklausel (0–20 %, nur bei Verhältniswahl), Wahlalter, Frauenwahlrecht und Zensus (nur Mittel- und Oberschicht). Nur wen das Gesetz berechtigt, wählt.
+- **Wahl:** Jede wahlberechtigte Person wählt genau eine Partei oder enthält sich. Je Wahlkreis gilt `Wahlberechtigte = Σ Stimmen + Enthaltungen`. Die Stimmen einer Gruppe verteilen sich nach der Nähe ihres Profils zum Wahlprogramm und nach der Kampagne. Die Sitze werden je Wahlkreis nach dem gewählten Verfahren vergeben (Höchstzahlen; bei Gleichstand gewinnt die Partei mit mehr Stimmen, dann die kleinere ID). Bei relativer Mehrheitswahl erhält die stärkste Partei alle Sitze des Wahlkreises. Scheitern alle Parteien an der Sperrklausel, zählen alle. Ein Seed fügt je Gruppe und Partei eine reproduzierbare Schwankung von bis zu ±5 % hinzu.
+- **Mehrheit:** mehr als die Hälfte aller Sitze. Die **Legitimität** ist der Anteil der Stimmen an allen Erwachsenen.
+- **Koalition:** Sie entsteht nur, wenn alle Partner zustimmen. Ein Partner lehnt ab, wenn sein Programm mehr als 200 vom Programm der führenden (ersten) Partei entfernt ist, wenn er keinen Sitz hat oder wenn der Koalition die Mehrheit fehlt. Parteien mit Sitzen außerhalb der Regierung sind die Opposition. Eine Wahl beendet die Regierung.
+- **Wahltermin:** Nach jeder Wahl liegt der nächste Termin eine Wahlperiode (1–10 Jahre) später. Ein früherer Termin kann angesetzt werden. Erreicht das Jahr den Termin, findet die Wahl mit einem Seed aus dem Jahr statt.
+- **Umfrage:** dasselbe Modell mit einem Seed, als landesweite Stimmenanteile in Promille. Sie ändert nichts. Die **Sitzprojektion** zeigt die Sitze einer Wahl heute ohne Schwankung.
+- **Epochenregeln (Realismus):** D'Hondt ab 1878 und Sainte-Laguë ab 1910 (Jahre der Veröffentlichung), Frauenwahlrecht ab 1893 (erstes nationales Frauenwahlrecht, Neuseeland). Die Sandbox erlaubt alles.
+
+Die C-ABI heißt `kod_elections_*`:
+
+- `kod_elections_create` und `kod_elections_create_fixture` (fiktives Beispielparlament, in ein beliebiges Startjahr verschoben).
+- Befehle: `set_mode`, `create_ideology`, `found_party`, `set_program`, `campaign`, `add_district`, `add_group` (`KodElectionsGroup`), `set_law`, `set_term`, `schedule`, `hold`, `propose_coalition`, `dissolve_coalition`, `sync_year` und `advance_year`.
+- `kod_elections_view_json` liefert Gesetz, Wählerschaft, Ideologien, Parteien mit Sitzen und Stimmen, Wahlkreise, die letzte Wahl mit Ergebnissen je Wahlkreis, Projektion, Regierung, Opposition und den letzten Koalitionsvorschlag mit Antworten. `kod_elections_poll_json` liefert eine Umfrage.
+- `kod_elections_save` und `kod_elections_load` prüfen beim Laden die Invarianten.
+
+Das Beispielparlament ist fiktiv: sechs Ideologien, fünf Parteien (gegründet 12 bis 50 Jahre vor dem Start), vier Wahlkreise mit 165 Sitzen und 32 Wählergruppen mit 5,52 Mio. Erwachsenen. Es wählt im Startjahr nach dem Gesetz seiner Epoche (Wahlalter 21; vor 1878 Mehrheitswahl ohne Sperrklausel, sonst D'Hondt mit 4 %; Frauenwahlrecht ab 1893).
+
+In Unreal beginnt `FKodElectionsRegistry` mit dem Beispielparlament im Spieljahr (`FKodAtlasViewModel::AttachElections`). Jedes neue Spieljahr ist ein Jahresschritt, der eine fällige Wahl abhält; Sprünge über mehr als 200 Jahre verschieben nur das Jahr. Die Wahlen reisen als Modul `elections` im Spielstand mit. Eine neue Partie oder ein älterer Spielstand ohne Wahlen startet das Beispielparlament im Spieljahr neu.
+
+Das Panel **Parteien & Wahlen** (Mockup f11) öffnet sich über die Staatsaktionen oder die Befehlszentrale. Paketprüfung: `-KodElectionsCheck` prüft Parlament, Koalitionszustimmung, Wahlrecht, Wahl und Speichern/Laden und öffnet das Panel. `-KodElectionsTab=1` zeigt die Parteien, `=2` die Umfragen. `-KodElectionsConfig` öffnet das Wahlgesetz, `-KodElectionsCoalition` schlägt Volkspartei, Bauernbund und Nationale Sammlung vor. Es hat drei Reiter:
+
+- **Parlament:** Sitzverteilung als Punktraster (ein Punkt je Sitz, ab 400 Sitzen je mehrere) mit Legende, Sitzen und Stimmenanteil. Details zeigen Sitze, Mehrheit, Wahltermin, Legitimität, Wahlrecht und Wahlbeteiligung. Danach folgen Regierung und Opposition sowie **Koalition bilden**: Partner wählen (die erste Partei führt), Sitze der Auswahl gegen die Mehrheit und die Antworten. Aktionen: Partei gründen, Wahl ansetzen (Neuwahl jetzt), Koalition und Regierung auflösen.
+- **Parteien:** Parteiliste mit Sitzen; für die gewählte Partei Ideologie, Gründungsjahr, Stimmen und Kampagne, das Wahlprogramm mit ±10 je Achse und die Aktionen Kampagne (Stufen von 25 %) und Partei gründen.
+- **Umfragen:** Umfrage mit Balken (beim Öffnen und mit „Neue Umfrage“), Sitzprojektion und Wahlkreise mit Wahlberechtigten.
+
+**Wahl konfigurieren** öffnet das Wahlgesetz: Verfahren, Sperrklausel, Wahlalter (18, 21, 25, 30), Frauenwahlrecht, Zensus und Wahlperiode. Das Gesetz gilt ab der nächsten Wahl.
+
+Tests:
+
+- Rust: `kod-elections` prüft das Beispielparlament, die Sitzvergabe nach D'Hondt, Sainte-Laguë und Mehrheitswahl, die Sperrklausel, die Wahlberechtigung, die Epochenregeln, die Koalitionszustimmung, Programme, Kampagnen und Umfragen, Wahltermine, Validierung sowie Kodierung und Spielstand. `kod-ffi` (`elections_abi`) prüft die C-ABI.
+- UI: `KingsOfDawn.Elections.Parliament` prüft Sitze, bilanzierte Stimmen, Wahlrecht, Mehrheitswahl, Epochenregeln, Koalitionen und Umfragen. `KingsOfDawn.Elections.GameSave` prüft die Wahl am Termin mit der Spieluhr, Speichern/Laden und die neue Partie. `KingsOfDawn.Elections.PanelUi` prüft die Bedienelemente des Mockups, die Details, Koalition bilden mit Ablehnung und Zustimmung, Programm, Kampagne, Parteigründung, Umfragen, das Wahlgesetz, die Neuwahl und die Breite jedes Reiters.
+
+**Verbleibende Einschränkungen:**
+
+1. Das Parlament ist noch nicht mit den Staaten, der Verfassung (F-07), den Personen (F-08) und der Bevölkerung (F-10) verbunden. Das Beispielparlament ist fiktiv, und die Wählergruppen ändern sich nicht von selbst.
+2. Neue Ideologien, Wahlkreise und Wählergruppen gibt es über die C-ABI, im Panel noch nicht. Eine im Panel gegründete Partei trägt einen erzeugten Namen.
+3. Es gibt keine Direktkandidaten, Stichwahlen, Zweitstimmen oder Überhangmandate. Die Wahlbeteiligung jeder Gruppe ist fest.
+4. Eine Regierung ohne Mehrheit (Minderheitsregierung), Misstrauensvoten und Parteispaltungen fehlen.

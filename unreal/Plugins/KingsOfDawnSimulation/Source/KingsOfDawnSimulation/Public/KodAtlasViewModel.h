@@ -27,6 +27,7 @@ class FKodGameRegistry;
 class FKodUxRegistry;
 class FKodStatsRegistry;
 class FKodDynastyRegistry;
+class FKodElectionsRegistry;
 struct FKodSettlementSeed;
 
 /** Which territory layer the map colours. */
@@ -221,6 +222,13 @@ public:
 	void SyncDynasty();
 	/** Sets the dynasties and ties them to the game: seed house in the game year, save module "dynasty", ageing with the clock, restart on a new game. Needs the game registry. */
 	bool AttachDynasty(TSharedPtr<FKodDynastyRegistry> Registry);
+	/** F-11 parties, ideologies and elections (#21). */
+	void SetElectionsRegistry(TSharedPtr<FKodElectionsRegistry> Registry);
+	FKodElectionsRegistry* GetElectionsRegistry() const { return ElectionsRegistry.Get(); }
+	/** Moves the elections to the game year (due elections are held). */
+	void SyncElections();
+	/** Sets the elections and ties them to the game: example parliament in the game year, save module "elections", elections on their date, restart on a new game. Needs the game registry. */
+	bool AttachElections(TSharedPtr<FKodElectionsRegistry> Registry);
 	/** Settlements to found for a polity: its population regions, else its provinces. */
 	TArray<FKodSettlementSeed> SettlementSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
@@ -355,6 +363,8 @@ private:
 	FDelegateHandle StatsChangedHandle;
 	TSharedPtr<FKodDynastyRegistry> DynastyRegistry;
 	FDelegateHandle DynastyChangedHandle;
+	TSharedPtr<FKodElectionsRegistry> ElectionsRegistry;
+	FDelegateHandle ElectionsChangedHandle;
 	/** Renders without the F-42 colour mode. */
 	void RenderMapRaw(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const;
 	bool RenderDetailRaw(const FKodAtlasWindow& Window, TArray<FColor>& OutPixels) const;

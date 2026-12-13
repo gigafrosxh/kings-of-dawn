@@ -69,6 +69,9 @@ fn fixture_is_a_consistent_parliament() {
     assert_eq!(adults, 5_520_000);
     assert_eq!(eligible, e.eligible());
     assert!(s.coalition.is_none());
+    // The example parties were founded before the start (#397 pattern).
+    let founded: Vec<_> = s.parties.values().map(|p| p.founded).collect();
+    assert_eq!(founded, vec![1899, 1894, 1886, 1912, 1924]);
     // Earlier epochs fall back to the methods of their time.
     let old = seed_fixture_at(1850);
     assert_eq!(old.law.system, ElectoralSystem::Plurality);
