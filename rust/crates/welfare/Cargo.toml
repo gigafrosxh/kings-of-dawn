@@ -1,0 +1,10 @@
+[package]
+name = "kod-welfare"
+version = "0.1.0"
+description = "F-23 education, health and welfare state: schools, vocational training, universities and literacy with delayed effect, health capacity (beds, doctors, access) and mortality, seeded epidemics, pensions and social benefits funded from a social budget."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }

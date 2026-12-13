@@ -349,6 +349,38 @@ public:
 	bool RemoveCultureHoliday(uint32 Holiday);
 	/** Details of the tab (label, value), mockup: two largest, others, groups, institutions. */
 	TArray<TPair<FText, FText>> GetCultureDetails() const;
+	/** F-23 (#33): welfare state panel (mockup f23); tabs 0 Bildung, 1 Gesundheit, 2 Renten. */
+	void SetWelfareOpen(bool bOpen);
+	bool IsWelfareOpen() const { return bWelfare; }
+	void SetWelfareTab(uint8 Tab);
+	uint8 GetWelfareTab() const { return WelfareTab; }
+	void SelectWelfareRegion(uint32 Region);
+	/** Selected region (first region if none). */
+	uint32 GetWelfareRegion() const;
+	void CycleWelfareRegion();
+	/** "Schulen": school places and teachers in the region. */
+	bool BuildWelfareSchools();
+	/** "Gesundheit": hospital beds and doctors in the region. */
+	bool BuildWelfareHealth();
+	/** Training (1) or university (2) places in the region, one step down (-1) or up (1). */
+	bool StepWelfarePlaces(uint8 Kind, int32 Sign);
+	/** "Renten": changes the pension per retiree (needs funding). */
+	bool RaiseWelfarePension(int32 Delta);
+	bool StepWelfarePensionAge(int32 Delta);
+	/** "Versicherung": enacts health insurance or insures more people; returns the benefit id (0: rejected). */
+	uint32 EnactWelfareInsurance();
+	bool RepealWelfareBenefit(uint32 Benefit);
+	/** "Sozialbudget ändern". */
+	void SetWelfareBudgetOpen(bool bOpen);
+	bool IsWelfareBudgetOpen() const { return bWelfareBudget; }
+	/** Allocation of an area one step (5 % of the need) down (-1) or up (1). */
+	bool StepWelfareAllocation(uint8 Area, int32 Sign);
+	/** Allocation of an area to its need. */
+	bool FundWelfareArea(uint8 Area);
+	/** Sandbox: an epidemic in the region; returns its id (0: rejected). */
+	uint32 StartWelfareEpidemic();
+	/** Details (mockup): Alphabetisierung, Schulplätze, Lebenserwartung, Krankenhausbetten, Rentenbudget. */
+	TArray<TPair<FText, FText>> GetWelfareDetails() const;
 	/** Runs a shortcut action (kod-ux tags). */
 	void RunAction(uint8 Action);
 	/** The next key press is bound to `Action` (255 = cancel). */
@@ -515,6 +547,12 @@ private:
 	FText ElectionsNote;
 	TSharedRef<SWidget> BuildJusticePanel();
 	TSharedRef<SWidget> BuildCulturePanel();
+	TSharedRef<SWidget> BuildWelfarePanel();
+	bool bWelfare = false;
+	uint8 WelfareTab = 0;
+	uint32 WelfareRegion = 0;
+	bool bWelfareBudget = false;
+	FText WelfareNote;
 	bool bCulture = false;
 	uint8 CultureTab = 0;
 	uint32 CultureRegion = 0;

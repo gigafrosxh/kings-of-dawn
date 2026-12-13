@@ -91,6 +91,16 @@
 #define KOD_SCENARIO_RUN_ID_STRIDE 16777216
 
 /**
+ * Most yearly records in the JSON view (the newest).
+ */
+#define VIEW_HISTORY 60
+
+/**
+ * Most log entries in the JSON view (the newest).
+ */
+#define VIEW_LOG 20
+
+/**
  * Status code of every ABI function.
  */
 typedef enum KodStatus {
@@ -294,6 +304,11 @@ typedef struct KodSymbol KodSymbol;
  * Opaque handle of the player's UX state.
  */
 typedef struct KodUx KodUx;
+
+/**
+ * Opaque handle of the welfare registry.
+ */
+typedef struct KodWelfare KodWelfare;
 
 /**
  * Calendar date, astronomical year (1 BC = 0).
@@ -6100,6 +6115,255 @@ enum KodStatus kod_ux_load(uint32_t abi_version,
                            const uint8_t *data,
                            size_t len,
                            struct KodUx **out);
+
+/**
+ * Creates an empty registry starting in `year`.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_welfare_create(uint32_t abi_version, int32_t year, struct KodWelfare **out);
+
+/**
+ * Creates a registry with the fictional example state in `year`.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_welfare_create_fixture(uint32_t abi_version,
+                                          int32_t year,
+                                          struct KodWelfare **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_welfare_destroy(struct KodWelfare *h);
+
+/**
+ * Switches realism (0) and sandbox (1).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_welfare_set_mode(struct KodWelfare *h, uint8_t mode, uint32_t *out_code);
+
+/**
+ * Adds a region; `education` points to four per-mille shares (none,
+ * school, vocational, university) summing to 1000; `out_id` receives its
+ * id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; `education` valid for four
+ * values; outputs null or valid.
+ */
+enum KodStatus kod_welfare_add_region(struct KodWelfare *h,
+                                      const uint8_t *name,
+                                      size_t name_len,
+                                      uint64_t people,
+                                      uint64_t children,
+                                      uint64_t elderly,
+                                      const uint16_t *education,
+                                      uint16_t access,
+                                      uint32_t *out_code,
+                                      uint32_t *out_id);
+
+/**
+ * Builds (`delta` > 0) or closes places of `kind` (0 school, 1 training,
+ * 2 university).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_welfare_change_places(struct KodWelfare *h,
+                                         uint32_t region,
+                                         uint8_t kind,
+                                         int64_t delta,
+                                         uint32_t *out_code);
+
+/**
+ * Hires (`delta` > 0) or dismisses staff (0 teachers, 1 doctors).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_welfare_change_staff(struct KodWelfare *h,
+                                        uint32_t region,
+                                        uint8_t staff,
+                                        int64_t delta,
+                                        uint32_t *out_code);
+
+/**
+ * Adds (`delta` > 0) or removes hospital beds.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_welfare_change_beds(struct KodWelfare *h,
+                                       uint32_t region,
+                                       int64_t delta,
+                                       uint32_t *out_code);
+
+/**
+ * Sets the access to care of a region (sandbox, logged with `reason`).
+ *
+ * # Safety
+ * `h` live handle; `reason` valid for `reason_len`; `out_code` null or
+ * valid.
+ */
+enum KodStatus kod_welfare_set_access(struct KodWelfare *h,
+                                      uint32_t region,
+                                      uint16_t access,
+                                      const uint8_t *reason,
+                                      size_t reason_len,
+                                      uint32_t *out_code);
+
+/**
+ * Sets the yearly allocation of an area (0 education, 1 health,
+ * 2 pensions, 3 benefits).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_welfare_set_allocation(struct KodWelfare *h,
+                                          uint8_t area,
+                                          int64_t amount,
+                                          uint32_t *out_code);
+
+/**
+ * Sets the yearly revenue.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_welfare_set_revenue(struct KodWelfare *h, int64_t amount, uint32_t *out_code);
+
+/**
+ * Deposits into the treasury (sandbox, logged with `reason`).
+ *
+ * # Safety
+ * `h` live handle; `reason` valid for `reason_len`; `out_code` null or
+ * valid.
+ */
+enum KodStatus kod_welfare_deposit(struct KodWelfare *h,
+                                   int64_t amount,
+                                   const uint8_t *reason,
+                                   size_t reason_len,
+                                   uint32_t *out_code);
+
+/**
+ * Sets retirement age and yearly pension per retiree (0 abolishes it).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_welfare_set_pension(struct KodWelfare *h,
+                                       uint8_t age,
+                                       int64_t amount,
+                                       uint32_t *out_code);
+
+/**
+ * Enacts a benefit of `kind` for `share` ‰ of its base; `out_id` receives
+ * its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_welfare_enact_benefit(struct KodWelfare *h,
+                                         const uint8_t *name,
+                                         size_t name_len,
+                                         uint8_t kind,
+                                         uint16_t share,
+                                         int64_t amount,
+                                         uint32_t *out_code,
+                                         uint32_t *out_id);
+
+/**
+ * Changes share and amount of a benefit.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_welfare_change_benefit(struct KodWelfare *h,
+                                          uint32_t benefit,
+                                          uint16_t share,
+                                          int64_t amount,
+                                          uint32_t *out_code);
+
+/**
+ * Repeals a benefit.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_welfare_repeal_benefit(struct KodWelfare *h,
+                                          uint32_t benefit,
+                                          uint32_t *out_code);
+
+/**
+ * Starts an epidemic (sandbox, logged); `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_welfare_start_epidemic(struct KodWelfare *h,
+                                          uint32_t region,
+                                          const uint8_t *name,
+                                          size_t name_len,
+                                          uint16_t r0,
+                                          uint16_t lethality,
+                                          uint64_t infected,
+                                          uint32_t *out_code,
+                                          uint32_t *out_id);
+
+/**
+ * Moves to a later year without simulating the years between.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_welfare_sync_year(struct KodWelfare *h, int32_t year, uint32_t *out_code);
+
+/**
+ * Simulates one year: settles the budget, enrols a cohort, lets cohorts
+ * arrive, updates health and mortality, spreads epidemics.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_welfare_advance_year(struct KodWelfare *h, uint64_t seed, uint32_t *out_code);
+
+/**
+ * Copies the JSON view (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_welfare_view_json(struct KodWelfare *h,
+                                     uint8_t *buf,
+                                     size_t cap,
+                                     size_t *out_len);
+
+/**
+ * Writes the state (schema `kod.welfare` 1, checksummed save file).
+ *
+ * # Safety
+ * As [`kod_welfare_view_json`].
+ */
+enum KodStatus kod_welfare_save(struct KodWelfare *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a state written by `kod_welfare_save` (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_welfare_load(uint32_t abi_version,
+                                const uint8_t *data,
+                                size_t len,
+                                struct KodWelfare **out);
 
 #ifdef __cplusplus
 }  // extern "C"

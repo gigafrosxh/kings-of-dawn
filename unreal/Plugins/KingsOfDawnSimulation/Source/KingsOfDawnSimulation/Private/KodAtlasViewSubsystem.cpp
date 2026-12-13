@@ -28,6 +28,7 @@
 #include "KodElectionsRegistry.h"
 #include "KodJusticeRegistry.h"
 #include "KodCultureRegistry.h"
+#include "KodWelfareRegistry.h"
 #include "KodUxRegistry.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -84,7 +85,8 @@ namespace
 				TEXT("KodAdministrationCheck"), TEXT("KodLegislationCheck"), TEXT("KodBudgetCheck"),
 				TEXT("KodPopulationCheck"), TEXT("KodMarketCheck"), TEXT("KodSettlementCheck"),
 				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck"), TEXT("KodNetworkCheck"),
-				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck"), TEXT("KodDynastyCheck"), TEXT("KodElectionsCheck"), TEXT("KodJusticeCheck"), TEXT("KodCultureCheck")
+				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck"), TEXT("KodDynastyCheck"), TEXT("KodElectionsCheck"), TEXT("KodJusticeCheck"), TEXT("KodCultureCheck"),
+				TEXT("KodWelfareCheck")
 			};
 			for (const TCHAR* Name : Names)
 			{
@@ -1495,6 +1497,53 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		}
 		Checks.Record(TEXT("KodCultureCheck"), bOk);
 	}
+	// F-23 (#33): education, health and welfare state; the example state starts in the game
+	// year, simulates one year per game year and travels with the game save.
+	if (!ViewModel->AttachWelfare(MakeShared<FKodWelfareRegistry>()))
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("Welfare registry could not be created: %s"), *FKodSimulationHandle::LastError());
+	}
+	if (Checks.IsRequested(TEXT("KodWelfareCheck")))
+	{
+		// Packaged-game check of F-23: the game's welfare state, benefits that need funding,
+		// education with delay, health lowering mortality and a save round trip on a probe.
+		const FKodWelfareRegistry* Live = ViewModel->GetWelfareRegistry();
+		const FKodWelfareView V = Live ? Live->View() : FKodWelfareView();
+		bool bOk = PackageStep(TEXT("KodWelfareCheck"), TEXT("welfare state"), Live && V.Error.IsEmpty() && V.Errors == 0 && V.Regions.Num() == 4
+			&& V.People == 6760000 && V.Areas.Num() == 4 && V.Literacy > 0 && V.Coverage > 0);
+		FKodWelfareRegistry Probe;
+		bOk = bOk && PackageStep(TEXT("KodWelfareCheck"), TEXT("create"), Probe.Create(1936) && Probe.View().Benefits.Num() == 2 && Probe.View().PensionAmount == 40);
+		bOk = bOk && PackageStep(TEXT("KodWelfareCheck"), TEXT("funding"), Probe.EnactBenefit(TEXT("Kindergeld"), FKodWelfareRegistry::Child, 1000, 10) == 0
+			&& Probe.GetMessage().ToString().Contains(TEXT("Finanzierung")), Probe.GetMessage());
+		const FKodWelfareArea* Benefits = Probe.View().FindArea(FKodWelfareRegistry::Benefits);
+		const uint32 Child = Benefits && Probe.SetAllocation(FKodWelfareRegistry::Benefits, Benefits->Allocation + 10000000)
+			? Probe.EnactBenefit(TEXT("Kindergeld"), FKodWelfareRegistry::Child, 1000, 10) : 0;
+		bOk = bOk && PackageStep(TEXT("KodWelfareCheck"), TEXT("funded benefit"), Child != 0, Probe.GetMessage());
+		const FKodWelfareView Before = Probe.View();
+		const FKodWelfareRegion* East = Before.FindRegion(4);
+		bOk = bOk && PackageStep(TEXT("KodWelfareCheck"), TEXT("build"), East && Probe.ChangePlaces(4, FKodWelfareRegistry::SchoolPlace, 50000)
+			&& Probe.ChangeStaff(4, FKodWelfareRegistry::Teacher, 2000) && Probe.ChangeBeds(4, 2000) && Probe.ChangeStaff(4, FKodWelfareRegistry::Doctor, 500), Probe.GetMessage());
+		const FKodWelfareRegion* EastNow = Probe.View().FindRegion(4);
+		bOk = bOk && PackageStep(TEXT("KodWelfareCheck"), TEXT("health"), East && EastNow && EastNow->Mortality < East->Mortality && EastNow->LifeExpectancy > East->LifeExpectancy);
+		TArray<uint8> Bytes;
+		bOk = bOk && PackageStep(TEXT("KodWelfareCheck"), TEXT("save"), Probe.SaveState(Bytes));
+		bOk = bOk && PackageStep(TEXT("KodWelfareCheck"), TEXT("delay"), Probe.SyncToYear(1937) && Probe.View().Year == 1937 && East
+			&& Probe.View().FindRegion(4)->Literacy == East->Literacy && Probe.View().FindRegion(4)->Enrolment > East->Enrolment, Probe.GetMessage());
+		TFunction<void()> Restore = bOk ? Probe.PrepareRestore(&Bytes) : TFunction<void()>();
+		bOk = bOk && PackageStep(TEXT("KodWelfareCheck"), TEXT("load"), static_cast<bool>(Restore));
+		if (bOk)
+		{
+			Restore();
+			const FKodWelfareView Back = Probe.View();
+			bOk = PackageStep(TEXT("KodWelfareCheck"), TEXT("loaded state"), Back.Year == 1936 && Back.Benefits.Num() == 3 && Back.Errors == 0);
+		}
+		if (bOk)
+		{
+			UE_LOG(LogKodSimulation, Display, TEXT("KodWelfareCheck: %d regions, literacy %d, coverage %d, %d benefits in %d, funding rule, delay, save/load"),
+				V.Regions.Num(), V.Literacy, V.Coverage, V.Benefits.Num(), V.Year);
+		}
+		Checks.Record(TEXT("KodWelfareCheck"), bOk);
+	}
 	// F-42 (#52): the player's preferences, shortcuts, tutorial and notifications
 	// (Saved/KingsOfDawn/settings.kodux), applied before the first frame.
 	{
@@ -1643,6 +1692,15 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 			Panel->EditCultureLanguage();
 		}
 		Panel->SetCultureHolidays(FParse::Param(FCommandLine::Get(), TEXT("KodCultureHolidays")));
+	}
+	if (Checks.IsRequested(TEXT("KodWelfareCheck")))
+	{
+		Panel->SetWelfareOpen(true);
+		// -KodWelfareTab=1 shows health, 2 pensions; -KodWelfareBudget "Sozialbudget ändern".
+		int32 Tab = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("KodWelfareTab="), Tab);
+		Panel->SetWelfareTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
+		Panel->SetWelfareBudgetOpen(FParse::Param(FCommandLine::Get(), TEXT("KodWelfareBudget")));
 	}
 	if (Checks.IsRequested(TEXT("KodConstitutionCheck")))
 	{
