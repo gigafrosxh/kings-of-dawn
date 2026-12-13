@@ -38,6 +38,13 @@ fn fixture(year: i32) -> R {
     h
 }
 
+fn last_error() -> String {
+    String::from_utf8(bytes(|b, cap, l| unsafe {
+        kod_ffi::kod_last_error(b, cap, l)
+    }))
+    .unwrap()
+}
+
 /// Id of the technology with `key` in a view.
 fn tech_id(v: &str, key: &str) -> u32 {
     let at = v
@@ -150,7 +157,8 @@ fn commands_follow_the_rules() {
         unsafe { kod_research_set_prerequisites(r.0, writing, &ai, 1, &mut code) },
         KodStatus::Ok
     );
-    assert_eq!(code, 4, "cycle refused");
+    assert_eq!(code, 4, "writing would need ai, which needs writing");
+    assert!(last_error().contains("cycle"), "{}", last_error());
     // A new technology with prerequisites.
     let key = "telescope";
     let tname = "Fernrohr";
@@ -185,6 +193,38 @@ fn commands_follow_the_rules() {
         KodStatus::Ok
     );
     assert_eq!(code, 2);
+    // A second new technology on top of the first: closing the loop is a cycle.
+    let key2 = "microscope";
+    let mut mid = 0;
+    let pre2 = [tid];
+    assert_eq!(
+        unsafe {
+            kod_research_add_technology(
+                r.0,
+                key2.as_ptr(),
+                key2.len(),
+                key2.as_ptr(),
+                key2.len(),
+                2,
+                1620,
+                500,
+                pre2.as_ptr(),
+                pre2.len(),
+                -1,
+                0,
+                &mut code,
+                &mut mid,
+            )
+        },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 0);
+    assert_eq!(
+        unsafe { kod_research_set_prerequisites(r.0, tid, &mid, 1, &mut code) },
+        KodStatus::Ok
+    );
+    assert_eq!(code, 4, "cycle refused");
+    assert!(last_error().contains("cycle"), "{}", last_error());
     // Budget, education, foreign states, years.
     assert_eq!(
         unsafe { kod_research_set_budget(r.0, 1500, &mut code) },

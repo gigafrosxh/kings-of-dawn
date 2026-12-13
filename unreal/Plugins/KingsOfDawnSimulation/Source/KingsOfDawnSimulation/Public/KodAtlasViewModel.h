@@ -33,6 +33,7 @@ class FKodCultureRegistry;
 class FKodWelfareRegistry;
 class FKodOpinionRegistry;
 class FKodEnvironmentRegistry;
+class FKodResearchRegistry;
 struct FKodSettlementSeed;
 
 /** Which territory layer the map colours. */
@@ -269,6 +270,13 @@ public:
 	void SyncEnvironment();
 	/** Sets the environment and ties it to the game: example state in the game year, save module "environment", a simulated year per game year, restart on a new game. Needs the game registry. */
 	bool AttachEnvironment(TSharedPtr<FKodEnvironmentRegistry> Registry);
+	/** F-26 research, inventions and knowledge transfer (#36). */
+	void SetResearchRegistry(TSharedPtr<FKodResearchRegistry> Registry);
+	FKodResearchRegistry* GetResearchRegistry() const { return ResearchRegistry.Get(); }
+	/** Moves research to the game year (one simulated year per game year). */
+	void SyncResearch();
+	/** Sets research and ties it to the game: example country in the game year, save module "research", a simulated year per game year, restart on a new game. Needs the game registry. */
+	bool AttachResearch(TSharedPtr<FKodResearchRegistry> Registry);
 	/** Settlements to found for a polity: its population regions, else its provinces. */
 	TArray<FKodSettlementSeed> SettlementSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
@@ -415,6 +423,8 @@ private:
 	FDelegateHandle OpinionChangedHandle;
 	TSharedPtr<FKodEnvironmentRegistry> EnvironmentRegistry;
 	FDelegateHandle EnvironmentChangedHandle;
+	TSharedPtr<FKodResearchRegistry> ResearchRegistry;
+	FDelegateHandle ResearchChangedHandle;
 	/** Renders without the F-42 colour mode. */
 	void RenderMapRaw(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const;
 	bool RenderDetailRaw(const FKodAtlasWindow& Window, TArray<FColor>& OutPixels) const;
