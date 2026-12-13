@@ -81,7 +81,7 @@ namespace
 				TEXT("KodAdministrationCheck"), TEXT("KodLegislationCheck"), TEXT("KodBudgetCheck"),
 				TEXT("KodPopulationCheck"), TEXT("KodMarketCheck"), TEXT("KodSettlementCheck"),
 				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck"), TEXT("KodNetworkCheck"),
-				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck")
+				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck"), TEXT("KodDynastyCheck")
 			};
 			for (const TCHAR* Name : Names)
 			{
@@ -1329,6 +1329,37 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	{
 		UE_LOG(LogKodSimulation, Warning, TEXT("Dynasty registry could not be created: %s"), *FKodSimulationHandle::LastError());
 	}
+	if (Checks.IsRequested(TEXT("KodDynastyCheck")))
+	{
+		// Packaged-game check of F-09: the game's seed house, then succession,
+		// regency and a save round trip on a separate registry.
+		const FKodDynastyRegistry* Live = ViewModel->GetDynastyRegistry();
+		const FKodDynastyView V = Live ? Live->View() : FKodDynastyView();
+		const FKodDynastyTitle* King = V.FindTitle(1);
+		bool bOk = PackageStep(TEXT("KodDynastyCheck"), TEXT("seed house"), Live && V.Error.IsEmpty() && V.Errors == 0 && V.Members.Num() == 9
+			&& King && King->Heirs.Num() == 6 && King->bHasPreview && King->PreviewHeir == 3);
+		FKodDynastyRegistry Probe;
+		bOk = bOk && PackageStep(TEXT("KodDynastyCheck"), TEXT("create"), Probe.Create(1936));
+		bOk = bOk && PackageStep(TEXT("KodDynastyCheck"), TEXT("death and succession"), Probe.Die(1, FKodDynastyRegistry::CauseAge)
+			&& Probe.View().FindTitle(1)->Holder == 3 && Probe.View().FindTitle(1)->History.Num() == 2, Probe.GetMessage());
+		bOk = bOk && PackageStep(TEXT("KodDynastyCheck"), TEXT("regency"), Probe.Die(3, FKodDynastyRegistry::CauseBattle)
+			&& Probe.View().FindTitle(1)->Regent == 6, Probe.GetMessage());
+		TArray<uint8> Bytes;
+		bOk = bOk && PackageStep(TEXT("KodDynastyCheck"), TEXT("save"), Probe.SaveState(Bytes));
+		TFunction<void()> Restore = bOk ? Probe.PrepareRestore(&Bytes) : TFunction<void()>();
+		bOk = bOk && PackageStep(TEXT("KodDynastyCheck"), TEXT("load"), static_cast<bool>(Restore));
+		if (bOk)
+		{
+			Restore();
+			bOk = PackageStep(TEXT("KodDynastyCheck"), TEXT("loaded state"), Probe.View().FindTitle(1)->Holder == 7 && Probe.View().Errors == 0);
+		}
+		if (bOk)
+		{
+			UE_LOG(LogKodSimulation, Display, TEXT("KodDynastyCheck: seed house %d members in %d, heirs 6, death -> succession, regency, save/load"),
+				V.Members.Num(), V.Year);
+		}
+		Checks.Record(TEXT("KodDynastyCheck"), bOk);
+	}
 	// F-42 (#52): the player's preferences, shortcuts, tutorial and notifications
 	// (Saved/KingsOfDawn/settings.kodux), applied before the first frame.
 	{
@@ -1417,6 +1448,20 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 	if (Checks.IsRequested(TEXT("KodPersonCheck")))
 	{
 		Panel->SetPersonEditorOpen(true);
+	}
+	if (Checks.IsRequested(TEXT("KodDynastyCheck")))
+	{
+		Panel->SetDynastyOpen(true);
+		// -KodDynastyTab=1 shows Erbfolge with the succession preview, 2 the biography.
+		int32 Tab = 0;
+		if (FParse::Value(FCommandLine::Get(), TEXT("KodDynastyTab="), Tab) && Tab == 1)
+		{
+			Panel->SimulateDynastySuccession();
+		}
+		else
+		{
+			Panel->SetDynastyTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
+		}
 	}
 	if (Checks.IsRequested(TEXT("KodConstitutionCheck")))
 	{

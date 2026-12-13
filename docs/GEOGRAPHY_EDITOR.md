@@ -467,7 +467,7 @@ Die C-ABI heißt `kod_dynasty_*`:
 
 In Unreal beginnt `FKodDynastyRegistry` mit dem Seed-Haus im Spieljahr (`FKodAtlasViewModel::AttachDynasty`). Jedes neue Spieljahr ist ein Sterbeschritt mit einem Seed aus dem Jahr; Sprünge über mehr als 200 Jahre verschieben nur das Jahr. Die Dynastien reisen als Modul `dynasty` im Spielstand mit. Eine neue Partie oder ein älterer Spielstand ohne Dynastien startet das Seed-Haus im Spieljahr neu.
 
-Das Panel **Dynastien** (Mockup f09) öffnet sich über die Staatsaktionen oder die Befehlszentrale. Es hat drei Reiter:
+Das Panel **Dynastien** (Mockup f09) öffnet sich über die Staatsaktionen oder die Befehlszentrale. Paketprüfung: `-KodDynastyCheck` prüft Seed-Haus, Nachfolge, Regentschaft und Speichern/Laden und öffnet das Panel; `-KodDynastyTab=1` zeigt die Erbfolge mit Simulation, `=2` die Biografie. Es hat drei Reiter:
 
 - **Stammbaum:** Haus wählen. Hierarchie/Struktur zeigt den Stammbaum nach Generationen eingerückt, mit Lebensdaten, Ehepartner und Titelträgern. Details zeigen Haus, Oberhaupt, Erbfolge, Regent, Ansprüche und die Auswahl. Aktionen: Mitglied hinzufügen (Kind der gewählten Person und ihres Ehepartners), Titel zuweisen, Erbenliste und Biografie.
 - **Erbfolge:** Titel mit Krisenmarke, Rang, Erbfolgegesetz, Träger, Regentschaft und Lage, Erbenliste, Titelhistorie und die Vorschau „Nachfolge simulieren“. Aktionen: Nachfolge simulieren, Abdanken, Titel zuweisen und Als Regent einsetzen.

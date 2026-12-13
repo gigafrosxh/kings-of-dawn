@@ -343,25 +343,17 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDynastyPanel()
 				return;
 			}
 			Shown.Add(Id);
-			FString Prefix;
-			for (int32 D = 1; D < Depth; ++D)
-			{
-				Prefix += TEXT("   ");
-			}
-			if (Depth > 0)
-			{
-				Prefix += TEXT("- ");
-			}
 			FText Spouse = FText::GetEmpty();
 			if (M->Spouses.Num() > 0)
 			{
 				Spouse = FText::Format(LOCTEXT("DySpouse", "  & {0}"), V.MemberName(M->Spouses[0]));
 			}
-			const FText Label = FText::Format(LOCTEXT("DyTreeLine", "{0}{1} ({2}){3}"), FText::FromString(Prefix), FText::FromString(M->Name), KodDynLife(*M), Spouse);
+			const FText Label = FText::Format(LOCTEXT("DyTreeLine", "{0} ({1}){2}"), FText::FromString(M->Name), KodDynLife(*M), Spouse);
 			const bool bHolder = M->Titles.Num() > 0;
 			const FText Tip = bHolder ? FText::Format(LOCTEXT("DyTreeTip", "Titelträger: {0}"), FText::FromString(V.FindTitle(M->Titles[0]) ? V.FindTitle(M->Titles[0])->Name : FString()))
 				: FText::GetEmpty();
-			Tree->AddSlot().AutoHeight().Padding(0.f, 1.f)
+			// One generation further right per level (mockup: hierarchy).
+			Tree->AddSlot().AutoHeight().Padding(16.f * Depth, 1.f, 0.f, 1.f)
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1.f)[MakeButton(Label, [this, Id]() { SelectDynastyMember(Id); }, Id == Selected, true, Tip)]
@@ -541,7 +533,8 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildDynastyPanel()
 			Info->AddSlot().AutoHeight()[Row(LOCTEXT("DyBLife", "Leben"), KodDynLife(*Sel))];
 			const FKodDynastyHouse* SelHouse = V.FindHouse(Sel->Dynasty);
 			Info->AddSlot().AutoHeight()[Row(LOCTEXT("DyBHouse", "Haus"), SelHouse ? FText::FromString(SelHouse->Name) : LOCTEXT("DyNone", "–"))];
-			Info->AddSlot().AutoHeight()[Row(LOCTEXT("DyBParents", "Eltern"), FText::Format(LOCTEXT("DyBParentsVal", "{0} und {1}"), V.MemberName(Sel->Father), V.MemberName(Sel->Mother)))];
+			Info->AddSlot().AutoHeight()[Row(LOCTEXT("DyBParents", "Eltern"), Sel->Father == 0 && Sel->Mother == 0 ? LOCTEXT("DyBParentsNone", "nicht überliefert")
+				: FText::Format(LOCTEXT("DyBParentsVal", "{0} und {1}"), V.MemberName(Sel->Father), V.MemberName(Sel->Mother)))];
 			Info->AddSlot().AutoHeight()[Row(LOCTEXT("DyBSpouse", "Ehe"), Sel->Spouses.Num() > 0 ? V.MemberName(Sel->Spouses[0]) : LOCTEXT("DyUnmarried", "ledig oder verwitwet"))];
 			Info->AddSlot().AutoHeight()[Row(LOCTEXT("DyBChildren", "Kinder"), FText::AsNumber(Sel->Children.Num()))];
 			if (!Sel->bAlive && Sel->Cause.IsSet())
