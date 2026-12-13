@@ -546,7 +546,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCulturePanel()
 		Shares->AddSlot().AutoHeight()
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(1.f)[KodCuRow(LOCTEXT("CuRegion", "Region"), FText::FromString(Region->Name), false, 170.f)]
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[KodCuRow(LOCTEXT("CuRegion", "Region"), FText::FromString(Region->Name), false, 170.f)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[MakeButton(LOCTEXT("CuNextRegion", "Nächste"), [this]() { CycleCultureRegion(); }, false, V.Regions.Num() > 1)]
 		];
 	}
@@ -592,7 +592,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCulturePanel()
 			Shares->AddSlot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)
 			[
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().FillWidth(1.f)[KodCuRow(LOCTEXT("CuStateReligion", "Staatsreligion"), bState ? LOCTEXT("CuYes", "ja") : LOCTEXT("CuNo", "nein"), false, 60.f)]
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[KodCuRow(LOCTEXT("CuStateReligion", "Staatsreligion"), bState ? LOCTEXT("CuYes", "ja") : LOCTEXT("CuNo", "nein"), false, 60.f)]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[MakeButton(bState ? LOCTEXT("CuStateOff", "aufheben") : LOCTEXT("CuStateOn", "erheben"),
 					[this]() { ToggleCultureStateReligion(); })]
 			];
@@ -607,7 +607,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCulturePanel()
 		Shares->AddSlot().AutoHeight()
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(1.f)[KodCuRow(LOCTEXT("CuFreedom", "Religionsfreiheit"), FKodCultureRegistry::FreedomName(V.FreedomLevel),
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[KodCuRow(LOCTEXT("CuFreedom", "Religionsfreiheit"), FKodCultureRegistry::FreedomName(V.FreedomLevel),
 				V.FreedomLevel == FKodCultureRegistry::Suppressed, 100.f)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[MakeButton(LOCTEXT("CuChange", "ändern"), [this]() { CycleCultureFreedom(); }, false, true,
 				LOCTEXT("CuFreedomTip", "frei → toleriert → Staatskirche → unterdrückt; Staatskirche und Unterdrückung brauchen eine Staatsreligion"))]
@@ -625,13 +625,13 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCulturePanel()
 		Edit->AddSlot().AutoHeight()
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(1.f)[KodCuRow(LOCTEXT("CuOfficial", "Amtssprache"), E && E->bOfficial ? LOCTEXT("CuYes", "ja") : LOCTEXT("CuNo", "nein"), false, 60.f)]
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[KodCuRow(LOCTEXT("CuOfficial", "Amtssprache"), E && E->bOfficial ? LOCTEXT("CuYes", "ja") : LOCTEXT("CuNo", "nein"), false, 60.f)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[MakeButton(LOCTEXT("CuToggleOfficial", "umschalten"), [this]() { ToggleCultureOfficial(); }, false, E != nullptr)]
 		];
 		Edit->AddSlot().AutoHeight()
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(1.f)[KodCuRow(LOCTEXT("CuRate", "Prozessrate"), FText::Format(LOCTEXT("CuMaxRate", "höchstens {0}"), KodCuPermille(V.MaxRate)), false, 100.f)]
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[KodCuRow(LOCTEXT("CuRate", "Prozessrate"), FText::Format(LOCTEXT("CuMaxRate", "höchstens {0}"), KodCuPermille(V.MaxRate)), false, 100.f)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[MakeButton(LOCTEXT("CuMinus", "−1 ‰"), [this]() { StepCultureRate(-1); })]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[MakeButton(LOCTEXT("CuPlus", "+1 ‰"), [this]() { StepCultureRate(1); })]
 		];
@@ -698,7 +698,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCulturePanel()
 		Inst->AddSlot().AutoHeight()
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(1.f)[KodCuRow(FText::FromString(I.Name), FText::Format(LOCTEXT("CuMembers", "{0} Mitgl."), FText::AsNumber(I.Members)), false, 90.f)]
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[KodCuRow(FText::FromString(I.Name), FText::Format(LOCTEXT("CuMembers", "{0} Mitgl."), FText::AsNumber(I.Members)), false, 90.f)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[MakeButton(LOCTEXT("CuClose", "schließen"), [this, Id = I.Id]() { CloseCultureInstitution(Id); })]
 		];
 	}
@@ -727,7 +727,7 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildCulturePanel()
 			Days->AddSlot().AutoHeight()
 			[
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().FillWidth(1.f)[KodCuRow(FText::Format(LOCTEXT("CuHolidayLabel", "{0} · {1}"), KodCuDate(H.Month, H.Day), FText::FromString(H.Name)), Owner, false, 110.f)]
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[KodCuRow(FText::Format(LOCTEXT("CuHolidayLabel", "{0} · {1}"), KodCuDate(H.Month, H.Day), FText::FromString(H.Name)), Owner, false, 110.f)]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[MakeButton(LOCTEXT("CuRemove", "×"), [this, Id = H.Id]() { RemoveCultureHoliday(Id); })]
 			];
 		}
