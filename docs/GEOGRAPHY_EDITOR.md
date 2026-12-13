@@ -547,3 +547,19 @@ Das Panel **Justiz & Sicherheit** (Staatsaktion oder Befehlszentrale) zeigt die 
 - **Paketprüfung:** `-KodJusticeCheck` prüft im gepackten Spiel Justiz, Normenkontrolle nach Kapazität, Speichern und Laden. `-KodJusticeTab=0|1|2`, `-KodJusticeChallenge` und `-KodJusticeReform` öffnen das Panel für Screenshots.
 
 **Grenzen:** Die Justiz ist ein Beispielstaat mit vier Regionen, nicht an die Provinzen des Atlas gebunden. Einzelne Strafverfahren, Richterpersonen und Gerichtsorte auf der Karte gibt es noch nicht. Die Zahlen sind Spielmodelle, keine historischen Daten.
+
+## Kultur, Religion und Sprache (F-20)
+
+Das Panel **Kultur & Religion** (Staatsaktion oder Befehlszentrale) zeigt Kulturen, Religionen und Sprachen des Spiels. Die Regeln liegen im Rust-Crate `kod-culture`; Unreal stellt nur dar und leitet weiter.
+
+- **Indikatoren I–IV:** kulturelle Vielfalt (1 − Herfindahl-Index der Kulturanteile), Mehrsprachigkeit (Untergrenze der Einwohner mit mindestens zwei Sprachen), Religionsfreiheit (frei 100 %, toleriert 70 %, Staatskirche 45 %, unterdrückt 10 %) und Integration (Untergrenze der Einwohner, die eine Amtssprache sprechen).
+- **Details:** die zwei größten Gruppen des Reiters, die übrigen, Kulturgruppen, Religionslose oder Amtssprachen und offene Institutionen.
+- **Mehrfachzugehörigkeit:** Je Region hält jede Kultur, Sprache und Religion einen Anteil in Promille. Kultur- und Sprachanteile dürfen zusammen über 100 % liegen, weil Menschen zwei Kulturen angehören oder zwei Sprachen sprechen. Religionsanteile ergeben höchstens 100 %; der Rest gehört keiner Religion an.
+- **Prozesse:** Nach der Erhebung einer Region ändern sich Anteile nur über Prozesse: Assimilation (Kultur A zu B), Spracherwerb (eine Sprache kommt hinzu), Sprachwechsel (Sprache A zu B) und Konversion (Religion A zu B oder zu keiner). Jedes simulierte Jahr schreibt je Prozess einen Schritt mit der bewegten Menge in den Verlauf. Die wirksame Rate hängt nur von der Grundrate, von Institutionen der Ziel- und der Ausgangsgruppe in der Region (Mitglieder je Einwohner), von der Politik (Staatsreligion, Amtssprachen) und von ±10 % Zufall ab. Keine Kultur, Sprache oder Religion hat einen festen Leistungswert. Im Realismus ändert ein Prozess höchstens 5 % im Jahr, im Sandbox-Modus bis 100 %.
+- **Institutionen:** Schulen (Sprache), Gotteshäuser (Religion) und Kulturvereine (Kultur). Das Panel gründet sie mit einem Mitglied je hundert Einwohner der Region.
+- **Religionsfreiheit:** Staatskirche und Unterdrückung brauchen eine Staatsreligion. Unter Unterdrückung darf nur die Staatsreligion durch Konversion wachsen und Gotteshäuser eröffnen. Konversionen zur Staatsreligion sind unter der Staatskirche um die Hälfte, unter Unterdrückung um das Doppelte schneller.
+- **Aktionen:** „Kultur erstellen“ und „Religion erstellen“ definieren eine neue Gruppe ohne Anteile; sie verbreitet sich nur über Prozesse. „Sprache bearbeiten“ schaltet die Amtssprache und die Rate der Prozesse zur gewählten Sprache in der Region. „Feiertage“ listet Feiertage der Kulturen, Religionen und des Staates und trägt neue ein.
+- **Spiel:** Der Beispielstaat startet im Spieljahr und simuliert je Spieljahr ein Jahr. Er wird mit dem Spielstand gespeichert und geladen.
+- **Paketprüfung:** `-KodCultureCheck` prüft im gepackten Spiel Mehrfachzugehörigkeit, Realismusgrenze, einen nachvollziehbaren Prozess, Religionsfreiheit, Speichern und Laden. `-KodCultureTab=0|1|2`, `-KodCultureEdit` und `-KodCultureHolidays` öffnen das Panel für Screenshots.
+
+**Grenzen:** Kultur und Religion gehören zu einem Beispielstaat mit vier Regionen, nicht zu den Provinzen des Atlas. Die Bevölkerung (F-19) wandert noch nicht mit ihren Zugehörigkeiten in diese Anteile. Namen und Traditionen lassen sich über die C-ABI vergeben; das Panel erzeugt Namen. Der Fuß des Panels zeigt „Feiertage“ statt „Änderungen speichern“, weil jede Änderung sofort gilt. Die Zahlen sind Spielmodelle, keine historischen Daten.
