@@ -559,11 +559,16 @@ pub struct ElectionsState {
     pub coalition: Option<Coalition>,
     /// Last proposal.
     pub proposal: Option<Proposal>,
-    next_ideology: u32,
-    next_party: u32,
-    next_district: u32,
-    next_group: u32,
-    next_election: u32,
+    /// Next ideology id.
+    pub next_ideology: u32,
+    /// Next party id.
+    pub next_party: u32,
+    /// Next district id.
+    pub next_district: u32,
+    /// Next voter group id.
+    pub next_group: u32,
+    /// Next election id.
+    pub next_election: u32,
 }
 
 /// Commands.

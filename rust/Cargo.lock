@@ -97,6 +97,7 @@ dependencies = [
  "kod-currency",
  "kod-diplomacy",
  "kod-dynasty",
+ "kod-elections",
  "kod-ffi",
  "kod-firm",
  "kod-game",
