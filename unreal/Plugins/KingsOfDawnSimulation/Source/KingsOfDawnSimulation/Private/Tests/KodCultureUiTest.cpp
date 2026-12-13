@@ -12,6 +12,7 @@
 
 #include "KodSlateTestUtils.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
 // F-20 (#30): culture, religion and language tied to the game (example state in
@@ -73,6 +74,40 @@ namespace
 		{
 			return Widget->GetType() == TEXT("SButton") && KodSlateTest::HasText(Widget, Label);
 		}).IsValid();
+	}
+
+	// Rows of a value and a button (MakeButton: SBorder around SButton) whose value
+	// slot is not vertically centred, so the value sits higher than the button text.
+	int32 KodCuMisalignedRows(const TSharedRef<SWidget>& Widget)
+	{
+		int32 Count = 0;
+		if (Widget->GetType() == TEXT("SHorizontalBox"))
+		{
+			const SHorizontalBox& Row = static_cast<const SHorizontalBox&>(Widget.Get());
+			auto IsButton = [](const TSharedRef<SWidget>& W)
+			{
+				return W->GetType() == TEXT("SBorder") && W->GetChildren()->Num() == 1 && W->GetChildren()->GetChildAt(0)->GetType() == TEXT("SButton");
+			};
+			bool bButton = false;
+			for (int32 Index = 0; Index < Row.NumSlots(); ++Index)
+			{
+				bButton |= IsButton(Row.GetSlot(Index).GetWidget());
+			}
+			for (int32 Index = 0; bButton && Index < Row.NumSlots(); ++Index)
+			{
+				const SHorizontalBox::FSlot& Slot = Row.GetSlot(Index);
+				if (!IsButton(Slot.GetWidget()) && Slot.GetVerticalAlignment() != VAlign_Center && KodSlateTest::FindWidget(Slot.GetWidget(), [](const TSharedRef<SWidget>& W) { return W->GetType() == TEXT("STextBlock"); }).IsValid())
+				{
+					++Count;
+				}
+			}
+		}
+		FChildren* Children = Widget->GetChildren();
+		for (int32 Index = 0; Index < Children->Num(); ++Index)
+		{
+			Count += KodCuMisalignedRows(Children->GetChildAt(Index));
+		}
+		return Count;
 	}
 }
 
@@ -257,8 +292,17 @@ bool FKodCulturePanelTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("school"), KodCuHasButton(Root, TEXT("Schule gründen")));
 	TestEqual(TEXT("consistent"), F.Cu->View().Errors, 0);
 
-	// Every tab fits the side panel (431 px).
+	// v1.6.1: a value beside a button sits on the button's centre line
+	// ("Staatsreligion ja [aufheben]", "Region Hauptstadt [Nächste]").
 	P.SetCultureHolidays(true);
+	for (uint8 Tab = 0; Tab < 3; ++Tab)
+	{
+		P.SetCultureTab(Tab);
+		const int32 Misaligned = KodCuMisalignedRows(Root);
+		TestEqual(FString::Printf(TEXT("culture tab %d rows centred beside buttons"), Tab), Misaligned, 0);
+	}
+
+	// Every tab fits the side panel (431 px).
 	for (uint8 Tab = 0; Tab < 3; ++Tab)
 	{
 		P.SetCultureTab(Tab);
