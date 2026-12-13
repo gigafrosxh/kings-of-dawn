@@ -1,0 +1,10 @@
+[package]
+name = "kod-research"
+version = "0.1.0"
+description = "F-26 research, inventions and knowledge transfer: a data-driven acyclic technology graph from antiquity to the future, research institutions and projects, early invention under met conditions, knowledge diffusion from foreign states, patents and licences."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
