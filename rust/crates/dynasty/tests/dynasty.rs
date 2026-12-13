@@ -50,6 +50,16 @@ fn fixture_is_consistent() {
 }
 
 #[test]
+fn fixture_moves_to_any_start_year() {
+    let s = seed_fixture_at(1936);
+    assert_eq!(s.year, 1936);
+    assert!(s.check().is_empty());
+    assert_eq!(s.members[&MemberId(1)].data.birth, 1871);
+    assert_eq!(s.heirs(KINGDOM, 10), seed_fixture().heirs(KINGDOM, 10));
+    assert!(seed_fixture_at(-4935).check().is_empty());
+}
+
+#[test]
 fn heirs_follow_each_law() {
     let mut s = seed_fixture();
     // Male preference: Friedrich and his line (son before elder daughter),

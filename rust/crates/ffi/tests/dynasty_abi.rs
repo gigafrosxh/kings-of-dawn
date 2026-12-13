@@ -32,7 +32,7 @@ fn view(d: &D) -> String {
 fn fixture() -> D {
     let mut h = D(ptr::null_mut());
     assert_eq!(
-        unsafe { kod_dynasty_create_fixture(KOD_ABI_VERSION, &mut h.0) },
+        unsafe { kod_dynasty_create_fixture(KOD_ABI_VERSION, 1800, &mut h.0) },
         KodStatus::Ok
     );
     h
@@ -74,6 +74,26 @@ fn fixture_view_lists_heirs_and_preview() {
         "{v}"
     );
     assert!(v.ends_with("\"errors\":0}"));
+}
+
+#[test]
+fn fixture_moves_to_the_game_year() {
+    let mut h = D(ptr::null_mut());
+    assert_eq!(
+        unsafe { kod_dynasty_create_fixture(KOD_ABI_VERSION, 1936, &mut h.0) },
+        KodStatus::Ok
+    );
+    let v = view(&h);
+    assert!(v.starts_with("{\"year\":1936,"), "{v}");
+    assert!(
+        v.contains("\"name\":\"Konrad I. Aurelian\",\"sex\":0,\"birth\":1871,"),
+        "{v}"
+    );
+    let mut none = D(ptr::null_mut());
+    assert_eq!(
+        unsafe { kod_dynasty_create_fixture(KOD_ABI_VERSION, -6000, &mut none.0) },
+        KodStatus::InvalidArgument
+    );
 }
 
 #[test]

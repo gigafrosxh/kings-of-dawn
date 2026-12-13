@@ -2332,12 +2332,15 @@ enum KodStatus kod_diplomacy_load(uint32_t abi_version,
 enum KodStatus kod_dynasty_create(uint32_t abi_version, int32_t year, struct KodDynasty **out);
 
 /**
- * Creates a registry with the fictional seed fixture (Haus Aurelian, 1800).
+ * Creates a registry with the fictional seed fixture (Haus Aurelian),
+ * moved to start in `year` (-4935..=5000).
  *
  * # Safety
  * `out` valid for writes.
  */
-enum KodStatus kod_dynasty_create_fixture(uint32_t abi_version, struct KodDynasty **out);
+enum KodStatus kod_dynasty_create_fixture(uint32_t abi_version,
+                                          int32_t year,
+                                          struct KodDynasty **out);
 
 /**
  * Releases a handle (null ignored).

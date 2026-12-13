@@ -1672,7 +1672,15 @@ impl Decode for DynastyEvent {
 /// male-preference primogeniture held by the grandfather, a county under
 /// agnatic primogeniture and an elective duchy.
 pub fn seed_fixture() -> DynastyState {
-    let mut s = DynastyState::new(1800);
+    seed_fixture_at(1800)
+}
+
+/// The seed fixture moved to `year` (all dates shifted by `year - 1800`),
+/// so the house fits any game start. `year` must leave every date in
+/// [`YEAR_RANGE`] (at least -4935).
+pub fn seed_fixture_at(year: Year) -> DynastyState {
+    let o = year - 1800;
+    let mut s = DynastyState::new(year);
     let run = |s: &mut DynastyState, c: DynastyCommand| {
         s.validate(&c).expect("seed fixture command");
         s.apply(&c);
@@ -1706,12 +1714,20 @@ pub fn seed_fixture() -> DynastyState {
             }),
         );
     };
-    add(&mut s, "Konrad I. Aurelian", Sex::Male, 1735, a, None, None); // 1
+    add(
+        &mut s,
+        "Konrad I. Aurelian",
+        Sex::Male,
+        1735 + o,
+        a,
+        None,
+        None,
+    ); // 1
     add(
         &mut s,
         "Elisabeth von Varga",
         Sex::Female,
-        1740,
+        1740 + o,
         v,
         None,
         None,
@@ -1720,7 +1736,7 @@ pub fn seed_fixture() -> DynastyState {
         &mut s,
         "Friedrich Aurelian",
         Sex::Male,
-        1762,
+        1762 + o,
         a,
         Some(1),
         Some(2),
@@ -1729,7 +1745,7 @@ pub fn seed_fixture() -> DynastyState {
         &mut s,
         "Margarethe Aurelian",
         Sex::Female,
-        1760,
+        1760 + o,
         a,
         Some(1),
         Some(2),
@@ -1738,17 +1754,25 @@ pub fn seed_fixture() -> DynastyState {
         &mut s,
         "Ludwig Aurelian",
         Sex::Male,
-        1766,
+        1766 + o,
         a,
         Some(1),
         Some(2),
     ); // 5
-    add(&mut s, "Sophie von Varga", Sex::Female, 1765, v, None, None); // 6
+    add(
+        &mut s,
+        "Sophie von Varga",
+        Sex::Female,
+        1765 + o,
+        v,
+        None,
+        None,
+    ); // 6
     add(
         &mut s,
         "Karl Aurelian",
         Sex::Male,
-        1790,
+        1790 + o,
         a,
         Some(3),
         Some(6),
@@ -1757,12 +1781,20 @@ pub fn seed_fixture() -> DynastyState {
         &mut s,
         "Amalia Aurelian",
         Sex::Female,
-        1788,
+        1788 + o,
         a,
         Some(3),
         Some(6),
     ); // 8
-    add(&mut s, "Otto Aurelian", Sex::Male, 1795, a, Some(5), None); // 9
+    add(
+        &mut s,
+        "Otto Aurelian",
+        Sex::Male,
+        1795 + o,
+        a,
+        Some(5),
+        None,
+    ); // 9
     run(&mut s, DynastyCommand::Marry(MemberId(1), MemberId(2)));
     run(&mut s, DynastyCommand::Marry(MemberId(3), MemberId(6)));
     run(

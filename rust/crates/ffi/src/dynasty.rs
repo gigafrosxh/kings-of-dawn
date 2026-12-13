@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 use kod_core::{SaveFile, SimDate, Simulation};
 use kod_dynasty::{
     DeathCause, DynastyCommand, DynastyDomain, DynastyId, DynastyState, LifeEvent, MemberDraft,
-    MemberId, Rank, Sex, SuccessionRule, TitleId, seed_fixture,
+    MemberId, Rank, Sex, SuccessionRule, TitleId, seed_fixture_at,
 };
 
 use super::polity::{ids, json_str};
@@ -194,21 +194,26 @@ pub unsafe extern "C" fn kod_dynasty_create(
     })
 }
 
-/// Creates a registry with the fictional seed fixture (Haus Aurelian, 1800).
+/// Creates a registry with the fictional seed fixture (Haus Aurelian),
+/// moved to start in `year` (-4935..=5000).
 ///
 /// # Safety
 /// `out` valid for writes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kod_dynasty_create_fixture(
     abi_version: u32,
+    year: i32,
     out: *mut *mut KodDynasty,
 ) -> KodStatus {
     guard(|| {
         if let Err(s) = check_abi(abi_version) {
             return s;
         }
+        if !(-4935..=5000).contains(&year) {
+            return bad("fixture year must be -4935..=5000");
+        }
         // SAFETY: forwarded.
-        unsafe { write_out(out, new_handle(seed_fixture())) }
+        unsafe { write_out(out, new_handle(seed_fixture_at(year))) }
     })
 }
 
