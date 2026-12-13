@@ -24,6 +24,7 @@ pub mod ai;
 pub mod atlas;
 pub mod budget;
 pub mod constitution;
+pub mod culture;
 pub mod currency;
 pub mod diplomacy;
 pub mod dynasty;
