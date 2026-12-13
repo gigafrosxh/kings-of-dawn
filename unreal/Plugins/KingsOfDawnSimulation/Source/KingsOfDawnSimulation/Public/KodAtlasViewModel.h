@@ -26,6 +26,7 @@ class FKodAiRegistry;
 class FKodGameRegistry;
 class FKodUxRegistry;
 class FKodStatsRegistry;
+class FKodDynastyRegistry;
 struct FKodSettlementSeed;
 
 /** Which territory layer the map colours. */
@@ -213,6 +214,13 @@ public:
 	void SampleStats();
 	/** Sets the statistics and ties them to the game: save module "stats", a sample per month change, cleared by a new game. Needs the game registry. */
 	bool AttachStats(TSharedPtr<FKodStatsRegistry> Registry);
+	/** F-09 dynasties (#19). */
+	void SetDynastyRegistry(TSharedPtr<FKodDynastyRegistry> Registry);
+	FKodDynastyRegistry* GetDynastyRegistry() const { return DynastyRegistry.Get(); }
+	/** Moves the dynasties to the game year (one seeded mortality step per year). */
+	void SyncDynasty();
+	/** Sets the dynasties and ties them to the game: seed house in the game year, save module "dynasty", ageing with the clock, restart on a new game. Needs the game registry. */
+	bool AttachDynasty(TSharedPtr<FKodDynastyRegistry> Registry);
 	/** Settlements to found for a polity: its population regions, else its provinces. */
 	TArray<FKodSettlementSeed> SettlementSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
@@ -345,6 +353,8 @@ private:
 	FDelegateHandle UxChangedHandle;
 	TSharedPtr<FKodStatsRegistry> StatsRegistry;
 	FDelegateHandle StatsChangedHandle;
+	TSharedPtr<FKodDynastyRegistry> DynastyRegistry;
+	FDelegateHandle DynastyChangedHandle;
 	/** Renders without the F-42 colour mode. */
 	void RenderMapRaw(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const;
 	bool RenderDetailRaw(const FKodAtlasWindow& Window, TArray<FColor>& OutPixels) const;

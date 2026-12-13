@@ -441,3 +441,48 @@ Tests:
 2. Umwelt hat noch keine Datenquelle; die Kennzahl ist immer unbekannt.
 3. Ein Sprung über mehrere Monate (Sandbox) erfasst nur den Zielmonat; die übersprungenen Monate bleiben unbekannt.
 4. Staatennamen der Spielwelt erscheinen als „Staat N“, wie im KI-Panel.
+
+## Dynastien, Erbfolge und Biografien (F-09)
+
+Der Rust-Kern `kod-dynasty` (Schema `kod.dynasty` 1) führt Häuser, Stammbäume, Ehen, Adelstitel und Lebensereignisse. Alle Änderungen geschehen im laufenden Jahr der Domäne.
+
+- **Dynastie:** Haus mit Namen und Gründungsjahr. Eine Person gehört höchstens einem Haus an.
+- **Abstammung:** höchstens ein Vater (männlich) und eine Mutter (weiblich), beide mindestens 12 Jahre älter als das Kind. Eine Mutter muss bei der Geburt leben, ein Vater darf bis zu einem Jahr vorher gestorben sein. Ein Elternverweis, der einen Kreis bilden würde, wird abgelehnt (`Conflict`); die Konsistenzprüfung meldet jeden Kreis.
+- **Ehe:** zwei lebende Volljährige (ab 16), beide unverheiratet, nicht Eltern und Kind, nicht Geschwister. Der Tod beendet die Ehe; der Partner ist verwitwet.
+- **Titel:** Name, Rang (Baronie, Grafschaft, Herzogtum, Königreich, Kaiserreich), optional ein Staat, Erbfolgegesetz, Träger, Regent, Krisenzustand und die vollständige Titelhistorie. Einträge der Historie werden nur angehängt und geschlossen, nie entfernt.
+- **Erbfolgegesetze:** agnatische Primogenitur (nur Männer und Männerlinien), Primogenitur mit Männervorrang, absolute Primogenitur (nur das Alter zählt), Seniorat (älteste lebende Person des Hauses, Männer zuerst) und Wahlmonarchie (kein Erbe von Rechts wegen). Bei Primogenitur folgen erst die Nachkommen des Trägers, dann die Linien seiner Vorfahren. Nur lebende, ehelich geborene Personen erben; der bisherige Träger erbt nie von sich selbst.
+- **Nachfolge:** Stirbt der Träger oder dankt er ab, erbt der erste Erbe im selben Jahr. Ohne rechtmäßigen Erben wird der Titel frei und gerät in eine **Nachfolgekrise**, bis ihn jemand erhält (`Grant`).
+- **Regentschaft:** Ein minderjähriger Träger erhält einen Regenten: den lebenden volljährigen Elternteil (Mutter zuerst), sonst die älteste volljährige Person seines Hauses. Ohne Regenten ist auch das eine Krise, bis ein Regent eingesetzt wird. Mit der Volljährigkeit endet die Regentschaft. Stirbt der Regent, folgt der nächste.
+- **Altern und Tod:** Das Alter folgt aus Geburtsjahr und Domänenjahr. `AdvanceYear` geht ein Jahr weiter und wendet die veröffentlichte Sterbetafel (`mortality_permille`, 5 ‰ bis 350 ‰, ab 110 Jahren 1000 ‰) mit einem Zufallswurf pro Person aus Seed und Personen-ID an. Derselbe Seed ergibt dieselben Todesfälle. Ab 60 Jahren lautet die Ursache „Alter“, darunter „Krankheit“.
+- **Lebensereignisse:** Geburt, Ehe, Witwenschaft, Tod (mit Ursache und Alter), Verleihung, Erbe, Abdankung, Beginn und Ende einer Regentschaft, Krise und Gesetzesänderung. Die Biografie einer Person sind ihre Ereignisse und die Regentschaften für sie.
+
+Die Abfrage **Nachfolge simulieren** (`Simulate`) zeigt Erben, Regenten und Krise für den Fall, dass der Träger jetzt stirbt. Sie ändert nichts.
+
+Die C-ABI heißt `kod_dynasty_*`:
+
+- `kod_dynasty_create` und `kod_dynasty_create_fixture` (fiktives Haus Aurelian, in ein beliebiges Startjahr verschoben).
+- Befehle: `found`, `add_member` (`KodDynastyMember`), `set_parents`, `marry`, `die`, `create_title`, `grant`, `abdicate`, `set_rule`, `set_regent`, `sync_year` und `advance_year`. Optionale IDs sind 0.
+- `kod_dynasty_view_json` liefert Häuser, Personen, Titel mit Historie, den ersten zehn Erben und der Vorschau. `kod_dynasty_biography_json` liefert die Lebensereignisse einer Person.
+- `kod_dynasty_save` und `kod_dynasty_load` prüfen beim Laden die Invarianten.
+
+In Unreal beginnt `FKodDynastyRegistry` mit dem Seed-Haus im Spieljahr (`FKodAtlasViewModel::AttachDynasty`). Jedes neue Spieljahr ist ein Sterbeschritt mit einem Seed aus dem Jahr; Sprünge über mehr als 200 Jahre verschieben nur das Jahr. Die Dynastien reisen als Modul `dynasty` im Spielstand mit. Eine neue Partie oder ein älterer Spielstand ohne Dynastien startet das Seed-Haus im Spieljahr neu.
+
+Das Panel **Dynastien** (Mockup f09) öffnet sich über die Staatsaktionen oder die Befehlszentrale. Paketprüfung: `-KodDynastyCheck` prüft Seed-Haus, Nachfolge, Regentschaft und Speichern/Laden und öffnet das Panel; `-KodDynastyTab=1` zeigt die Erbfolge mit Simulation, `=2` die Biografie. Es hat drei Reiter:
+
+- **Stammbaum:** Haus wählen. Hierarchie/Struktur zeigt den Stammbaum nach Generationen eingerückt, mit Lebensdaten, Ehepartner und Titelträgern. Details zeigen Haus, Oberhaupt, Erbfolge, Regent, Ansprüche und die Auswahl. Aktionen: Mitglied hinzufügen (Kind der gewählten Person und ihres Ehepartners), Titel zuweisen, Erbenliste und Biografie.
+- **Erbfolge:** Titel mit Krisenmarke, Rang, Erbfolgegesetz, Träger, Regentschaft und Lage, Erbenliste, Titelhistorie und die Vorschau „Nachfolge simulieren“. Aktionen: Nachfolge simulieren, Abdanken, Titel zuweisen und Als Regent einsetzen.
+- **Biografie:** Leben, Haus, Eltern, Ehe, Kinder, Todesursache und die Lebensereignisse der gewählten Person.
+
+**Erbfolge ändern** schaltet das Gesetz des gewählten Titels weiter.
+
+Tests:
+
+- Rust: `kod-dynasty` prüft das Seed-Haus, die Erbenlisten aller fünf Gesetze, uneheliche und verstorbene Personen, Kreisfreiheit, Ehen, Tod mit Nachfolge und intakter Titelhistorie, Krise und Verleihung, Regentschaft bis zur Volljährigkeit, Abdankung, die unveränderte Simulation, reproduzierbares Altern und Sterben, Validierung sowie Kodierung und Spielstand. `kod-ffi` (`dynasty_abi`) prüft die C-ABI.
+- UI: `KingsOfDawn.Dynasty.Succession` prüft Erben, Tod und Nachfolge, Regentschaft, Biografie, das reproduzierbare Altern und ältere Spielstände. `KingsOfDawn.Dynasty.GameSave` prüft das Altern mit der Spieluhr, Speichern/Laden und die neue Partie. `KingsOfDawn.Dynasty.PanelUi` prüft die Bereiche und Bedienelemente des Mockups, Details, Mitglied hinzufügen, die Simulation ohne Änderung, Erbfolge ändern, Krise und Verleihung sowie die Biografie.
+
+**Verbleibende Einschränkungen:**
+
+1. Die Dynastien sind noch nicht mit den Personen (F-08) und den Staatsoberhäuptern der Verfassung (F-07) verbunden. Das Seed-Haus ist fiktiv; ein Titel kann einen Staat nennen, steuert ihn aber nicht.
+2. Geburten entstehen nur über „Mitglied hinzufügen“; die Simulation erzeugt keine Kinder von selbst.
+3. Ehen enden nur durch den Tod; Scheidung und Annullierung fehlen.
+4. Eine Nachfolgekrise löst noch keine Thronansprüche oder Kriege aus.

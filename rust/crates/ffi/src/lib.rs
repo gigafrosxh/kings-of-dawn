@@ -26,6 +26,7 @@ pub mod budget;
 pub mod constitution;
 pub mod currency;
 pub mod diplomacy;
+pub mod dynasty;
 pub mod firm;
 pub mod game;
 pub mod geography;
