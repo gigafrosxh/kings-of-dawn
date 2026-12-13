@@ -266,6 +266,24 @@ bool FKodDynastyPanelTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("death recorded"), KodDynHasText(Root, TEXT("stirbt: Krankheit")));
 	TestTrue(TEXT("cause row"), KodDynHasText(Root, TEXT("Todesursache")));
 
+	// Every tab fits the side panel (431 px, as the statistics, #394), also with the
+	// spouse beside the founder and three generations of indentation.
+	for (uint8 Tab = 0; Tab < 3; ++Tab)
+	{
+		P.SelectDynastyMember(1);
+		P.SetDynastyTab(Tab);
+		if (Tab == 1)
+		{
+			P.SimulateDynastySuccession();
+		}
+		P.SlatePrepass(1.f);
+		const TSharedPtr<SWidget> Scroll = KodSlateTest::FindWidget(Root, [](const TSharedRef<SWidget>& Widget) { return Widget->GetType() == TEXT("SScrollBox"); });
+		if (TestTrue(TEXT("side panel"), Scroll.IsValid()))
+		{
+			TestTrue(FString::Printf(TEXT("dynasty tab %d fits the side panel (%.0f)"), Tab, Scroll->GetDesiredSize().X), Scroll->GetDesiredSize().X <= 431.f);
+		}
+	}
+
 	P.SetDynastyOpen(false);
 	TestFalse(TEXT("closed"), P.IsDynastyOpen());
 	return true;

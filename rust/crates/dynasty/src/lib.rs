@@ -1795,8 +1795,8 @@ pub fn seed_fixture_at(year: Year) -> DynastyState {
         Some(5),
         None,
     ); // 9
-    run(&mut s, DynastyCommand::Marry(MemberId(1), MemberId(2)));
-    run(&mut s, DynastyCommand::Marry(MemberId(3), MemberId(6)));
+    // Marriages and grants carry their own (shifted) historical years, so biographies
+    // and title histories do not date them to the game's start year (#397).
     run(
         &mut s,
         DynastyCommand::CreateTitle {
@@ -1824,26 +1824,25 @@ pub fn seed_fixture_at(year: Year) -> DynastyState {
             rule: SuccessionRule::Elective,
         },
     );
-    run(
-        &mut s,
-        DynastyCommand::Grant {
-            title: TitleId(1),
-            member: MemberId(1),
-        },
-    );
-    run(
-        &mut s,
-        DynastyCommand::Grant {
-            title: TitleId(2),
-            member: MemberId(5),
-        },
-    );
-    run(
-        &mut s,
-        DynastyCommand::Grant {
-            title: TitleId(3),
-            member: MemberId(3),
-        },
-    );
+    let grant = |s: &mut DynastyState, title: u32, member: u32| {
+        run(
+            s,
+            DynastyCommand::Grant {
+                title: TitleId(title),
+                member: MemberId(member),
+            },
+        );
+    };
+    s.year = 1759 + o;
+    run(&mut s, DynastyCommand::Marry(MemberId(1), MemberId(2)));
+    s.year = 1761 + o;
+    grant(&mut s, 1, 1);
+    s.year = 1785 + o;
+    grant(&mut s, 3, 3);
+    s.year = 1787 + o;
+    run(&mut s, DynastyCommand::Marry(MemberId(3), MemberId(6)));
+    s.year = 1790 + o;
+    grant(&mut s, 2, 5);
+    s.year = year;
     s
 }
