@@ -1,0 +1,10 @@
+[package]
+name = "kod-elections"
+version = "0.1.0"
+description = "F-11 parties, ideologies and elections: value profiles, parties with programmes and campaigns, districts and voter groups, electoral law and suffrage, seat allocation, polls, coalitions and opposition."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }

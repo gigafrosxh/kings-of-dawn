@@ -243,6 +243,42 @@ public:
 	bool SetDynastyRegent();
 	/** Details for tests: Haus, Oberhaupt, Erbfolge, Regent, Ansprüche. */
 	TArray<FText> GetDynastyDetails() const;
+	/** F-11 parties and elections panel (#21): tabs 0 Parlament, 1 Parteien, 2 Umfragen; replaces the side panel. */
+	void SetElectionsOpen(bool bOpen);
+	bool IsElectionsOpen() const { return bElections; }
+	void SetElectionsTab(uint8 Tab);
+	uint8 GetElectionsTab() const { return ElectionsTab; }
+	/** Selected party (default: the strongest party of the parliament). */
+	void SelectElectionsParty(uint32 Party);
+	uint32 GetElectionsParty() const;
+	/** "Partei gründen": a new party on the selected party's ideology; returns its id. */
+	uint32 FoundElectionsParty();
+	/** Moves the selected party's programme on an axis (within the ideology's range). */
+	bool ShiftElectionsProgram(int32 Axis, int32 Delta);
+	/** Next campaign step of the selected party (0, 25, 50, 75, 100 %). */
+	bool StepElectionsCampaign();
+	/** "Wahl ansetzen": holds an election now. */
+	bool CallElection();
+	/** Adds or removes a party from the coalition draft (the first leads). */
+	void ToggleCoalitionPartner(uint32 Party);
+	const TArray<uint32>& GetCoalitionDraft() const { return CoalitionDraft; }
+	/** "Koalition bilden": proposes the draft; true when every partner consented. */
+	bool FormCoalition();
+	bool DissolveElectionsCoalition();
+	/** "Umfrage": a new opinion poll. */
+	void RunElectionsPoll();
+	int32 GetElectionsPollCount() const { return ElectionsPoll.Num(); }
+	/** "Wahl konfigurieren": shows the electoral law section. */
+	void SetElectionsConfig(bool bOpen);
+	bool IsElectionsConfigOpen() const { return bElectionsConfig; }
+	bool CycleElectionsSystem();
+	bool StepElectionsThreshold(int32 Delta);
+	bool CycleElectionsMinAge();
+	bool ToggleElectionsWomen();
+	bool ToggleElectionsCensus();
+	bool StepElectionsTerm(int32 Delta);
+	/** Details for tests: Sitze, Mehrheit, Wahltermin, Legitimität, Wahlrecht. */
+	TArray<FText> GetElectionsDetails() const;
 	/** Runs a shortcut action (kod-ux tags). */
 	void RunAction(uint8 Action);
 	/** The next key press is bound to `Action` (255 = cancel). */
@@ -398,6 +434,15 @@ private:
 	uint32 DynastyTitle = 0;
 	bool bDynastyPreview = false;
 	FText DynastyNote;
+	TSharedRef<SWidget> BuildElectionsPanel();
+	bool bElections = false;
+	uint8 ElectionsTab = 0;
+	uint32 ElectionsParty = 0;
+	TArray<uint32> CoalitionDraft;
+	bool bElectionsConfig = false;
+	TArray<TPair<uint32, int32>> ElectionsPoll;
+	uint64 ElectionsPollSeed = 0;
+	FText ElectionsNote;
 	TSharedRef<SWidget> BuildNotesPanel();
 	TSharedRef<SWidget> BuildSearchPanel();
 	TSharedRef<SWidget> BuildTutorialHint();

@@ -22,6 +22,7 @@ kod-ai = { path = "../ai" }
 kod-game = { path = "../game" }
 kod-diplomacy = { path = "../diplomacy" }
 kod-dynasty = { path = "../dynasty" }
+kod-elections = { path = "../elections" }
 kod-firm = { path = "../firm" }
 kod-geography = { path = "../geography" }
 kod-legislation = { path = "../legislation" }

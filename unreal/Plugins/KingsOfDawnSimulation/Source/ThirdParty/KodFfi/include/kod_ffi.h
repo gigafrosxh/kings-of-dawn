@@ -206,6 +206,11 @@ typedef struct KodDiplomacy KodDiplomacy;
 typedef struct KodDynasty KodDynasty;
 
 /**
+ * Opaque handle of the elections registry.
+ */
+typedef struct KodElections KodElections;
+
+/**
  * Opaque firm registry handle.
  */
 typedef struct KodFirm KodFirm;
@@ -541,6 +546,36 @@ typedef struct KodDynastyMember {
    */
   uint8_t legitimate;
 } KodDynastyMember;
+
+/**
+ * Attributes of a new voter group.
+ */
+typedef struct KodElectionsGroup {
+  /**
+   * District id.
+   */
+  uint32_t district;
+  /**
+   * Class tag (0 farmers, 1 workers, 2 middle, 3 upper).
+   */
+  uint8_t class_tag;
+  /**
+   * Sex tag (0 men, 1 women).
+   */
+  uint8_t sex;
+  /**
+   * Turnout of the eligible in percent (1..=100).
+   */
+  uint8_t turnout;
+  /**
+   * Value profile.
+   */
+  int8_t values[4];
+  /**
+   * Adults per age band (18–20, 21–24, 25–29, 30+).
+   */
+  uint64_t ages[4];
+} KodElectionsGroup;
 
 /**
  * One clause of a law.
@@ -2518,6 +2553,237 @@ enum KodStatus kod_dynasty_load(uint32_t abi_version,
                                 const uint8_t *data,
                                 size_t len,
                                 struct KodDynasty **out);
+
+/**
+ * Creates an empty registry starting in `year`.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_elections_create(uint32_t abi_version, int32_t year, struct KodElections **out);
+
+/**
+ * Creates a registry with the fictional example parliament in `year`
+ * (165 seats, laws of the epoch, first election held in `year`).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_elections_create_fixture(uint32_t abi_version,
+                                            int32_t year,
+                                            struct KodElections **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_elections_destroy(struct KodElections *h);
+
+/**
+ * Switches realism (0) and sandbox (1).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_elections_set_mode(struct KodElections *h, uint8_t mode, uint32_t *out_code);
+
+/**
+ * Defines an ideology; `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; `profile` valid for 4 values; outputs null or valid.
+ */
+enum KodStatus kod_elections_create_ideology(struct KodElections *h,
+                                             const uint8_t *name,
+                                             size_t name_len,
+                                             const int8_t *profile,
+                                             uint32_t *out_code,
+                                             uint32_t *out_id);
+
+/**
+ * Founds a party; `out_id` receives its id.
+ *
+ * # Safety
+ * As [`kod_elections_create_ideology`].
+ */
+enum KodStatus kod_elections_found_party(struct KodElections *h,
+                                         const uint8_t *name,
+                                         size_t name_len,
+                                         uint32_t ideology,
+                                         const int8_t *program,
+                                         uint32_t *out_code,
+                                         uint32_t *out_id);
+
+/**
+ * Changes a party's programme.
+ *
+ * # Safety
+ * `h` live handle; `program` valid for 4 values; `out_code` null or valid.
+ */
+enum KodStatus kod_elections_set_program(struct KodElections *h,
+                                         uint32_t party,
+                                         const int8_t *program,
+                                         uint32_t *out_code);
+
+/**
+ * Sets a party's campaign intensity (0..=100 %).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_elections_campaign(struct KodElections *h,
+                                      uint32_t party,
+                                      uint8_t intensity,
+                                      uint32_t *out_code);
+
+/**
+ * Adds a district; `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_elections_add_district(struct KodElections *h,
+                                          const uint8_t *name,
+                                          size_t name_len,
+                                          uint16_t seats,
+                                          uint32_t *out_code,
+                                          uint32_t *out_id);
+
+/**
+ * Adds a voter group; `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `group` valid; outputs null or valid.
+ */
+enum KodStatus kod_elections_add_group(struct KodElections *h,
+                                       const struct KodElectionsGroup *group,
+                                       uint32_t *out_code,
+                                       uint32_t *out_id);
+
+/**
+ * Changes the electoral law: system (0 D'Hondt, 1 Sainte-Laguë, 2 plurality),
+ * threshold in percent, minimum age (18, 21, 25, 30), women and census flags.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_elections_set_law(struct KodElections *h,
+                                     uint8_t system,
+                                     uint8_t threshold,
+                                     uint8_t min_age,
+                                     uint8_t women,
+                                     uint8_t census,
+                                     uint32_t *out_code);
+
+/**
+ * Changes the legislative term (1..=10 years).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_elections_set_term(struct KodElections *h, uint8_t years, uint32_t *out_code);
+
+/**
+ * Sets the election date (this year up to 10 years ahead).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_elections_schedule(struct KodElections *h, int32_t year, uint32_t *out_code);
+
+/**
+ * Holds an election now with a seeded swing.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_elections_hold(struct KodElections *h, uint64_t seed, uint32_t *out_code);
+
+/**
+ * Proposes a coalition of `len` parties (the first leads). The command
+ * succeeds when the proposal is valid; whether every partner consented and
+ * the coalition was formed is in the view (`proposal.formed`).
+ *
+ * # Safety
+ * `h` live handle; `parties` valid for `len` ids; `out_code` null or valid.
+ */
+enum KodStatus kod_elections_propose_coalition(struct KodElections *h,
+                                               const uint32_t *parties,
+                                               size_t len,
+                                               uint32_t *out_code);
+
+/**
+ * Ends the government.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_elections_dissolve_coalition(struct KodElections *h, uint32_t *out_code);
+
+/**
+ * Moves to a later year; an election due on the way is held once.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_elections_sync_year(struct KodElections *h, int32_t year, uint32_t *out_code);
+
+/**
+ * Moves one year forward; a due election is held with the seed.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_elections_advance_year(struct KodElections *h,
+                                          uint64_t seed,
+                                          uint32_t *out_code);
+
+/**
+ * Copies the JSON view (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_elections_view_json(struct KodElections *h,
+                                       uint8_t *buf,
+                                       size_t cap,
+                                       size_t *out_len);
+
+/**
+ * Copies an opinion poll as JSON `[[party, per mille], …]` (two-call pattern).
+ *
+ * # Safety
+ * As [`kod_elections_view_json`].
+ */
+enum KodStatus kod_elections_poll_json(struct KodElections *h,
+                                       uint64_t seed,
+                                       uint8_t *buf,
+                                       size_t cap,
+                                       size_t *out_len);
+
+/**
+ * Writes the state (schema `kod.elections` 1, checksummed save file).
+ *
+ * # Safety
+ * As [`kod_elections_view_json`].
+ */
+enum KodStatus kod_elections_save(struct KodElections *h,
+                                  uint8_t *buf,
+                                  size_t cap,
+                                  size_t *out_len);
+
+/**
+ * Restores a state written by `kod_elections_save` (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_elections_load(uint32_t abi_version,
+                                  const uint8_t *data,
+                                  size_t len,
+                                  struct KodElections **out);
 
 /**
  * Creates an empty firm registry (first period January 1936).

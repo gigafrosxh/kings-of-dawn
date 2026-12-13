@@ -805,6 +805,13 @@ void SKodAtlasPanel::Rebuild()
 		return;
 	}
 
+	// F-11: the parties and elections panel replaces the side panel (mockup f11).
+	if (bElections && VM.GetElectionsRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildElectionsPanel()];
+		return;
+	}
+
 	// F-39: the game control panel likewise replaces the side panel (mockup F-39), in every map mode.
 	if (bGamePanel && VM.GetGameRegistry())
 	{
@@ -1462,6 +1469,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		if (VM.GetDynastyRegistry())
 		{
 			Actions->AddSlot(1, 8)[MakeButton(LOCTEXT("POpenDynasty", "Dynastien"), [Self]() { Self->SetDynastyOpen(true); })];
+		}
+		if (VM.GetElectionsRegistry())
+		{
+			Actions->AddSlot(0, 9)[MakeButton(LOCTEXT("POpenElections", "Parteien & Wahlen"), [Self]() { Self->SetElectionsOpen(true); })];
 		}
 		break;
 	case EKodPolityTab::Identity:
@@ -6946,7 +6957,7 @@ void SKodAtlasPanel::SetGameOpen(bool bOpen)
 {
 	if (bOpen)
 	{
-		bSettings = bNotes = bSearch = bStats = bDynasty = false;
+		bSettings = bNotes = bSearch = bStats = bDynasty = bElections = false;
 	}
 	bGamePanel = bOpen;
 	bAiPanel = bAiPanel && !bOpen;

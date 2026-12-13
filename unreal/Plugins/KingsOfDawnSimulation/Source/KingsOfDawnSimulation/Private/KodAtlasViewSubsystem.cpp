@@ -25,6 +25,7 @@
 #include "KodGameRegistry.h"
 #include "KodStatsRegistry.h"
 #include "KodDynastyRegistry.h"
+#include "KodElectionsRegistry.h"
 #include "KodUxRegistry.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -81,7 +82,7 @@ namespace
 				TEXT("KodAdministrationCheck"), TEXT("KodLegislationCheck"), TEXT("KodBudgetCheck"),
 				TEXT("KodPopulationCheck"), TEXT("KodMarketCheck"), TEXT("KodSettlementCheck"),
 				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck"), TEXT("KodNetworkCheck"),
-				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck"), TEXT("KodDynastyCheck")
+				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck"), TEXT("KodDynastyCheck"), TEXT("KodElectionsCheck")
 			};
 			for (const TCHAR* Name : Names)
 			{
@@ -1360,6 +1361,49 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		}
 		Checks.Record(TEXT("KodDynastyCheck"), bOk);
 	}
+	// F-11 (#21): parties, ideologies and elections; the example parliament starts
+	// in the game year, holds elections on their date and travels with the game save.
+	if (!ViewModel->AttachElections(MakeShared<FKodElectionsRegistry>()))
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("Elections registry could not be created: %s"), *FKodSimulationHandle::LastError());
+	}
+	if (Checks.IsRequested(TEXT("KodElectionsCheck")))
+	{
+		// Packaged-game check of F-11: the game's parliament, then consent to
+		// coalitions, suffrage, an election and a save round trip on a probe.
+		const FKodElectionsRegistry* Live = ViewModel->GetElectionsRegistry();
+		const FKodElectionsView V = Live ? Live->View() : FKodElectionsView();
+		bool bOk = PackageStep(TEXT("KodElectionsCheck"), TEXT("parliament"), Live && V.Error.IsEmpty() && V.Errors == 0 && V.Parties.Num() == 5
+			&& V.bHasLast && V.Last.TotalSeats == 165 && V.Last.Filled == 165 && V.Last.Majority == 83 && V.Last.Votes + V.Last.Abstained == V.Last.Eligible);
+		FKodElectionsRegistry Probe;
+		bOk = bOk && PackageStep(TEXT("KodElectionsCheck"), TEXT("create"), Probe.Create(1936));
+		bOk = bOk && PackageStep(TEXT("KodElectionsCheck"), TEXT("coalition refused"), !Probe.ProposeCoalition({1, 2}) && !Probe.View().bHasCoalition
+			&& Probe.View().Answers.Num() == 2 && Probe.View().Answers[1].Reason == FKodElectionsRegistry::Distance, Probe.GetMessage());
+		bOk = bOk && PackageStep(TEXT("KodElectionsCheck"), TEXT("coalition formed"), Probe.ProposeCoalition({2, 4, 5})
+			&& Probe.View().CoalitionSeats >= 83 && Probe.View().Opposition == TArray<uint32>({1, 3}), Probe.GetMessage());
+		FKodElectoralLaw Census = Probe.View().Law;
+		Census.bWomen = false;
+		Census.bCensus = true;
+		bOk = bOk && PackageStep(TEXT("KodElectionsCheck"), TEXT("suffrage"), Probe.SetLaw(Census) && Probe.View().Eligible < V.Eligible / 2, Probe.GetMessage());
+		TArray<uint8> Bytes;
+		bOk = bOk && PackageStep(TEXT("KodElectionsCheck"), TEXT("save"), Probe.SaveState(Bytes));
+		bOk = bOk && PackageStep(TEXT("KodElectionsCheck"), TEXT("election"), Probe.Hold() && Probe.View().Elections == 2 && !Probe.View().bHasCoalition
+			&& Probe.View().Last.Eligible == Probe.View().Eligible, Probe.GetMessage());
+		TFunction<void()> Restore = bOk ? Probe.PrepareRestore(&Bytes) : TFunction<void()>();
+		bOk = bOk && PackageStep(TEXT("KodElectionsCheck"), TEXT("load"), static_cast<bool>(Restore));
+		if (bOk)
+		{
+			Restore();
+			const FKodElectionsView Back = Probe.View();
+			bOk = PackageStep(TEXT("KodElectionsCheck"), TEXT("loaded state"), Back.Elections == 1 && Back.bHasCoalition && Back.Law.bCensus && Back.Errors == 0);
+		}
+		if (bOk)
+		{
+			UE_LOG(LogKodSimulation, Display, TEXT("KodElectionsCheck: parliament %d seats in %d, coalition consent, suffrage, election, save/load"),
+				V.Last.TotalSeats, V.Year);
+		}
+		Checks.Record(TEXT("KodElectionsCheck"), bOk);
+	}
 	// F-42 (#52): the player's preferences, shortcuts, tutorial and notifications
 	// (Saved/KingsOfDawn/settings.kodux), applied before the first frame.
 	{
@@ -1462,6 +1506,23 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		{
 			Panel->SetDynastyTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
 		}
+	}
+	if (Checks.IsRequested(TEXT("KodElectionsCheck")))
+	{
+		Panel->SetElectionsOpen(true);
+		// -KodElectionsTab=1 shows the parties, 2 the polls; -KodElectionsConfig the electoral law;
+		// -KodElectionsCoalition proposes Volkspartei, Bauernbund and Nationale Sammlung.
+		int32 Tab = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("KodElectionsTab="), Tab);
+		if (FParse::Param(FCommandLine::Get(), TEXT("KodElectionsCoalition")))
+		{
+			Panel->ToggleCoalitionPartner(2);
+			Panel->ToggleCoalitionPartner(4);
+			Panel->ToggleCoalitionPartner(5);
+			Panel->FormCoalition();
+		}
+		Panel->SetElectionsTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
+		Panel->SetElectionsConfig(FParse::Param(FCommandLine::Get(), TEXT("KodElectionsConfig")));
 	}
 	if (Checks.IsRequested(TEXT("KodConstitutionCheck")))
 	{

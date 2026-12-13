@@ -23,6 +23,7 @@
 #include "KodGameRegistry.h"
 #include "KodStatsRegistry.h"
 #include "KodDynastyRegistry.h"
+#include "KodElectionsRegistry.h"
 #include "KodUxRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -271,6 +272,10 @@ bool FKodAtlasViewModel::HasEconomyData() const
 
 FKodAtlasViewModel::~FKodAtlasViewModel()
 {
+	if (ElectionsRegistry)
+	{
+		ElectionsRegistry->OnChanged().Remove(ElectionsChangedHandle);
+	}
 	if (DynastyRegistry)
 	{
 		DynastyRegistry->OnChanged().Remove(DynastyChangedHandle);
@@ -536,6 +541,45 @@ bool FKodAtlasViewModel::AttachDynasty(TSharedPtr<FKodDynastyRegistry> Registry)
 		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
 	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
 	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncDynasty);
+	return true;
+}
+
+void FKodAtlasViewModel::SetElectionsRegistry(TSharedPtr<FKodElectionsRegistry> Registry)
+{
+	if (ElectionsRegistry)
+	{
+		ElectionsRegistry->OnChanged().Remove(ElectionsChangedHandle);
+	}
+	ElectionsRegistry = MoveTemp(Registry);
+	if (ElectionsRegistry)
+	{
+		ElectionsChangedHandle = ElectionsRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SyncElections()
+{
+	FKodElectionsRegistry* Elections = ElectionsRegistry.Get();
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (Elections && Game && Game->IsValid())
+	{
+		Elections->SyncToYear(Game->View().Year);
+	}
+}
+
+bool FKodAtlasViewModel::AttachElections(TSharedPtr<FKodElectionsRegistry> Registry)
+{
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (!Registry || !Game || !Registry->Create(Game->IsValid() ? Game->View().Year : 1936))
+	{
+		return false;
+	}
+	SetElectionsRegistry(Registry);
+	Game->AddSaveModule({TEXT("elections"), [Registry](TArray<uint8>& Out) { return Registry->SaveState(Out); },
+		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
+	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
+	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncElections);
 	return true;
 }
 
