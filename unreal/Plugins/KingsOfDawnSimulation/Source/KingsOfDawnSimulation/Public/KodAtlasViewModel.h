@@ -30,6 +30,7 @@ class FKodDynastyRegistry;
 class FKodElectionsRegistry;
 class FKodJusticeRegistry;
 class FKodCultureRegistry;
+class FKodWelfareRegistry;
 struct FKodSettlementSeed;
 
 /** Which territory layer the map colours. */
@@ -245,6 +246,13 @@ public:
 	void SyncCulture();
 	/** Sets the culture state and ties it to the game: example state in the game year, save module "culture", a simulated year per game year, restart on a new game. Needs the game registry. */
 	bool AttachCulture(TSharedPtr<FKodCultureRegistry> Registry);
+	/** F-23 education, health and welfare state (#33). */
+	void SetWelfareRegistry(TSharedPtr<FKodWelfareRegistry> Registry);
+	FKodWelfareRegistry* GetWelfareRegistry() const { return WelfareRegistry.Get(); }
+	/** Moves the welfare state to the game year (one simulated year per game year). */
+	void SyncWelfare();
+	/** Sets the welfare state and ties it to the game: example state in the game year, save module "welfare", a simulated year per game year, restart on a new game. Needs the game registry. */
+	bool AttachWelfare(TSharedPtr<FKodWelfareRegistry> Registry);
 	/** Settlements to found for a polity: its population regions, else its provinces. */
 	TArray<FKodSettlementSeed> SettlementSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
@@ -385,6 +393,8 @@ private:
 	FDelegateHandle JusticeChangedHandle;
 	TSharedPtr<FKodCultureRegistry> CultureRegistry;
 	FDelegateHandle CultureChangedHandle;
+	TSharedPtr<FKodWelfareRegistry> WelfareRegistry;
+	FDelegateHandle WelfareChangedHandle;
 	/** Renders without the F-42 colour mode. */
 	void RenderMapRaw(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const;
 	bool RenderDetailRaw(const FKodAtlasWindow& Window, TArray<FColor>& OutPixels) const;

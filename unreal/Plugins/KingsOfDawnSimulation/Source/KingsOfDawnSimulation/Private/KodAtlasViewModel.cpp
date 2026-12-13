@@ -26,6 +26,7 @@
 #include "KodElectionsRegistry.h"
 #include "KodJusticeRegistry.h"
 #include "KodCultureRegistry.h"
+#include "KodWelfareRegistry.h"
 #include "KodUxRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -274,6 +275,10 @@ bool FKodAtlasViewModel::HasEconomyData() const
 
 FKodAtlasViewModel::~FKodAtlasViewModel()
 {
+	if (WelfareRegistry)
+	{
+		WelfareRegistry->OnChanged().Remove(WelfareChangedHandle);
+	}
 	if (CultureRegistry)
 	{
 		CultureRegistry->OnChanged().Remove(CultureChangedHandle);
@@ -668,6 +673,45 @@ bool FKodAtlasViewModel::AttachCulture(TSharedPtr<FKodCultureRegistry> Registry)
 		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
 	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
 	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncCulture);
+	return true;
+}
+
+void FKodAtlasViewModel::SetWelfareRegistry(TSharedPtr<FKodWelfareRegistry> Registry)
+{
+	if (WelfareRegistry)
+	{
+		WelfareRegistry->OnChanged().Remove(WelfareChangedHandle);
+	}
+	WelfareRegistry = MoveTemp(Registry);
+	if (WelfareRegistry)
+	{
+		WelfareChangedHandle = WelfareRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SyncWelfare()
+{
+	FKodWelfareRegistry* Welfare = WelfareRegistry.Get();
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (Welfare && Game && Game->IsValid())
+	{
+		Welfare->SyncToYear(Game->View().Year);
+	}
+}
+
+bool FKodAtlasViewModel::AttachWelfare(TSharedPtr<FKodWelfareRegistry> Registry)
+{
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (!Registry || !Game || !Registry->Create(Game->IsValid() ? Game->View().Year : 1936))
+	{
+		return false;
+	}
+	SetWelfareRegistry(Registry);
+	Game->AddSaveModule({TEXT("welfare"), [Registry](TArray<uint8>& Out) { return Registry->SaveState(Out); },
+		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
+	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
+	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncWelfare);
 	return true;
 }
 

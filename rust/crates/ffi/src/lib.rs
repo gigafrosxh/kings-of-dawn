@@ -44,6 +44,7 @@ pub mod settlement;
 pub mod stats;
 pub mod symbol;
 pub mod ux;
+pub mod welfare;
 
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};

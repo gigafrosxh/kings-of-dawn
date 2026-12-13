@@ -53,7 +53,7 @@ void SKodAtlasPanel::CloseAllPanels()
 {
 	bGamePanel = bAiPanel = bDiplomacy = bNetwork = bCurrency = bFirm = bSettlement = bMarket = false;
 	bPersonEditor = bConstitution = bAdministration = bLegislation = bBudget = bPopulation = false;
-	bSettings = bNotes = bSearch = bStats = bDynasty = bElections = bJustice = bCulture = false;
+	bSettings = bNotes = bSearch = bStats = bDynasty = bElections = bJustice = bCulture = bWelfare = false;
 	CaptureAction = 255;
 }
 
@@ -565,6 +565,10 @@ TArray<SKodAtlasPanel::FKodCommand> SKodAtlasPanel::SearchCommands() const
 	if (ViewModel->GetCultureRegistry())
 	{
 		All.Add({LOCTEXT("UxCmdCulture", "Kultur & Religion"), FText::GetEmpty(), [Self]() { Self->SetCultureOpen(true); }});
+	}
+	if (ViewModel->GetWelfareRegistry())
+	{
+		All.Add({LOCTEXT("UxCmdWelfare", "Sozialstaat"), FText::GetEmpty(), [Self]() { Self->SetWelfareOpen(true); }});
 	}
 	if (ViewModel->GetGameRegistry() && ViewModel->GetGameRegistry()->IsValid())
 	{
