@@ -29,6 +29,7 @@
 #include "KodJusticeRegistry.h"
 #include "KodCultureRegistry.h"
 #include "KodWelfareRegistry.h"
+#include "KodOpinionRegistry.h"
 #include "KodUxRegistry.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -86,7 +87,7 @@ namespace
 				TEXT("KodPopulationCheck"), TEXT("KodMarketCheck"), TEXT("KodSettlementCheck"),
 				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck"), TEXT("KodNetworkCheck"),
 				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck"), TEXT("KodDynastyCheck"), TEXT("KodElectionsCheck"), TEXT("KodJusticeCheck"), TEXT("KodCultureCheck"),
-				TEXT("KodWelfareCheck")
+				TEXT("KodWelfareCheck"), TEXT("KodOpinionCheck")
 			};
 			for (const TCHAR* Name : Names)
 			{
@@ -1515,7 +1516,8 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		bOk = bOk && PackageStep(TEXT("KodWelfareCheck"), TEXT("create"), Probe.Create(1936) && Probe.View().Benefits.Num() == 2 && Probe.View().PensionAmount == 40);
 		bOk = bOk && PackageStep(TEXT("KodWelfareCheck"), TEXT("funding"), Probe.EnactBenefit(TEXT("Kindergeld"), FKodWelfareRegistry::Child, 1000, 10) == 0
 			&& Probe.GetMessage().ToString().Contains(TEXT("Finanzierung")), Probe.GetMessage());
-		const FKodWelfareArea* Benefits = Probe.View().FindArea(FKodWelfareRegistry::Benefits);
+		const FKodWelfareView Funded = Probe.View();
+		const FKodWelfareArea* Benefits = Funded.FindArea(FKodWelfareRegistry::Benefits);
 		const uint32 Child = Benefits && Probe.SetAllocation(FKodWelfareRegistry::Benefits, Benefits->Allocation + 10000000)
 			? Probe.EnactBenefit(TEXT("Kindergeld"), FKodWelfareRegistry::Child, 1000, 10) : 0;
 		bOk = bOk && PackageStep(TEXT("KodWelfareCheck"), TEXT("funded benefit"), Child != 0, Probe.GetMessage());
@@ -1523,7 +1525,8 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		const FKodWelfareRegion* East = Before.FindRegion(4);
 		bOk = bOk && PackageStep(TEXT("KodWelfareCheck"), TEXT("build"), East && Probe.ChangePlaces(4, FKodWelfareRegistry::SchoolPlace, 50000)
 			&& Probe.ChangeStaff(4, FKodWelfareRegistry::Teacher, 2000) && Probe.ChangeBeds(4, 2000) && Probe.ChangeStaff(4, FKodWelfareRegistry::Doctor, 500), Probe.GetMessage());
-		const FKodWelfareRegion* EastNow = Probe.View().FindRegion(4);
+		const FKodWelfareView Built = Probe.View();
+		const FKodWelfareRegion* EastNow = Built.FindRegion(4);
 		bOk = bOk && PackageStep(TEXT("KodWelfareCheck"), TEXT("health"), East && EastNow && EastNow->Mortality < East->Mortality && EastNow->LifeExpectancy > East->LifeExpectancy);
 		TArray<uint8> Bytes;
 		bOk = bOk && PackageStep(TEXT("KodWelfareCheck"), TEXT("save"), Probe.SaveState(Bytes));
@@ -1543,6 +1546,78 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 				V.Regions.Num(), V.Literacy, V.Coverage, V.Benefits.Num(), V.Year);
 		}
 		Checks.Record(TEXT("KodWelfareCheck"), bOk);
+	}
+	// F-24 (#34): public opinion, media and unrest; the example state starts in the game
+	// year, simulates one year per game year and travels with the game save.
+	if (!ViewModel->AttachOpinion(MakeShared<FKodOpinionRegistry>()))
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("Opinion registry could not be created: %s"), *FKodSimulationHandle::LastError());
+	}
+	if (Checks.IsRequested(TEXT("KodOpinionCheck")))
+	{
+		// Packaged-game check of F-24: the game's opinion state, a protest from a modelled
+		// cause, escalation and de-escalation, demands, censorship and a save round trip on a probe.
+		const FKodOpinionRegistry* Live = ViewModel->GetOpinionRegistry();
+		const FKodOpinionView V = Live ? Live->View() : FKodOpinionView();
+		bool bOk = PackageStep(TEXT("KodOpinionCheck"), TEXT("opinion state"), Live && V.Error.IsEmpty() && V.Errors == 0 && V.Regions.Num() == 4
+			&& V.People == 6760000 && V.Groups.Num() == 7 && V.Conditions.Num() == 6 && V.Satisfaction > 0 && V.Legitimacy > 0);
+		FKodOpinionRegistry Probe;
+		bOk = bOk && PackageStep(TEXT("KodOpinionCheck"), TEXT("create"), Probe.Create(1936) && Probe.View().Outlets.Num() == 4);
+		bOk = bOk && PackageStep(TEXT("KodOpinionCheck"), TEXT("realism"), !Probe.TriggerEvent(FKodOpinionRegistry::Recession)
+			&& Probe.GetMessage().ToString().Contains(TEXT("Sandbox")), Probe.GetMessage());
+		bOk = bOk && PackageStep(TEXT("KodOpinionCheck"), TEXT("censorship"), Probe.SetPressFreedom(FKodOpinionRegistry::Censored)
+			&& Probe.FoundOutlet(TEXT("Freie Stimme"), FKodOpinionRegistry::Newspaper, 100, -500, false) == 0
+			&& Probe.View().Trust < V.Trust && Probe.SetPressFreedom(FKodOpinionRegistry::Free), Probe.GetMessage());
+		// Bad living conditions for the workers: a strike from a modelled cause.
+		bOk = bOk && PackageStep(TEXT("KodOpinionCheck"), TEXT("sandbox"), Probe.SetMode(1)
+			&& Probe.SetCondition(FKodOpinionRegistry::Wages, 100, TEXT("Probe")) && Probe.SetCondition(FKodOpinionRegistry::Prices, 100, TEXT("Probe")), Probe.GetMessage());
+		const FKodOpinionView Angry = Probe.View();
+		const FKodOpinionProtest* Existing = Angry.ActiveProtestOf(1);
+		const uint32 Strike = Existing ? Existing->Id : Probe.StartProtest(1, 1, FKodOpinionRegistry::Strike);
+		bOk = bOk && PackageStep(TEXT("KodOpinionCheck"), TEXT("strike"), Strike != 0, Probe.GetMessage());
+		TArray<uint8> Bytes;
+		bOk = bOk && PackageStep(TEXT("KodOpinionCheck"), TEXT("save"), Probe.SaveState(Bytes));
+		int32 Peak = 0;
+		for (int32 Step = 1937; bOk && Step <= 1950; ++Step)
+		{
+			bOk = Probe.SyncToYear(Step);
+			const FKodOpinionView YearView = Probe.View();
+			if (const FKodOpinionProtest* P = YearView.FindProtest(Strike))
+			{
+				Peak = FMath::Max(Peak, P->Peak);
+			}
+		}
+		bOk = bOk && PackageStep(TEXT("KodOpinionCheck"), TEXT("escalation"), Peak >= 2, Probe.GetMessage());
+		// Repression lowers the level at once (de-escalation), if the strike still runs.
+		const FKodOpinionView Late = Probe.View();
+		const FKodOpinionProtest* Now = Late.FindProtest(Strike);
+		const bool bActive = Now && Now->IsActive();
+		const int32 Level = Now ? Now->Level : 0;
+		bool bDown = Now && (!bActive || Probe.Repress(Strike));
+		if (bDown && bActive)
+		{
+			const FKodOpinionView After = Probe.View();
+			bDown = After.FindProtest(Strike) && After.FindProtest(Strike)->Level == Level - 1;
+		}
+		bOk = bOk && PackageStep(TEXT("KodOpinionCheck"), TEXT("de-escalation"), bDown, Probe.GetMessage());
+		const FKodOpinionView Demanding = Probe.View();
+		const FKodOpinionDemand* Open = Demanding.Demands.FindByPredicate([](const FKodOpinionDemand& D) { return D.State == 0; });
+		bOk = bOk && PackageStep(TEXT("KodOpinionCheck"), TEXT("demand"), Open && Probe.GrantDemand(Open->Id), Probe.GetMessage());
+		TFunction<void()> Restore = bOk ? Probe.PrepareRestore(&Bytes) : TFunction<void()>();
+		bOk = bOk && PackageStep(TEXT("KodOpinionCheck"), TEXT("load"), static_cast<bool>(Restore));
+		if (bOk)
+		{
+			Restore();
+			const FKodOpinionView Back = Probe.View();
+			bOk = PackageStep(TEXT("KodOpinionCheck"), TEXT("loaded state"), Back.Year == 1936 && Back.Mode == 1 && Back.Errors == 0
+				&& Back.FindProtest(Strike) && Back.FindProtest(Strike)->IsActive());
+		}
+		if (bOk)
+		{
+			UE_LOG(LogKodSimulation, Display, TEXT("KodOpinionCheck: %d groups, satisfaction %d, legitimacy %d, %d protests in %d, peak %d, demand, censorship, save/load"),
+				V.Groups.Num(), V.Satisfaction, V.Legitimacy, V.ActiveProtests, V.Year, Peak);
+		}
+		Checks.Record(TEXT("KodOpinionCheck"), bOk);
 	}
 	// F-42 (#52): the player's preferences, shortcuts, tutorial and notifications
 	// (Saved/KingsOfDawn/settings.kodux), applied before the first frame.
@@ -1701,6 +1776,17 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		FParse::Value(FCommandLine::Get(), TEXT("KodWelfareTab="), Tab);
 		Panel->SetWelfareTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
 		Panel->SetWelfareBudgetOpen(FParse::Param(FCommandLine::Get(), TEXT("KodWelfareBudget")));
+	}
+	if (Checks.IsRequested(TEXT("KodOpinionCheck")))
+	{
+		Panel->SetOpinionOpen(true);
+		// -KodOpinionTab=1 shows the media, 2 the unrest; -KodOpinionDemands "Forderungen";
+		// -KodOpinionEvents "Ereignisse".
+		int32 Tab = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("KodOpinionTab="), Tab);
+		Panel->SetOpinionTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
+		Panel->SetOpinionDemandsOpen(FParse::Param(FCommandLine::Get(), TEXT("KodOpinionDemands")));
+		Panel->SetOpinionEventsOpen(FParse::Param(FCommandLine::Get(), TEXT("KodOpinionEvents")));
 	}
 	if (Checks.IsRequested(TEXT("KodConstitutionCheck")))
 	{

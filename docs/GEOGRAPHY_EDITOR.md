@@ -579,3 +579,21 @@ Das Panel **Sozialstaat** (Staatsaktion oder Befehlszentrale) zeigt Bildung, Ges
 - **Paketprüfung:** `-KodWelfareCheck` prüft im gepackten Spiel die Finanzierungsregel, eine finanzierte Leistung, Bau von Schulen und Krankenhäusern, die Bildungsverzögerung, die Wirkung auf die Sterblichkeit, Speichern und Laden. `-KodWelfareTab=0|1|2` und `-KodWelfareBudget` öffnen das Panel für Screenshots.
 
 **Grenzen:** Der Sozialstaat gehört zu einem Beispielstaat mit vier Regionen, nicht zu den Provinzen des Atlas. Die Sozialkasse ist noch nicht mit dem Staatshaushalt (F-08) verbunden, und Bevölkerung (F-19) und Sozialstaat teilen keine Einwohnerzahlen. Der Fuß des Panels zeigt „Sozialbudget ändern“ statt „Änderungen speichern“, weil jede Änderung sofort gilt. Die Zahlen und Jahreszahlen der Einführung sind Spielmodelle, keine historischen Daten.
+
+## Öffentliche Meinung, Medien und Unruhen (F-24)
+
+Das Panel **Öffentliche Meinung** (Staatsaktion oder Befehlszentrale) zeigt Stimmung, Medien und Unruhen des Spiels. Die Regeln liegen im Rust-Crate `kod-opinion`; Unreal stellt nur dar und leitet weiter.
+
+- **Indikatoren I–IV:** Zufriedenheit der Bevölkerung, Legitimität der Regierung, Vertrauen in die Medien und Ruhe im Land.
+- **Details:** Zufriedenheit, Gewerkschaften (organisierter Anteil der Arbeiterschaft), Unternehmer, Streikrisiko und Pressefreiheit wie im Mockup.
+- **Interessengruppen:** Sieben Gruppen (Arbeiterschaft, Bauernschaft, Unternehmerverband, Bürgertum, Klerus, Offizierskorps, Studentenschaft). Jede hat eine eigene Sicht auf sechs Lebensbedingungen (Löhne, Preise, Arbeit, Sozialstaat, Bürgerrechte, Ordnung) mit eigenen Gewichten. Ihre Zufriedenheit bewegt sich jedes Jahr halb zum Ziel aus dieser Sicht samt Medienwirkung und schwankt zufällig um höchstens ihren Eigensinn. Keine Gruppe reagiert deshalb zweimal gleich.
+- **Erklärbar:** Für die gewählte Gruppe zeigt das Panel den Vorjahreswert, das Ziel, die Medienwirkung und den Zufall. „Ereignisse“ öffnet die Chronik: jede Änderung mit ihrem Grund.
+- **Forderungen:** Fällt die Sicht einer Gruppe auf ein Thema unter 45 %, fordert sie Besserung (höchstens drei offene Forderungen). Gewähren verbessert die Lage für die Gruppe; Gruppen mit der gegenteiligen Sicht verlieren. Ablehnen radikalisiert die Gruppe.
+- **Medien:** Zeitungen (Realismus ab 1605), Rundfunk (ab 1920) und Fernsehen (ab 1936) mit Reichweite und Haltung. Pressefreiheit „Frei“, „Eingeschränkt“ oder „Zensiert“: Einschränkung und Zensur dämpfen kritische Medien, senken aber das Vertrauen und die Bürgerrechte. Unter Zensur darf nur der Staat Medien gründen. „Zeitungen“ gründet eine ausgewogene Zeitung.
+- **Proteste und Streiks:** Sie entstehen nur aus Unzufriedenheit, Organisation und Radikalität einer Gruppe (Druck ab 10 %). Ursache und Druck beim Beginn werden gespeichert und angezeigt. Organisierte Arbeiter und Bauern streiken. Jedes Jahr eskalieren Proteste (bis Aufstand oder Revolution) oder beruhigen sich. „Dialog“ senkt die Radikalität; „unterdrücken“ senkt die Stufe sofort, radikalisiert aber und kostet Legitimität. „Dialog eröffnen“ wendet sich an den schwersten Protest.
+- **Krise:** Eine Revolution oder Legitimität unter 30 % löst eine politische Krise aus. Sie endet, wenn kein schwerer Protest mehr läuft und die Legitimität wieder 40 % erreicht.
+- **Realismus und Sandbox:** Im Realismus treten Ereignisse (Teuerung, Wirtschaftskrise, Lohnerhöhung, Sozialreform, Skandal, Polizeigewalt) zufällig auf. Im Sandbox-Modus lassen sie sich auslösen, ebenso Proteste einer Gruppe.
+- **Spiel:** Der Beispielstaat startet im Spieljahr und simuliert je Spieljahr ein Jahr. Er wird mit dem Spielstand gespeichert und geladen.
+- **Paketprüfung:** `-KodOpinionCheck` prüft im gepackten Spiel den Zustand, Zensur, einen Streik aus schlechten Lebensbedingungen, Eskalation und Abschwächung, eine Forderung, Speichern und Laden. `-KodOpinionTab=0|1|2`, `-KodOpinionDemands` und `-KodOpinionEvents` öffnen das Panel für Screenshots.
+
+**Grenzen:** Die Meinung gehört zu einem Beispielstaat mit vier Regionen, nicht zu den Provinzen des Atlas. Die Lebensbedingungen sind noch nicht mit Wirtschaft, Haushalt, Justiz oder Sozialstaat verbunden; sie ändern sich durch Forderungen, Ereignisse und den Sandbox-Modus. Die Zahlen sind Spielmodelle, keine historischen Daten.

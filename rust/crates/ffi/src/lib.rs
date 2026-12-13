@@ -36,6 +36,7 @@ pub mod justice;
 pub mod legislation;
 pub mod market;
 pub mod network;
+pub mod opinion;
 pub mod person;
 pub mod polity;
 pub mod population;

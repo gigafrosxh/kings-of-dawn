@@ -142,7 +142,8 @@ bool FKodWelfareCoreTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("no higher pension without funding"), W.SetPension(65, 80));
 	TestFalse(TEXT("allocation below commitments"), W.SetAllocation(FKodWelfareRegistry::Benefits, 1));
 	TestTrue(TEXT("commitments message"), W.GetMessage().ToString().Contains(TEXT("Zusagen")) || W.GetMessage().ToString().Contains(TEXT("zugesagten")));
-	const FKodWelfareArea* Benefits = W.View().FindArea(FKodWelfareRegistry::Benefits);
+	const FKodWelfareView Before = W.View();
+	const FKodWelfareArea* Benefits = Before.FindArea(FKodWelfareRegistry::Benefits);
 	TestTrue(TEXT("more money"), Benefits && W.SetAllocation(FKodWelfareRegistry::Benefits, Benefits->Allocation + 10000000));
 	const uint32 Child = W.EnactBenefit(TEXT("Kindergeld"), FKodWelfareRegistry::Child, 1000, 10);
 	TestTrue(TEXT("funded child benefit"), Child != 0);

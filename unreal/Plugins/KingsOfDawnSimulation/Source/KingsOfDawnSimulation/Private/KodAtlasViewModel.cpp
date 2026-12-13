@@ -27,6 +27,7 @@
 #include "KodJusticeRegistry.h"
 #include "KodCultureRegistry.h"
 #include "KodWelfareRegistry.h"
+#include "KodOpinionRegistry.h"
 #include "KodUxRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -275,6 +276,10 @@ bool FKodAtlasViewModel::HasEconomyData() const
 
 FKodAtlasViewModel::~FKodAtlasViewModel()
 {
+	if (OpinionRegistry)
+	{
+		OpinionRegistry->OnChanged().Remove(OpinionChangedHandle);
+	}
 	if (WelfareRegistry)
 	{
 		WelfareRegistry->OnChanged().Remove(WelfareChangedHandle);
@@ -712,6 +717,45 @@ bool FKodAtlasViewModel::AttachWelfare(TSharedPtr<FKodWelfareRegistry> Registry)
 		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
 	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
 	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncWelfare);
+	return true;
+}
+
+void FKodAtlasViewModel::SetOpinionRegistry(TSharedPtr<FKodOpinionRegistry> Registry)
+{
+	if (OpinionRegistry)
+	{
+		OpinionRegistry->OnChanged().Remove(OpinionChangedHandle);
+	}
+	OpinionRegistry = MoveTemp(Registry);
+	if (OpinionRegistry)
+	{
+		OpinionChangedHandle = OpinionRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SyncOpinion()
+{
+	FKodOpinionRegistry* Opinion = OpinionRegistry.Get();
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (Opinion && Game && Game->IsValid())
+	{
+		Opinion->SyncToYear(Game->View().Year);
+	}
+}
+
+bool FKodAtlasViewModel::AttachOpinion(TSharedPtr<FKodOpinionRegistry> Registry)
+{
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (!Registry || !Game || !Registry->Create(Game->IsValid() ? Game->View().Year : 1936))
+	{
+		return false;
+	}
+	SetOpinionRegistry(Registry);
+	Game->AddSaveModule({TEXT("opinion"), [Registry](TArray<uint8>& Out) { return Registry->SaveState(Out); },
+		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
+	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
+	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncOpinion);
 	return true;
 }
 

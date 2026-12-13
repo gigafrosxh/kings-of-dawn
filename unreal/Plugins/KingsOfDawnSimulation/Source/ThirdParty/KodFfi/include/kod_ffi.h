@@ -85,15 +85,25 @@
 #define LABOUR_FORCE_BP 4000
 
 /**
+ * Most yearly records in the JSON view (the newest).
+ */
+#define VIEW_HISTORY 60
+
+/**
+ * Most chronicle notes in the JSON view (the newest).
+ */
+#define VIEW_NOTES 30
+
+/**
+ * Most decided demands and ended protests in the JSON view (the newest).
+ */
+#define VIEW_DONE 20
+
+/**
  * Offset between scenario ids of separate data runs of one atlas polity
  * (`scenario_id % KOD_SCENARIO_RUN_ID_STRIDE` = atlas polity id, #79).
  */
 #define KOD_SCENARIO_RUN_ID_STRIDE 16777216
-
-/**
- * Most yearly records in the JSON view (the newest).
- */
-#define VIEW_HISTORY 60
 
 /**
  * Most log entries in the JSON view (the newest).
@@ -259,6 +269,11 @@ typedef struct KodMarket KodMarket;
  * Opaque network registry handle.
  */
 typedef struct KodNetwork KodNetwork;
+
+/**
+ * Opaque handle of the opinion registry.
+ */
+typedef struct KodOpinion KodOpinion;
 
 /**
  * Opaque person registry handle.
@@ -4648,6 +4663,221 @@ enum KodStatus kod_network_load(uint32_t abi_version,
                                 const uint8_t *data,
                                 size_t len,
                                 struct KodNetwork **out);
+
+/**
+ * Creates an empty registry starting in `year`.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_opinion_create(uint32_t abi_version, int32_t year, struct KodOpinion **out);
+
+/**
+ * Creates a registry with the fictional example state in `year`.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_opinion_create_fixture(uint32_t abi_version,
+                                          int32_t year,
+                                          struct KodOpinion **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_opinion_destroy(struct KodOpinion *h);
+
+/**
+ * Switches realism (0) and sandbox (1).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_opinion_set_mode(struct KodOpinion *h, uint8_t mode, uint32_t *out_code);
+
+/**
+ * Adds a region; `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_opinion_add_region(struct KodOpinion *h,
+                                      const uint8_t *name,
+                                      size_t name_len,
+                                      uint64_t people,
+                                      uint32_t *out_code,
+                                      uint32_t *out_id);
+
+/**
+ * Adds an interest group of `kind` with `size` (‰ of the people) and
+ * `organisation` (‰); `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_opinion_add_group(struct KodOpinion *h,
+                                     const uint8_t *name,
+                                     size_t name_len,
+                                     uint8_t kind,
+                                     uint16_t size,
+                                     uint16_t organisation,
+                                     uint32_t *out_code,
+                                     uint32_t *out_id);
+
+/**
+ * Founds a media outlet (0 newspaper, 1 radio, 2 television) with `reach`
+ * (‰) and `slant` (-1000 critical .. 1000 friendly); `state_owned` 0 or 1;
+ * `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_opinion_found_outlet(struct KodOpinion *h,
+                                        const uint8_t *name,
+                                        size_t name_len,
+                                        uint8_t kind,
+                                        uint16_t reach,
+                                        int16_t slant,
+                                        uint8_t state_owned,
+                                        uint32_t *out_code,
+                                        uint32_t *out_id);
+
+/**
+ * Closes a media outlet.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_opinion_close_outlet(struct KodOpinion *h, uint32_t outlet, uint32_t *out_code);
+
+/**
+ * Sets press freedom (0 free, 1 restricted, 2 censored).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_opinion_set_press_freedom(struct KodOpinion *h,
+                                             uint8_t freedom,
+                                             uint32_t *out_code);
+
+/**
+ * Grants an open demand.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_opinion_grant_demand(struct KodOpinion *h, uint32_t demand, uint32_t *out_code);
+
+/**
+ * Rejects an open demand.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_opinion_reject_demand(struct KodOpinion *h, uint32_t demand, uint32_t *out_code);
+
+/**
+ * Opens a dialogue with an active protest.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_opinion_open_dialogue(struct KodOpinion *h,
+                                         uint32_t protest,
+                                         uint32_t *out_code);
+
+/**
+ * Represses an active protest.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_opinion_repress(struct KodOpinion *h, uint32_t protest, uint32_t *out_code);
+
+/**
+ * Sandbox: an event happens now (0..=5).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_opinion_trigger_event(struct KodOpinion *h, uint8_t kind, uint32_t *out_code);
+
+/**
+ * Sandbox: sets the condition of an issue (‰) with a logged reason.
+ *
+ * # Safety
+ * `h` live handle; `reason` valid for `reason_len`; `out_code` null or valid.
+ */
+enum KodStatus kod_opinion_set_condition(struct KodOpinion *h,
+                                         uint8_t issue,
+                                         uint16_t value,
+                                         const uint8_t *reason,
+                                         size_t reason_len,
+                                         uint32_t *out_code);
+
+/**
+ * Sandbox: starts a protest (0 demonstration, 1 strike); `out_id` receives
+ * its id.
+ *
+ * # Safety
+ * `h` live handle; outputs null or valid.
+ */
+enum KodStatus kod_opinion_start_protest(struct KodOpinion *h,
+                                         uint32_t group,
+                                         uint32_t region,
+                                         uint8_t kind,
+                                         uint32_t *out_code,
+                                         uint32_t *out_id);
+
+/**
+ * Moves to a later year without simulating the years between.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_opinion_sync_year(struct KodOpinion *h, int32_t year, uint32_t *out_code);
+
+/**
+ * Simulates one year: events (realism), recovery of the conditions,
+ * satisfaction, radicalism, protests, demands and legitimacy.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_opinion_advance_year(struct KodOpinion *h, uint64_t seed, uint32_t *out_code);
+
+/**
+ * Copies the JSON view (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_opinion_view_json(struct KodOpinion *h,
+                                     uint8_t *buf,
+                                     size_t cap,
+                                     size_t *out_len);
+
+/**
+ * Writes the state (schema `kod.opinion` 1, checksummed save file).
+ *
+ * # Safety
+ * As [`kod_opinion_view_json`].
+ */
+enum KodStatus kod_opinion_save(struct KodOpinion *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a state written by `kod_opinion_save` (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_opinion_load(uint32_t abi_version,
+                                const uint8_t *data,
+                                size_t len,
+                                struct KodOpinion **out);
 
 /**
  * Creates an empty person registry.
