@@ -1,0 +1,13 @@
+[package]
+name = "kod-environment"
+version = "0.1.0"
+description = "F-25 environment, climate and agriculture: seeded monthly weather, soil moisture, harvests and forecasts with uncertainty, soil fertility, water reserves and irrigation, forests and protected areas, exhaustible deposits, modelled emissions and pollution, and natural disasters."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
+
+[dev-dependencies]
+kod-market = { path = "../market" }

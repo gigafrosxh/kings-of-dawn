@@ -80,14 +80,24 @@
 #define KOD_DYNASTY_VIEW_HEIRS 10
 
 /**
- * Share of the inhabitants of a settlement who work, basis points (game rule).
- */
-#define LABOUR_FORCE_BP 4000
-
-/**
  * Most yearly records in the JSON view (the newest).
  */
 #define VIEW_HISTORY 60
+
+/**
+ * Most disasters in the JSON view (the newest).
+ */
+#define VIEW_DISASTERS 30
+
+/**
+ * Most log entries in the JSON view (the newest).
+ */
+#define VIEW_LOG 20
+
+/**
+ * Share of the inhabitants of a settlement who work, basis points (game rule).
+ */
+#define LABOUR_FORCE_BP 4000
 
 /**
  * Most chronicle notes in the JSON view (the newest).
@@ -104,11 +114,6 @@
  * (`scenario_id % KOD_SCENARIO_RUN_ID_STRIDE` = atlas polity id, #79).
  */
 #define KOD_SCENARIO_RUN_ID_STRIDE 16777216
-
-/**
- * Most log entries in the JSON view (the newest).
- */
-#define VIEW_LOG 20
 
 /**
  * Status code of every ABI function.
@@ -239,6 +244,11 @@ typedef struct KodDynasty KodDynasty;
  * Opaque handle of the elections registry.
  */
 typedef struct KodElections KodElections;
+
+/**
+ * Opaque handle of the environment registry.
+ */
+typedef struct KodEnvironment KodEnvironment;
 
 /**
  * Opaque firm registry handle.
@@ -3161,6 +3171,270 @@ enum KodStatus kod_elections_load(uint32_t abi_version,
                                   const uint8_t *data,
                                   size_t len,
                                   struct KodElections **out);
+
+/**
+ * Creates an empty registry starting in `year`.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_environment_create(uint32_t abi_version,
+                                      int32_t year,
+                                      struct KodEnvironment **out);
+
+/**
+ * Creates a registry with the fictional example state in `year`.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_environment_create_fixture(uint32_t abi_version,
+                                              int32_t year,
+                                              struct KodEnvironment **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_environment_destroy(struct KodEnvironment *h);
+
+/**
+ * Switches realism (0) and sandbox (1).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_mode(struct KodEnvironment *h, uint8_t mode, uint32_t *out_code);
+
+/**
+ * Adds a region (climate 0..=4, area and forest in hectares, fertility ‰,
+ * water capacity in thousand m³); `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_environment_add_region(struct KodEnvironment *h,
+                                          const uint8_t *name,
+                                          size_t name_len,
+                                          uint8_t climate,
+                                          uint64_t area,
+                                          uint64_t forest,
+                                          uint16_t fertility,
+                                          uint64_t capacity,
+                                          uint32_t *out_code,
+                                          uint32_t *out_id);
+
+/**
+ * Plants crop `kind` (0..=5) on `area` hectares (0 removes it).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_crop(struct KodEnvironment *h,
+                                        uint32_t region,
+                                        uint8_t kind,
+                                        uint64_t area,
+                                        uint32_t *out_code);
+
+/**
+ * Sets the irrigated share of the fields (‰).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_irrigation(struct KodEnvironment *h,
+                                              uint32_t region,
+                                              uint16_t value,
+                                              uint32_t *out_code);
+
+/**
+ * Sets the fertiliser level (‰; realism from 1913).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_fertiliser(struct KodEnvironment *h,
+                                              uint32_t region,
+                                              uint16_t value,
+                                              uint32_t *out_code);
+
+/**
+ * Sets the protected share of the forest (‰; logging is cut to the rest).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_protected(struct KodEnvironment *h,
+                                             uint32_t region,
+                                             uint16_t value,
+                                             uint32_t *out_code);
+
+/**
+ * Practises crop rotation (1) or not (0; realism from 1730).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_rotation(struct KodEnvironment *h,
+                                            uint32_t region,
+                                            uint8_t on,
+                                            uint32_t *out_code);
+
+/**
+ * Fits (1) or removes (0) emission filters (realism from 1960).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_filters(struct KodEnvironment *h,
+                                           uint32_t region,
+                                           uint8_t on,
+                                           uint32_t *out_code);
+
+/**
+ * Sets the logging per year (hectares, at most the unprotected forest).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_logging(struct KodEnvironment *h,
+                                           uint32_t region,
+                                           uint64_t value,
+                                           uint32_t *out_code);
+
+/**
+ * Sets the planting per year (hectares).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_planting(struct KodEnvironment *h,
+                                            uint32_t region,
+                                            uint64_t value,
+                                            uint32_t *out_code);
+
+/**
+ * Builds a reservoir of `value` thousand m³ (realism from 1900).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_build_reservoir(struct KodEnvironment *h,
+                                               uint32_t region,
+                                               uint64_t value,
+                                               uint32_t *out_code);
+
+/**
+ * Adds a deposit of resource `kind` (0..=4) with `reserve` kt and
+ * `extraction` kt per year; `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_environment_add_deposit(struct KodEnvironment *h,
+                                           uint32_t region,
+                                           const uint8_t *name,
+                                           size_t name_len,
+                                           uint8_t kind,
+                                           uint64_t reserve,
+                                           uint64_t extraction,
+                                           uint32_t *out_code,
+                                           uint32_t *out_id);
+
+/**
+ * Sets the extraction per year of a deposit (kt).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_extraction(struct KodEnvironment *h,
+                                              uint32_t deposit,
+                                              uint64_t extraction,
+                                              uint32_t *out_code);
+
+/**
+ * Triggers a disaster `kind` (0..=4) with a harvest loss (‰, 1..=1000) in
+ * sandbox, logged with `reason`; it hits the next harvest. `out_id`
+ * receives its id.
+ *
+ * # Safety
+ * `h` live handle; `reason` valid for `reason_len`; outputs null or valid.
+ */
+enum KodStatus kod_environment_trigger_disaster(struct KodEnvironment *h,
+                                                uint32_t region,
+                                                uint8_t kind,
+                                                uint16_t loss,
+                                                const uint8_t *reason,
+                                                size_t reason_len,
+                                                uint32_t *out_code,
+                                                uint32_t *out_id);
+
+/**
+ * Moves to a later year without simulating the years between.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_sync_year(struct KodEnvironment *h,
+                                         int32_t year,
+                                         uint32_t *out_code);
+
+/**
+ * Simulates one year: deposits, weather month by month, soil, water,
+ * harvest, forest, pollution and disasters.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_advance_year(struct KodEnvironment *h,
+                                            uint64_t seed,
+                                            uint32_t *out_code);
+
+/**
+ * Market supply per month of `good` (0 grain, 1 potatoes) from the last
+ * harvest, tonnes.
+ *
+ * # Safety
+ * `h` live handle; `out` valid for writes.
+ */
+enum KodStatus kod_environment_monthly_supply(struct KodEnvironment *h,
+                                              uint8_t good,
+                                              uint64_t *out);
+
+/**
+ * Copies the JSON view (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_environment_view_json(struct KodEnvironment *h,
+                                         uint8_t *buf,
+                                         size_t cap,
+                                         size_t *out_len);
+
+/**
+ * Writes the state (schema `kod.environment` 1, checksummed save file).
+ *
+ * # Safety
+ * As [`kod_environment_view_json`].
+ */
+enum KodStatus kod_environment_save(struct KodEnvironment *h,
+                                    uint8_t *buf,
+                                    size_t cap,
+                                    size_t *out_len);
+
+/**
+ * Restores a state written by `kod_environment_save` (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_environment_load(uint32_t abi_version,
+                                    const uint8_t *data,
+                                    size_t len,
+                                    struct KodEnvironment **out);
 
 /**
  * Creates an empty firm registry (first period January 1936).

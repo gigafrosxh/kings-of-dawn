@@ -597,3 +597,19 @@ Das Panel **Öffentliche Meinung** (Staatsaktion oder Befehlszentrale) zeigt Sti
 - **Paketprüfung:** `-KodOpinionCheck` prüft im gepackten Spiel den Zustand, Zensur, einen Streik aus schlechten Lebensbedingungen, Eskalation und Abschwächung, eine Forderung, Speichern und Laden. `-KodOpinionTab=0|1|2`, `-KodOpinionDemands` und `-KodOpinionEvents` öffnen das Panel für Screenshots.
 
 **Grenzen:** Die Meinung gehört zu einem Beispielstaat mit vier Regionen, nicht zu den Provinzen des Atlas. Die Lebensbedingungen sind noch nicht mit Wirtschaft, Haushalt, Justiz oder Sozialstaat verbunden; sie ändern sich durch Forderungen, Ereignisse und den Sandbox-Modus. Die Zahlen sind Spielmodelle, keine historischen Daten.
+
+## Umwelt, Klima und Landwirtschaft (F-25)
+
+Das Panel **Umwelt & Landwirtschaft** (Staatsaktion oder Befehlszentrale) zeigt Ernte, Klima und Ressourcen des Spiels. Die Regeln liegen im Rust-Crate `kod-environment`; Unreal stellt nur dar und leitet weiter.
+
+- **Ernte:** Jede Region hat ein Klima (Ozeanisch, Kontinental, Mediterran, Alpin, Arid), Ackerflächen mit Feldfrüchten, Bodenfruchtbarkeit und Bodenfeuchte. Die Ernte ergibt sich aus Fläche, Ertrag, Fruchtbarkeit, Wetter und Verlusten. Im Realismus gibt es Mais ab 1550, Kartoffeln ab 1570 und Zuckerrüben ab 1802.
+- **Wetter:** Temperatur und Niederschlag entstehen monatlich aus dem Klima und einem Seed. Derselbe Seed ergibt dasselbe Wetter. Die Vorhersage zeigt eine Spanne; vor 1850 (Meteorologie) ist sie deutlich unsicherer.
+- **Katastrophen:** Dürren entstehen aus schlechtem Wetter, Hochwasser aus Starkregen. Im Realismus treten Sturm, Schädlinge und Waldbrand zufällig auf. Im Sandbox-Modus lassen sich Dürre und Hochwasser auslösen. Fällt eine Ernte um mehr als 20 % unter ihr Potenzial, meldet das Spiel einen Ernteschock.
+- **Markt:** „An den Markt“ liefert das Monatsangebot an Getreide und Kartoffeln an den Markt des Spiels. Eine schlechte Ernte senkt damit das Angebot und hebt den Preis.
+- **Nachhaltige Maßnahmen:** Bewässerung (aus dem Wasservorrat), Fruchtwechsel (Realismus ab 1730), Kunstdünger (ab 1913, belastet das Wasser), Talsperren (ab 1900), Abgasfilter (ab 1960), Aufforstung, Holzeinschlag und Schutzgebiete. Schutzgebiete werden nie gerodet.
+- **Ressourcen:** Lagerstätten (Kohle ab 1750, Eisenerz, Kupfer, Erdöl ab 1859, Erdgas ab 1900) haben einen Vorrat und eine Förderung. Das Panel zeigt die Restjahre; erschöpfte Lagerstätten fördern nichts mehr.
+- **Klima:** Emissionen entstehen aus Förderung und Holzeinschlag; Filter senken sie. Die Erwärmung folgt den kumulierten Emissionen. Alle Werte sind Modellwerte; das Panel weist darauf hin, dass es keine historischen Messwerte sind (Messreihe erst ab 1958).
+- **Spiel:** Der Beispielstaat startet im Spieljahr und simuliert je Spieljahr ein Jahr. Er wird mit dem Spielstand gespeichert und geladen.
+- **Paketprüfung:** `-KodEnvironmentCheck` prüft im gepackten Spiel den Zustand, die Epochenregeln, deterministisches Wetter, eine Sandbox-Dürre mit Ernteschock, das Marktangebot und den Preis, eine erschöpfte Lagerstätte, Speichern und Laden. `-KodEnvironmentTab=0|1|2` und `-KodEnvironmentPlan` öffnen das Panel für Screenshots.
+
+**Grenzen:** Umwelt und Landwirtschaft gehören zu einem Beispielstaat mit vier Regionen, nicht zu den Provinzen des Atlas. Wetter, Erträge und Emissionen sind Spielmodelle, keine historischen Daten. Die Industrie des Spiels erzeugt noch keine Emissionen; sie stammen aus Lagerstätten und Holzeinschlag.

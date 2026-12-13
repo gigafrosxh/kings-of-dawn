@@ -30,6 +30,7 @@
 #include "KodCultureRegistry.h"
 #include "KodWelfareRegistry.h"
 #include "KodOpinionRegistry.h"
+#include "KodEnvironmentRegistry.h"
 #include "KodUxRegistry.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -87,7 +88,7 @@ namespace
 				TEXT("KodPopulationCheck"), TEXT("KodMarketCheck"), TEXT("KodSettlementCheck"),
 				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck"), TEXT("KodNetworkCheck"),
 				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck"), TEXT("KodDynastyCheck"), TEXT("KodElectionsCheck"), TEXT("KodJusticeCheck"), TEXT("KodCultureCheck"),
-				TEXT("KodWelfareCheck"), TEXT("KodOpinionCheck")
+				TEXT("KodWelfareCheck"), TEXT("KodOpinionCheck"), TEXT("KodEnvironmentCheck")
 			};
 			for (const TCHAR* Name : Names)
 			{
@@ -1619,6 +1620,81 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		}
 		Checks.Record(TEXT("KodOpinionCheck"), bOk);
 	}
+	// F-25 (#35): environment, climate and agriculture; the example state starts in the game
+	// year, simulates one year (seeded weather) per game year and travels with the game save.
+	if (!ViewModel->AttachEnvironment(MakeShared<FKodEnvironmentRegistry>()))
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("Environment registry could not be created: %s"), *FKodSimulationHandle::LastError());
+	}
+	if (Checks.IsRequested(TEXT("KodEnvironmentCheck")))
+	{
+		// Packaged-game check of F-25: the game's environment, epoch rules, seeded weather, a
+		// harvest shock that lowers the market supply and raises the grain price (F-16 probe
+		// markets, check data), an exhausted deposit and a save round trip on probes.
+		const FKodEnvironmentRegistry* Live = ViewModel->GetEnvironmentRegistry();
+		const FKodEnvironmentView V = Live ? Live->View() : FKodEnvironmentView();
+		bool bOk = PackageStep(TEXT("KodEnvironmentCheck"), TEXT("environment state"), Live && V.Error.IsEmpty() && V.Errors == 0 && V.Regions.Num() == 4
+			&& V.Regions[0].Months.Num() == 12 && V.Forecast > 0 && V.Deposits.Num() == 5);
+		FKodEnvironmentRegistry Probe;
+		bOk = bOk && PackageStep(TEXT("KodEnvironmentCheck"), TEXT("create"), Probe.Create(1936) && Probe.View().Emissions == 8370 && Probe.View().Cropland == 740000);
+		bOk = bOk && PackageStep(TEXT("KodEnvironmentCheck"), TEXT("realism"), Probe.TriggerDisaster(1, FKodEnvironmentRegistry::Drought, 500, TEXT("Probe")) == 0
+			&& Probe.GetMessage().ToString().Contains(TEXT("Sandbox")), Probe.GetMessage());
+		FKodEnvironmentRegistry Early;
+		bOk = bOk && PackageStep(TEXT("KodEnvironmentCheck"), TEXT("epoch"), Early.Create(1900) && !Early.SetFertiliser(1, 100)
+			&& Early.GetMessage().ToString().Contains(TEXT("1913")), Early.GetMessage());
+		// The same seed brings the same weather.
+		FKodEnvironmentRegistry Twin;
+		bOk = bOk && PackageStep(TEXT("KodEnvironmentCheck"), TEXT("seeded weather"), Twin.Create(1936) && Twin.SyncToYear(1940) && Probe.SyncToYear(1940)
+			&& Twin.View().Harvest == Probe.View().Harvest && Twin.View().Regions[1].Months[6].Temperature == Probe.View().Regions[1].Months[6].Temperature);
+		// Harvest shock: drought in every region of the shocked probe.
+		FKodEnvironmentRegistry Normal, Shocked;
+		bOk = bOk && PackageStep(TEXT("KodEnvironmentCheck"), TEXT("sandbox"), Normal.Create(1936) && Shocked.Create(1936) && Normal.SetMode(1) && Shocked.SetMode(1));
+		for (uint32 Region = 1; bOk && Region <= 4; ++Region)
+		{
+			bOk = PackageStep(TEXT("KodEnvironmentCheck"), TEXT("drought"), Shocked.TriggerDisaster(Region, FKodEnvironmentRegistry::Drought, 600, TEXT("Probe")) != 0, Shocked.GetMessage());
+		}
+		bOk = bOk && PackageStep(TEXT("KodEnvironmentCheck"), TEXT("harvest"), Normal.AdvanceYear(FKodEnvironmentRegistry::SeedOf(1937)) && Shocked.AdvanceYear(FKodEnvironmentRegistry::SeedOf(1937)));
+		const int64 GrainNormal = Normal.MonthlySupply(FKodEnvironmentRegistry::Grain);
+		const int64 GrainShocked = Shocked.MonthlySupply(FKodEnvironmentRegistry::Grain);
+		bOk = bOk && PackageStep(TEXT("KodEnvironmentCheck"), TEXT("supply"), GrainShocked > 0 && GrainShocked * 2 < GrainNormal);
+		auto PriceAfter = [](const FKodEnvironmentRegistry& Env, int64& Stock, int64& Price)
+		{
+			FKodMarketRegistry Markets;
+			const uint32 Polity = 990001, Market = 990101;
+			bool bMarket = Markets.Create() && Markets.OpenMarkets(Polity, {FKodMarketSeed{Market, TEXT("Prüfmarkt")}}, 1937) == 1
+				&& Markets.Seed(Market, FKodEnvironmentRegistry::MarketGrain, 25000) && Env.SupplyMarket(Markets, Market) > 0
+				&& Markets.Demand(Market, FKodEnvironmentRegistry::MarketGrain, 30000, KodMkt::Households) && Markets.ClearPeriod();
+			const FKodMarketView M = Markets.View(Polity, Market);
+			const FKodCommoditySituation* Grain = M.Situation(FKodEnvironmentRegistry::MarketGrain);
+			bMarket = bMarket && Grain;
+			Stock = Grain ? static_cast<int64>(Grain->Stock) : 0;
+			Price = Grain ? Grain->Price : 0;
+			return bMarket;
+		};
+		int64 StockNormal = 0, PriceNormal = 0, StockShocked = 0, PriceShocked = 0;
+		bOk = bOk && PackageStep(TEXT("KodEnvironmentCheck"), TEXT("market"), PriceAfter(Normal, StockNormal, PriceNormal) && PriceAfter(Shocked, StockShocked, PriceShocked)
+			&& StockShocked < StockNormal && PriceShocked > PriceNormal);
+		// The old copper mine runs out in 1937.
+		const FKodEnvironmentView After = Normal.View();
+		const FKodEnvDeposit* Copper = After.Deposits.FindByPredicate([](const FKodEnvDeposit& D) { return D.Kind == FKodEnvironmentRegistry::Copper; });
+		bOk = bOk && PackageStep(TEXT("KodEnvironmentCheck"), TEXT("exhausted"), Copper && Copper->bExhausted && Copper->Reserve == 0 && After.ExhaustedDeposits == 1);
+		TArray<uint8> Bytes;
+		bOk = bOk && PackageStep(TEXT("KodEnvironmentCheck"), TEXT("save"), Normal.SaveState(Bytes) && Normal.SetIrrigation(1, 300));
+		TFunction<void()> Restore = bOk ? Normal.PrepareRestore(&Bytes) : TFunction<void()>();
+		bOk = bOk && PackageStep(TEXT("KodEnvironmentCheck"), TEXT("load"), static_cast<bool>(Restore));
+		if (bOk)
+		{
+			Restore();
+			const FKodEnvironmentView Back = Normal.View();
+			bOk = PackageStep(TEXT("KodEnvironmentCheck"), TEXT("loaded state"), Back.Year == 1937 && Back.Mode == 1 && Back.Errors == 0 && Back.Regions[0].Irrigation == 0);
+		}
+		if (bOk)
+		{
+			UE_LOG(LogKodSimulation, Display, TEXT("KodEnvironmentCheck: %d regions in %d, forecast %lld t, grain %lld/%lld t, price %lld/%lld, exhausted deposit, save/load"),
+				V.Regions.Num(), V.Year, V.Forecast, GrainNormal, GrainShocked, PriceNormal, PriceShocked);
+		}
+		Checks.Record(TEXT("KodEnvironmentCheck"), bOk);
+	}
 	// F-42 (#52): the player's preferences, shortcuts, tutorial and notifications
 	// (Saved/KingsOfDawn/settings.kodux), applied before the first frame.
 	{
@@ -1787,6 +1863,15 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		Panel->SetOpinionTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
 		Panel->SetOpinionDemandsOpen(FParse::Param(FCommandLine::Get(), TEXT("KodOpinionDemands")));
 		Panel->SetOpinionEventsOpen(FParse::Param(FCommandLine::Get(), TEXT("KodOpinionEvents")));
+	}
+	if (Checks.IsRequested(TEXT("KodEnvironmentCheck")))
+	{
+		Panel->SetEnvironmentOpen(true);
+		// -KodEnvironmentTab=1 shows the climate, 2 the resources; -KodEnvironmentPlan "Maßnahmen planen".
+		int32 Tab = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("KodEnvironmentTab="), Tab);
+		Panel->SetEnvironmentTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
+		Panel->SetEnvironmentPlanOpen(FParse::Param(FCommandLine::Get(), TEXT("KodEnvironmentPlan")));
 	}
 	if (Checks.IsRequested(TEXT("KodConstitutionCheck")))
 	{
