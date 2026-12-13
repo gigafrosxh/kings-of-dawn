@@ -29,6 +29,7 @@ pub mod currency;
 pub mod diplomacy;
 pub mod dynasty;
 pub mod elections;
+pub mod environment;
 pub mod firm;
 pub mod game;
 pub mod geography;
