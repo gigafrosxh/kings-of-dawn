@@ -57,6 +57,15 @@ fn fixture_moves_to_any_start_year() {
     assert_eq!(s.members[&MemberId(1)].data.birth, 1871);
     assert_eq!(s.heirs(KINGDOM, 10), seed_fixture().heirs(KINGDOM, 10));
     assert!(seed_fixture_at(-4935).check().is_empty());
+    // Marriages and grants keep their shifted historical years, not the start year.
+    let bio = s.biography(MemberId(1));
+    let married = bio.iter().find(|e| e.kind == LifeKind::Married).unwrap();
+    assert_eq!((married.year, married.age), (1895, Some(24)));
+    let granted = bio.iter().find(|e| e.kind == LifeKind::Granted).unwrap();
+    assert_eq!(granted.year, 1897);
+    assert_eq!(s.titles[&KINGDOM].history[0].from, 1897);
+    assert_eq!(s.marriages[1].from, 1923);
+    assert!(bio.windows(2).all(|w| w[0].year <= w[1].year));
 }
 
 #[test]
@@ -266,7 +275,7 @@ fn death_triggers_succession_and_keeps_history() {
         t.history[0],
         Tenure {
             member: MemberId(1),
-            from: 1800,
+            from: 1761,
             to: Some(1803),
             start: TenureStart::Granted,
             end: Some(TenureEnd::Died)
@@ -322,8 +331,8 @@ fn death_triggers_succession_and_keeps_history() {
         kinds,
         [
             LifeKind::Born,
-            LifeKind::Married,
             LifeKind::Granted,
+            LifeKind::Married,
             LifeKind::Inherited,
             LifeKind::Died
         ]
