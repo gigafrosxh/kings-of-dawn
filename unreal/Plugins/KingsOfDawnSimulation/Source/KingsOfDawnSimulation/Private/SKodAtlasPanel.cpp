@@ -812,6 +812,13 @@ void SKodAtlasPanel::Rebuild()
 		return;
 	}
 
+	// F-13: the justice and security panel replaces the side panel (mockup f13).
+	if (bJustice && VM.GetJusticeRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildJusticePanel()];
+		return;
+	}
+
 	// F-39: the game control panel likewise replaces the side panel (mockup F-39), in every map mode.
 	if (bGamePanel && VM.GetGameRegistry())
 	{
@@ -1473,6 +1480,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		if (VM.GetElectionsRegistry())
 		{
 			Actions->AddSlot(0, 9)[MakeButton(LOCTEXT("POpenElections", "Parteien & Wahlen"), [Self]() { Self->SetElectionsOpen(true); })];
+		}
+		if (VM.GetJusticeRegistry())
+		{
+			Actions->AddSlot(1, 9)[MakeButton(LOCTEXT("POpenJustice", "Justiz & Sicherheit"), [Self]() { Self->SetJusticeOpen(true); })];
 		}
 		break;
 	case EKodPolityTab::Identity:
@@ -6957,7 +6968,7 @@ void SKodAtlasPanel::SetGameOpen(bool bOpen)
 {
 	if (bOpen)
 	{
-		bSettings = bNotes = bSearch = bStats = bDynasty = bElections = false;
+		bSettings = bNotes = bSearch = bStats = bDynasty = bElections = bJustice = false;
 	}
 	bGamePanel = bOpen;
 	bAiPanel = bAiPanel && !bOpen;

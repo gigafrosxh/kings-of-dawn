@@ -28,6 +28,7 @@ class FKodUxRegistry;
 class FKodStatsRegistry;
 class FKodDynastyRegistry;
 class FKodElectionsRegistry;
+class FKodJusticeRegistry;
 struct FKodSettlementSeed;
 
 /** Which territory layer the map colours. */
@@ -229,6 +230,13 @@ public:
 	void SyncElections();
 	/** Sets the elections and ties them to the game: example parliament in the game year, save module "elections", elections on their date, restart on a new game. Needs the game registry. */
 	bool AttachElections(TSharedPtr<FKodElectionsRegistry> Registry);
+	/** F-13 justice, security and civil rights (#23). */
+	void SetJusticeRegistry(TSharedPtr<FKodJusticeRegistry> Registry);
+	FKodJusticeRegistry* GetJusticeRegistry() const { return JusticeRegistry.Get(); }
+	/** Moves the judiciary to the game year (one simulated year per game year). */
+	void SyncJustice();
+	/** Sets the judiciary and ties it to the game: example judiciary in the game year, save module "justice", a simulated year per game year, restart on a new game. Needs the game registry. */
+	bool AttachJustice(TSharedPtr<FKodJusticeRegistry> Registry);
 	/** Settlements to found for a polity: its population regions, else its provinces. */
 	TArray<FKodSettlementSeed> SettlementSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
@@ -365,6 +373,8 @@ private:
 	FDelegateHandle DynastyChangedHandle;
 	TSharedPtr<FKodElectionsRegistry> ElectionsRegistry;
 	FDelegateHandle ElectionsChangedHandle;
+	TSharedPtr<FKodJusticeRegistry> JusticeRegistry;
+	FDelegateHandle JusticeChangedHandle;
 	/** Renders without the F-42 colour mode. */
 	void RenderMapRaw(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const;
 	bool RenderDetailRaw(const FKodAtlasWindow& Window, TArray<FColor>& OutPixels) const;
