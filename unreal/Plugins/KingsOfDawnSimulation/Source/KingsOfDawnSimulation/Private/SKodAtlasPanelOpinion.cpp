@@ -310,7 +310,9 @@ TArray<TPair<FText, FText>> SKodAtlasPanel::GetOpinionDetails() const
 	const FKodOpinionView V = Op->View();
 	// Mockup f24: Zufriedenheit, Gewerkschaften, Unternehmer, Streikrisiko, Pressefreiheit.
 	Rows.Add({LOCTEXT("OpDSatisfaction", "Zufriedenheit"), KodOpPercent(V.Satisfaction)});
-	Rows.Add({LOCTEXT("OpDUnions", "Gewerkschaften"), KodOpPercent(V.Unions)});
+	// Realism: no unions and no strikes before their time.
+	Rows.Add({LOCTEXT("OpDUnions", "Gewerkschaften"), V.Mode == 0 && V.Year < V.UnionsSince
+		? FText::Format(LOCTEXT("OpNoUnions", "keine (ab {0})"), KodOpYear(V.UnionsSince)) : KodOpPercent(V.Unions)});
 	Rows.Add({LOCTEXT("OpDBusiness", "Unternehmer"), KodOpPercent(V.Business)});
 	Rows.Add({LOCTEXT("OpDRisk", "Streikrisiko"), FKodOpinionRegistry::RiskName(V.StrikeRisk)});
 	Rows.Add({LOCTEXT("OpDFreedom", "Pressefreiheit"), FKodOpinionRegistry::FreedomName(V.Freedom)});

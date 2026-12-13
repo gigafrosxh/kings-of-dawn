@@ -142,6 +142,8 @@ struct KINGSOFDAWNSIMULATION_API FKodOpinionView
 	int32 MediaEffect = 0;
 	int64 StrikeDays = 0;
 	int32 CrisisBelow = 0;
+	/** First year with unions and strikes in realism. */
+	int32 UnionsSince = 0;
 	int32 MaxLevel = 4;
 	/** Indicators in per mille: I satisfaction, II legitimacy, III trust, IV calm. */
 	int32 Satisfaction = 0;

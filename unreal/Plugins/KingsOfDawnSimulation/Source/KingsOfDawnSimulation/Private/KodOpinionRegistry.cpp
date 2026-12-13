@@ -106,6 +106,7 @@ namespace
 			|| !OpNum(R, TEXT("people"), 0, KodOpBig, Out.People) || !OpNum(R, TEXT("freedom"), 0, 2, Out.Freedom)
 			|| !OpNum(R, TEXT("media_effect"), -1000, 1000, Out.MediaEffect) || !OpNum(R, TEXT("strike_days"), 0, KodOpBig, Out.StrikeDays)
 			|| !OpNum(R, TEXT("crisis_below"), 0, 1000, Out.CrisisBelow) || !OpNum(R, TEXT("max_level"), 1, 100, Out.MaxLevel)
+			|| !OpNum(R, TEXT("unions_since"), -100000, 100000, Out.UnionsSince)
 			|| !R.TryGetObjectField(TEXT("indicators"), Ind) || !OpInts(R, TEXT("conditions"), 6, 0, 1000, Out.Conditions)
 			|| !OpNum(R, TEXT("errors"), 0, MAX_int32, Out.Errors))
 		{

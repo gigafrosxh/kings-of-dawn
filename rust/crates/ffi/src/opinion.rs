@@ -19,7 +19,7 @@ use kod_core::{SaveFile, SimDate, Simulation};
 use kod_opinion::{
     CRISIS_BELOW, DemandId, DemandState, EventKind, GroupId, GroupKind, Issue, MAX_LEVEL,
     MediaKind, Mode, OpinionCommand, OpinionDomain, OpinionState, OutletId, PressFreedom,
-    ProtestId, ProtestKind, RegionId, seed_fixture_at,
+    ProtestId, ProtestKind, RegionId, UNIONS_SINCE, seed_fixture_at,
 };
 
 use super::polity::json_str;
@@ -541,7 +541,7 @@ pub fn view_json(s: &OpinionState) -> String {
     let mut o = String::new();
     let _ = write!(
         o,
-        "{{\"year\":{},\"mode\":{},\"people\":{},\"freedom\":{},\"media_effect\":{},\"strike_days\":{},\"crisis_below\":{CRISIS_BELOW},\"max_level\":{MAX_LEVEL},\"indicators\":{{\"satisfaction\":{},\"legitimacy\":{},\"trust\":{},\"calm\":{},\"unions\":{},\"business\":{},\"strike_risk\":{},\"protests\":{},\"crisis\":{}}},\"conditions\":",
+        "{{\"year\":{},\"mode\":{},\"people\":{},\"freedom\":{},\"media_effect\":{},\"strike_days\":{},\"crisis_below\":{CRISIS_BELOW},\"max_level\":{MAX_LEVEL},\"unions_since\":{UNIONS_SINCE},\"indicators\":{{\"satisfaction\":{},\"legitimacy\":{},\"trust\":{},\"calm\":{},\"unions\":{},\"business\":{},\"strike_risk\":{},\"protests\":{},\"crisis\":{}}},\"conditions\":",
         s.year,
         s.mode.tag(),
         s.people(),
@@ -588,7 +588,7 @@ pub fn view_json(s: &OpinionState) -> String {
             g.volatility,
             OpinionState::group_pressure(g),
             s.target(g.kind),
-            g.kind.can_strike(),
+            s.may_strike(g.kind),
             worst.tag(),
             view
         );

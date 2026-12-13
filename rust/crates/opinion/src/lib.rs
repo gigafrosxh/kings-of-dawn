@@ -105,6 +105,8 @@ pub const CONCESSION: i32 = 150;
 pub const MAX_LEVEL: u8 = 4;
 /// Strike days per striking person and level each year.
 pub const STRIKE_DAYS: u64 = 5;
+/// First year with unions and strikes in realism (game threshold).
+pub const UNIONS_SINCE: Year = 1824;
 
 macro_rules! tagged_enum {
     ($(#[$m:meta])* $name:ident { $($(#[$vm:meta])* $v:ident = $n:literal),+ $(,)? }) => {
@@ -1016,12 +1018,18 @@ impl OpinionState {
         clamp_pm(base - i32::from(self.repression) - if self.crisis { 100 } else { 0 })
     }
 
+    /// Whether a group may organise in unions and strike now: always in the
+    /// sandbox, in realism only from [`UNIONS_SINCE`].
+    pub fn may_strike(&self, kind: GroupKind) -> bool {
+        kind.can_strike() && (self.mode == Mode::Sandbox || self.year >= UNIONS_SINCE)
+    }
+
     /// Indicators.
     pub fn indicators(&self) -> Indicators {
         let strikers: Vec<&Group> = self
             .groups
             .values()
-            .filter(|g| g.kind.can_strike())
+            .filter(|g| self.may_strike(g.kind))
             .collect();
         let striker_size: u64 = strikers.iter().map(|g| u64::from(g.size)).sum();
         let unions = strikers
@@ -1621,6 +1629,7 @@ impl OpinionState {
         for id in &ids {
             let mut r = rng.fork(100 + u64::from(id.0));
             let kind = self.groups[id].kind;
+            let strikes = self.may_strike(kind);
             let target = self.target(kind);
             let g = self.groups.get_mut(id).expect("group");
             let v = i32::from(g.volatility);
@@ -1643,7 +1652,7 @@ impl OpinionState {
             } else if after > 600 {
                 g.radicalism = g.radicalism.saturating_sub(60);
             }
-            if kind.can_strike() {
+            if strikes {
                 if after < 450 {
                     g.organisation = (g.organisation + 5).min(1000);
                 } else if after > 650 {
@@ -1751,7 +1760,7 @@ impl OpinionState {
                     }
                     at -= reg.people;
                 }
-                let kind = if g.kind.can_strike() && g.organisation >= 150 {
+                let kind = if self.may_strike(g.kind) && g.organisation >= 150 {
                     ProtestKind::Strike
                 } else {
                     ProtestKind::Demonstration
