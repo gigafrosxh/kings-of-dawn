@@ -1,0 +1,10 @@
+[package]
+name = "kod-justice"
+version = "0.1.0"
+description = "F-13 justice, security and civil rights: courts with capacity, case loads, appeals, constitutional review of rules against fundamental rights, police and crime as an aggregate of legal and social factors."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
