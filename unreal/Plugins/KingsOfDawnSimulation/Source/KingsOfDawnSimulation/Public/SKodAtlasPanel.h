@@ -310,6 +310,45 @@ public:
 	bool IsJusticeReformOpen() const { return bJusticeReform; }
 	/** Details for tests: Gerichte, Offene Fälle, Durchschnittsdauer, Polizeikräfte, Rechtsstaat. */
 	TArray<FText> GetJusticeDetails() const;
+	/** F-20 (#30): culture and religion panel (mockup f20); tabs 0 Kulturen, 1 Religion, 2 Sprachen. */
+	void SetCultureOpen(bool bOpen);
+	bool IsCultureOpen() const { return bCulture; }
+	void SetCultureTab(uint8 Tab);
+	uint8 GetCultureTab() const { return CultureTab; }
+	void SelectCultureRegion(uint32 Region);
+	/** Selected region (default: the first). */
+	uint32 GetCultureRegion() const;
+	/** Next region. */
+	void CycleCultureRegion();
+	void SelectCultureEntry(uint32 Id);
+	/** Selected culture, religion or language of the tab (default: the largest). */
+	uint32 GetCultureEntry() const;
+	/** Kultur erstellen (0) / Religion erstellen (2): defines one with a generated name; returns its id (0: rejected). */
+	uint32 CreateCultureEntry(uint8 Kind);
+	/** Sprache bearbeiten: opens the language tab with official status and process rates. */
+	void EditCultureLanguage();
+	bool IsCultureEditOpen() const { return bCultureEdit; }
+	/** Makes the selected language official or not. */
+	bool ToggleCultureOfficial();
+	/** Starts the tab's process toward the selected entry in the selected region (assimilation, acquisition or conversion); returns its id. */
+	uint32 StartCultureProcess();
+	bool StopCultureProcess(uint32 Process);
+	/** Rate of the first active process toward the selected entry in the region ±Delta per mille. */
+	bool StepCultureRate(int32 Delta);
+	/** Founds the tab's institution (association, place of worship, school) for the selected entry in the region; returns its id. */
+	uint32 FoundCultureInstitution();
+	bool CloseCultureInstitution(uint32 Institution);
+	/** Next level of religious freedom. */
+	bool CycleCultureFreedom();
+	/** The selected religion becomes the state religion (again: none). */
+	bool ToggleCultureStateReligion();
+	void SetCultureHolidays(bool bOpen);
+	bool IsCultureHolidaysOpen() const { return bCultureHolidays; }
+	/** Adds a holiday of the selected culture or religion (state holiday on the language tab); returns its id. */
+	uint32 AddCultureHoliday();
+	bool RemoveCultureHoliday(uint32 Holiday);
+	/** Details of the tab (label, value), mockup: two largest, others, groups, institutions. */
+	TArray<TPair<FText, FText>> GetCultureDetails() const;
 	/** Runs a shortcut action (kod-ux tags). */
 	void RunAction(uint8 Action);
 	/** The next key press is bound to `Action` (255 = cancel). */
@@ -475,6 +514,14 @@ private:
 	uint64 ElectionsPollSeed = 0;
 	FText ElectionsNote;
 	TSharedRef<SWidget> BuildJusticePanel();
+	TSharedRef<SWidget> BuildCulturePanel();
+	bool bCulture = false;
+	uint8 CultureTab = 0;
+	uint32 CultureRegion = 0;
+	uint32 CultureEntry[3] = {0, 0, 0};
+	bool bCultureEdit = false;
+	bool bCultureHolidays = false;
+	FText CultureNote;
 	bool bJustice = false;
 	uint8 JusticeTab = 0;
 	uint32 JusticeCourt = 0;

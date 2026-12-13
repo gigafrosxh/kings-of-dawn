@@ -29,6 +29,7 @@ class FKodStatsRegistry;
 class FKodDynastyRegistry;
 class FKodElectionsRegistry;
 class FKodJusticeRegistry;
+class FKodCultureRegistry;
 struct FKodSettlementSeed;
 
 /** Which territory layer the map colours. */
@@ -237,6 +238,13 @@ public:
 	void SyncJustice();
 	/** Sets the judiciary and ties it to the game: example judiciary in the game year, save module "justice", a simulated year per game year, restart on a new game. Needs the game registry. */
 	bool AttachJustice(TSharedPtr<FKodJusticeRegistry> Registry);
+	/** F-20 culture, religion and language (#30). */
+	void SetCultureRegistry(TSharedPtr<FKodCultureRegistry> Registry);
+	FKodCultureRegistry* GetCultureRegistry() const { return CultureRegistry.Get(); }
+	/** Moves the culture state to the game year (one simulated year per game year). */
+	void SyncCulture();
+	/** Sets the culture state and ties it to the game: example state in the game year, save module "culture", a simulated year per game year, restart on a new game. Needs the game registry. */
+	bool AttachCulture(TSharedPtr<FKodCultureRegistry> Registry);
 	/** Settlements to found for a polity: its population regions, else its provinces. */
 	TArray<FKodSettlementSeed> SettlementSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
@@ -375,6 +383,8 @@ private:
 	FDelegateHandle ElectionsChangedHandle;
 	TSharedPtr<FKodJusticeRegistry> JusticeRegistry;
 	FDelegateHandle JusticeChangedHandle;
+	TSharedPtr<FKodCultureRegistry> CultureRegistry;
+	FDelegateHandle CultureChangedHandle;
 	/** Renders without the F-42 colour mode. */
 	void RenderMapRaw(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const;
 	bool RenderDetailRaw(const FKodAtlasWindow& Window, TArray<FColor>& OutPixels) const;

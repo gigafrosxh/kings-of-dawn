@@ -25,6 +25,7 @@
 #include "KodDynastyRegistry.h"
 #include "KodElectionsRegistry.h"
 #include "KodJusticeRegistry.h"
+#include "KodCultureRegistry.h"
 #include "KodUxRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -273,6 +274,10 @@ bool FKodAtlasViewModel::HasEconomyData() const
 
 FKodAtlasViewModel::~FKodAtlasViewModel()
 {
+	if (CultureRegistry)
+	{
+		CultureRegistry->OnChanged().Remove(CultureChangedHandle);
+	}
 	if (JusticeRegistry)
 	{
 		JusticeRegistry->OnChanged().Remove(JusticeChangedHandle);
@@ -624,6 +629,45 @@ bool FKodAtlasViewModel::AttachJustice(TSharedPtr<FKodJusticeRegistry> Registry)
 		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
 	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
 	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncJustice);
+	return true;
+}
+
+void FKodAtlasViewModel::SetCultureRegistry(TSharedPtr<FKodCultureRegistry> Registry)
+{
+	if (CultureRegistry)
+	{
+		CultureRegistry->OnChanged().Remove(CultureChangedHandle);
+	}
+	CultureRegistry = MoveTemp(Registry);
+	if (CultureRegistry)
+	{
+		CultureChangedHandle = CultureRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SyncCulture()
+{
+	FKodCultureRegistry* Culture = CultureRegistry.Get();
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (Culture && Game && Game->IsValid())
+	{
+		Culture->SyncToYear(Game->View().Year);
+	}
+}
+
+bool FKodAtlasViewModel::AttachCulture(TSharedPtr<FKodCultureRegistry> Registry)
+{
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (!Registry || !Game || !Registry->Create(Game->IsValid() ? Game->View().Year : 1936))
+	{
+		return false;
+	}
+	SetCultureRegistry(Registry);
+	Game->AddSaveModule({TEXT("culture"), [Registry](TArray<uint8>& Out) { return Registry->SaveState(Out); },
+		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
+	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
+	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncCulture);
 	return true;
 }
 

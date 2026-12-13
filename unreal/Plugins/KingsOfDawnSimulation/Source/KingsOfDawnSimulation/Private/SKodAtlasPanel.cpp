@@ -812,6 +812,13 @@ void SKodAtlasPanel::Rebuild()
 		return;
 	}
 
+	// F-20: the culture and religion panel replaces the side panel (mockup f20).
+	if (bCulture && VM.GetCultureRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildCulturePanel()];
+		return;
+	}
+
 	// F-13: the justice and security panel replaces the side panel (mockup f13).
 	if (bJustice && VM.GetJusticeRegistry())
 	{
@@ -1484,6 +1491,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		if (VM.GetJusticeRegistry())
 		{
 			Actions->AddSlot(1, 9)[MakeButton(LOCTEXT("POpenJustice", "Justiz & Sicherheit"), [Self]() { Self->SetJusticeOpen(true); })];
+		}
+		if (VM.GetCultureRegistry())
+		{
+			Actions->AddSlot(0, 10)[MakeButton(LOCTEXT("POpenCulture", "Kultur & Religion"), [Self]() { Self->SetCultureOpen(true); })];
 		}
 		break;
 	case EKodPolityTab::Identity:
@@ -6968,7 +6979,7 @@ void SKodAtlasPanel::SetGameOpen(bool bOpen)
 {
 	if (bOpen)
 	{
-		bSettings = bNotes = bSearch = bStats = bDynasty = bElections = bJustice = false;
+		bSettings = bNotes = bSearch = bStats = bDynasty = bElections = bJustice = bCulture = false;
 	}
 	bGamePanel = bOpen;
 	bAiPanel = bAiPanel && !bOpen;

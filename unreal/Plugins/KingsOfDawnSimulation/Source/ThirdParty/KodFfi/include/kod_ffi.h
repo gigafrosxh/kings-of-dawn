@@ -70,6 +70,11 @@
 #define KOD_ATLAS_LAYER_DE_JURE 1
 
 /**
+ * Most process steps in the JSON view (the newest).
+ */
+#define VIEW_STEPS 60
+
+/**
  * Number of heirs listed per title in the view.
  */
 #define KOD_DYNASTY_VIEW_HEIRS 10
@@ -188,6 +193,11 @@ typedef struct KodBudget KodBudget;
  * Opaque constitution registry handle.
  */
 typedef struct KodConstitution KodConstitution;
+
+/**
+ * Opaque handle of the culture registry.
+ */
+typedef struct KodCulture KodCulture;
 
 /**
  * Opaque currency registry handle. A handle is not thread-safe: one thread
@@ -492,6 +502,24 @@ typedef struct KodConstitutionChange {
    */
   size_t body_len;
 } KodConstitutionChange;
+
+/**
+ * A share of a region's census.
+ */
+typedef struct KodCultureShare {
+  /**
+   * 0 culture, 1 language, 2 religion.
+   */
+  uint8_t kind;
+  /**
+   * Id of the culture, language or religion.
+   */
+  uint32_t id;
+  /**
+   * Per mille of the people.
+   */
+  uint16_t permille;
+} KodCultureShare;
 
 /**
  * One denomination passed to `kod_currency_define`. Kind 0 is a coin,
@@ -1929,6 +1957,281 @@ enum KodStatus kod_constitution_load(uint32_t abi_version,
                                      const uint8_t *data,
                                      size_t len,
                                      struct KodConstitution **out);
+
+/**
+ * Creates an empty registry starting in `year`.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_culture_create(uint32_t abi_version, int32_t year, struct KodCulture **out);
+
+/**
+ * Creates a registry with the fictional example state in `year`.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_culture_create_fixture(uint32_t abi_version,
+                                          int32_t year,
+                                          struct KodCulture **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_culture_destroy(struct KodCulture *h);
+
+/**
+ * Switches realism (0) and sandbox (1).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_culture_set_mode(struct KodCulture *h, uint8_t mode, uint32_t *out_code);
+
+/**
+ * Defines a culture, a language or a religion (`kind`); `out_id` receives
+ * its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_culture_define(struct KodCulture *h,
+                                  uint8_t kind,
+                                  const uint8_t *name,
+                                  size_t name_len,
+                                  uint32_t *out_code,
+                                  uint32_t *out_id);
+
+/**
+ * Adds a tradition to a culture.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; `out_code` null or valid.
+ */
+enum KodStatus kod_culture_add_tradition(struct KodCulture *h,
+                                         uint32_t culture,
+                                         const uint8_t *name,
+                                         size_t name_len,
+                                         uint32_t *out_code);
+
+/**
+ * Renames a culture, language or religion.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; `out_code` null or valid.
+ */
+enum KodStatus kod_culture_rename(struct KodCulture *h,
+                                  uint8_t kind,
+                                  uint32_t id,
+                                  const uint8_t *name,
+                                  size_t name_len,
+                                  uint32_t *out_code);
+
+/**
+ * Adds a region with its census; `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; `shares` valid for
+ * `shares_len`; outputs null or valid.
+ */
+enum KodStatus kod_culture_add_region(struct KodCulture *h,
+                                      const uint8_t *name,
+                                      size_t name_len,
+                                      uint64_t people,
+                                      const struct KodCultureShare *shares,
+                                      size_t shares_len,
+                                      uint32_t *out_code,
+                                      uint32_t *out_id);
+
+/**
+ * Changes the people of a region (its shares stay).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_culture_set_people(struct KodCulture *h,
+                                      uint32_t region,
+                                      uint64_t people,
+                                      uint32_t *out_code);
+
+/**
+ * Starts a process (`from` 0 for an acquisition, `to` 0 for a conversion to
+ * no religion); `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; outputs null or valid.
+ */
+enum KodStatus kod_culture_start_process(struct KodCulture *h,
+                                         uint32_t region,
+                                         uint8_t kind,
+                                         uint32_t from,
+                                         uint32_t to,
+                                         uint16_t rate,
+                                         uint32_t *out_code,
+                                         uint32_t *out_id);
+
+/**
+ * Changes the base rate of an active process.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_culture_set_rate(struct KodCulture *h,
+                                    uint32_t process,
+                                    uint16_t rate,
+                                    uint32_t *out_code);
+
+/**
+ * Stops an active process.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_culture_stop_process(struct KodCulture *h, uint32_t process, uint32_t *out_code);
+
+/**
+ * Founds an institution serving culture, language or religion `of` (by
+ * `kind`); `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_culture_found_institution(struct KodCulture *h,
+                                             const uint8_t *name,
+                                             size_t name_len,
+                                             uint8_t kind,
+                                             uint32_t region,
+                                             uint32_t of,
+                                             uint64_t members,
+                                             uint32_t *out_code,
+                                             uint32_t *out_id);
+
+/**
+ * Changes the members of an open institution.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_culture_set_members(struct KodCulture *h,
+                                       uint32_t institution,
+                                       uint64_t members,
+                                       uint32_t *out_code);
+
+/**
+ * Closes an open institution.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_culture_close_institution(struct KodCulture *h,
+                                             uint32_t institution,
+                                             uint32_t *out_code);
+
+/**
+ * Adds a holiday of a culture (`of_kind` 0) or religion (2), or a state
+ * holiday (`of_kind` 255); `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_culture_add_holiday(struct KodCulture *h,
+                                       const uint8_t *name,
+                                       size_t name_len,
+                                       uint8_t month,
+                                       uint8_t day,
+                                       uint8_t of_kind,
+                                       uint32_t of_id,
+                                       uint32_t *out_code,
+                                       uint32_t *out_id);
+
+/**
+ * Removes a holiday.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_culture_remove_holiday(struct KodCulture *h,
+                                          uint32_t holiday,
+                                          uint32_t *out_code);
+
+/**
+ * Sets religious freedom (0 free, 1 tolerated, 2 state church, 3 suppressed).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_culture_set_freedom(struct KodCulture *h, uint8_t freedom, uint32_t *out_code);
+
+/**
+ * Sets the state religion (0: none).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_culture_set_state_religion(struct KodCulture *h,
+                                              uint32_t religion,
+                                              uint32_t *out_code);
+
+/**
+ * Makes a language official (`official` 1) or not (0).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_culture_set_official(struct KodCulture *h,
+                                        uint32_t language,
+                                        uint8_t official,
+                                        uint32_t *out_code);
+
+/**
+ * Moves to a later year without simulating the years between.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_culture_sync_year(struct KodCulture *h, int32_t year, uint32_t *out_code);
+
+/**
+ * Simulates one year: every active process moves shares and writes a step.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_culture_advance_year(struct KodCulture *h, uint64_t seed, uint32_t *out_code);
+
+/**
+ * Copies the JSON view (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_culture_view_json(struct KodCulture *h,
+                                     uint8_t *buf,
+                                     size_t cap,
+                                     size_t *out_len);
+
+/**
+ * Writes the state (schema `kod.culture` 1, checksummed save file).
+ *
+ * # Safety
+ * As [`kod_culture_view_json`].
+ */
+enum KodStatus kod_culture_save(struct KodCulture *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a state written by `kod_culture_save` (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_culture_load(uint32_t abi_version,
+                                const uint8_t *data,
+                                size_t len,
+                                struct KodCulture **out);
 
 /**
  * Returns the reason for the last currency operation on the calling thread.

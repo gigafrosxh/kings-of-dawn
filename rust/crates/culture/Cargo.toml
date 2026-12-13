@@ -1,0 +1,10 @@
+[package]
+name = "kod-culture"
+version = "0.1.0"
+description = "F-20 culture, religion and language: freely defined cultures, languages, religions, traditions, institutions and holidays; affiliation shares per region with multiple membership, changed only by traceable processes (assimilation, language acquisition and shift, conversion), religious freedom and official languages."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }

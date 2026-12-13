@@ -27,6 +27,7 @@
 #include "KodDynastyRegistry.h"
 #include "KodElectionsRegistry.h"
 #include "KodJusticeRegistry.h"
+#include "KodCultureRegistry.h"
 #include "KodUxRegistry.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -83,7 +84,7 @@ namespace
 				TEXT("KodAdministrationCheck"), TEXT("KodLegislationCheck"), TEXT("KodBudgetCheck"),
 				TEXT("KodPopulationCheck"), TEXT("KodMarketCheck"), TEXT("KodSettlementCheck"),
 				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck"), TEXT("KodNetworkCheck"),
-				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck"), TEXT("KodDynastyCheck"), TEXT("KodElectionsCheck"), TEXT("KodJusticeCheck")
+				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck"), TEXT("KodDynastyCheck"), TEXT("KodElectionsCheck"), TEXT("KodJusticeCheck"), TEXT("KodCultureCheck")
 			};
 			for (const TCHAR* Name : Names)
 			{
@@ -1449,6 +1450,51 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		}
 		Checks.Record(TEXT("KodJusticeCheck"), bOk);
 	}
+	// F-20 (#30): cultures, languages and religions; the example state starts in the game
+	// year, simulates one year per game year and travels with the game save.
+	if (!ViewModel->AttachCulture(MakeShared<FKodCultureRegistry>()))
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("Culture registry could not be created: %s"), *FKodSimulationHandle::LastError());
+	}
+	if (Checks.IsRequested(TEXT("KodCultureCheck")))
+	{
+		// Packaged-game check of F-20: the game's culture state with multiple membership,
+		// realism limit, a traced process, religious freedom and a save round trip on a probe.
+		const FKodCultureRegistry* Live = ViewModel->GetCultureRegistry();
+		const FKodCultureView V = Live ? Live->View() : FKodCultureView();
+		const FKodCultureRegion* Capital = V.Regions.Num() > 0 ? &V.Regions[0] : nullptr;
+		bool bOk = PackageStep(TEXT("KodCultureCheck"), TEXT("culture state"), Live && V.Error.IsEmpty() && V.Errors == 0 && V.Cultures.Num() == 3
+			&& V.Languages.Num() == 3 && V.Religions.Num() == 3 && V.Regions.Num() == 4 && V.People == 6760000 && V.StepCount >= 4 && V.ActiveProcesses() == 4);
+		bOk = bOk && PackageStep(TEXT("KodCultureCheck"), TEXT("multiple membership"), Capital && Capital->Sum(FKodCultureRegistry::Culture) > 1000
+			&& Capital->Sum(FKodCultureRegistry::Language) > 1000 && Capital->Sum(FKodCultureRegistry::Religion) <= 1000);
+		FKodCultureRegistry Probe;
+		bOk = bOk && PackageStep(TEXT("KodCultureCheck"), TEXT("create"), Probe.Create(1936));
+		bOk = bOk && PackageStep(TEXT("KodCultureCheck"), TEXT("realism"), Probe.StartProcess(4, FKodCultureRegistry::Assimilation, 3, 1, 60) == 0, Probe.GetMessage());
+		const uint32 Culture = Probe.Define(FKodCultureRegistry::Culture, TEXT("Insulanisch"));
+		const uint32 Process = Culture != 0 ? Probe.StartProcess(4, FKodCultureRegistry::Assimilation, 3, Culture, 40) : 0;
+		bOk = bOk && PackageStep(TEXT("KodCultureCheck"), TEXT("process"), Process != 0 && Probe.View().FindRegion(4)->Share(FKodCultureRegistry::Culture, Culture) == 0,
+			Probe.GetMessage());
+		bOk = bOk && PackageStep(TEXT("KodCultureCheck"), TEXT("freedom"), Probe.SetFreedom(FKodCultureRegistry::Suppressed)
+			&& Probe.StartProcess(1, FKodCultureRegistry::Conversion, 1, 2, 5) == 0 && Probe.SetFreedom(FKodCultureRegistry::Tolerated), Probe.GetMessage());
+		TArray<uint8> Bytes;
+		bOk = bOk && PackageStep(TEXT("KodCultureCheck"), TEXT("save"), Probe.SaveState(Bytes));
+		bOk = bOk && PackageStep(TEXT("KodCultureCheck"), TEXT("year"), Probe.SyncToYear(1937) && Probe.View().Year == 1937
+			&& Probe.View().FindRegion(4)->Share(FKodCultureRegistry::Culture, Culture) > 0 && Probe.View().StepCount == 9, Probe.GetMessage());
+		TFunction<void()> Restore = bOk ? Probe.PrepareRestore(&Bytes) : TFunction<void()>();
+		bOk = bOk && PackageStep(TEXT("KodCultureCheck"), TEXT("load"), static_cast<bool>(Restore));
+		if (bOk)
+		{
+			Restore();
+			const FKodCultureView Back = Probe.View();
+			bOk = PackageStep(TEXT("KodCultureCheck"), TEXT("loaded state"), Back.Year == 1936 && Back.Cultures.Num() == 4 && Back.StepCount == 4 && Back.Errors == 0);
+		}
+		if (bOk)
+		{
+			UE_LOG(LogKodSimulation, Display, TEXT("KodCultureCheck: %d regions, %d processes, %d steps in %d, multiple membership, save/load"),
+				V.Regions.Num(), V.ActiveProcesses(), V.StepCount, V.Year);
+		}
+		Checks.Record(TEXT("KodCultureCheck"), bOk);
+	}
 	// F-42 (#52): the player's preferences, shortcuts, tutorial and notifications
 	// (Saved/KingsOfDawn/settings.kodux), applied before the first frame.
 	{
@@ -1583,6 +1629,20 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 			Panel->OpenJusticeRemedies();
 			Panel->ChallengeJusticeRule();
 		}
+	}
+	if (Checks.IsRequested(TEXT("KodCultureCheck")))
+	{
+		Panel->SetCultureOpen(true);
+		// -KodCultureTab=1 shows the religions, 2 the languages; -KodCultureEdit "Sprache bearbeiten";
+		// -KodCultureHolidays the holidays.
+		int32 Tab = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("KodCultureTab="), Tab);
+		Panel->SetCultureTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
+		if (FParse::Param(FCommandLine::Get(), TEXT("KodCultureEdit")))
+		{
+			Panel->EditCultureLanguage();
+		}
+		Panel->SetCultureHolidays(FParse::Param(FCommandLine::Get(), TEXT("KodCultureHolidays")));
 	}
 	if (Checks.IsRequested(TEXT("KodConstitutionCheck")))
 	{
