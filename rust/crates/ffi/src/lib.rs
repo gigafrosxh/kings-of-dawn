@@ -41,6 +41,7 @@ pub mod opinion;
 pub mod person;
 pub mod polity;
 pub mod population;
+pub mod research;
 pub mod scenario;
 pub mod settlement;
 pub mod stats;

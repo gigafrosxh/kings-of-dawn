@@ -127,6 +127,7 @@ dependencies = [
  "kod-person",
  "kod-polity",
  "kod-population",
+ "kod-research",
  "kod-scenario",
  "kod-settlement",
  "kod-stats",
