@@ -715,3 +715,46 @@ fn validation_and_save() {
         EnvironmentAnswer::Check(Vec::new())
     );
 }
+
+#[test]
+fn fixture_deposits_match_the_epoch() {
+    let by_name = |s: &EnvironmentState, name: &str| {
+        s.deposits
+            .values()
+            .find(|d| d.name == name)
+            .expect("fixture deposit")
+            .clone()
+    };
+    // In 1830 the copper mine is far from exhausted and the coal field
+    // still holds what was mined until 1935.
+    let early = seed_fixture_at(1830);
+    let late = seed_fixture_at(1936);
+    let copper = by_name(&early, "Kupfergrube Alt");
+    assert!(copper.reserve > 1_000, "{}", copper.reserve);
+    assert!(
+        by_name(&early, "Kohlerevier Nord").reserve
+            > by_name(&late, "Kohlerevier Nord").reserve + 200_000
+    );
+    // Oil is not mined before 1859, so its reserve is the same as in 1859.
+    assert_eq!(
+        by_name(&early, "Ölfeld Ost").reserve,
+        by_name(&seed_fixture_at(1859), "Ölfeld Ost").reserve
+    );
+    // Extraction grows with industrialisation, and so do the emissions.
+    assert!(
+        by_name(&early, "Kohlerevier Nord").extraction
+            < by_name(&late, "Kohlerevier Nord").extraction
+    );
+    assert!(early.indicators().emissions * 2 < late.indicators().emissions);
+    // After 1935 the deposits have lost their extraction, never all of it.
+    let later = seed_fixture_at(1960);
+    assert!(
+        by_name(&later, "Kohlerevier Nord").reserve < by_name(&late, "Kohlerevier Nord").reserve
+    );
+    assert!(
+        later
+            .deposits
+            .values()
+            .all(|d| d.reserve > 0 || d.exhausted.is_some())
+    );
+}

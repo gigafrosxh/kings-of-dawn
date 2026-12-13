@@ -1975,11 +1975,32 @@ pub fn fixture_seed(year: Year) -> u64 {
     0x0E25_C11A ^ (year as i64 as u64)
 }
 
+/// Year whose deposit reserves the fixture lists.
+const FIXTURE_RESERVES_AT: Year = 1935;
+
+/// Extraction of a fixture deposit in `year`, kt: nothing before the
+/// resource's epoch, a tenth before 1750, then rising to the 1935 value.
+fn fixture_extraction(kind: ResourceKind, at_1935: u64, year: Year) -> u64 {
+    if year < kind.since() {
+        return 0;
+    }
+    if year >= FIXTURE_RESERVES_AT {
+        return at_1935;
+    }
+    let base = (at_1935 / 10).max(1);
+    let from = kind.since().max(1750);
+    if year < from {
+        return base;
+    }
+    base + (at_1935 - base) * (year - from) as u64 / (FIXTURE_RESERVES_AT - from) as u64
+}
+
 /// Fictional example state in `year` (numbers are invented, not historical):
 /// four regions with fields, forests and water reserves, crop rotation and
 /// fertiliser where the epoch allows them, logging, a protected mountain
 /// forest and five deposits (one copper mine nearly exhausted). The year
-/// before `year` is simulated once.
+/// before `year` is simulated once. Deposits hold their 1935 reserves plus
+/// what was mined since (earlier) or minus it (later).
 pub fn seed_fixture_at(year: Year) -> EnvironmentState {
     let start = year.saturating_sub(1).max(*YEAR_RANGE.start());
     let mut s = EnvironmentState::new(start);
@@ -2139,11 +2160,21 @@ pub fn seed_fixture_at(year: Year) -> EnvironmentState {
         (4, "Gasfeld Ost", ResourceKind::Gas, 4_000, 150),
     ];
     for (region, name, kind, reserve, extraction) in deposits {
-        let extraction = if s.year >= kind.since() {
-            extraction
+        // The fixture lists the reserves and extraction of 1935. Earlier the
+        // extraction was smaller (it grows from a tenth with industrialisation
+        // from 1750) and the deposit still holds what was mined until 1935;
+        // later it has lost a year's extraction per year (never below one).
+        let reserve = if start <= FIXTURE_RESERVES_AT {
+            reserve
+                + (start..FIXTURE_RESERVES_AT)
+                    .map(|y| fixture_extraction(kind, extraction, y))
+                    .sum::<u64>()
         } else {
-            0
+            reserve
+                .saturating_sub(extraction * (start - FIXTURE_RESERVES_AT) as u64)
+                .max(extraction)
         };
+        let extraction = fixture_extraction(kind, extraction, s.year);
         run(
             &mut s,
             EnvironmentCommand::AddDeposit {
