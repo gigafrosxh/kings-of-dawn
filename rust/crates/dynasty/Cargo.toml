@@ -1,0 +1,10 @@
+[package]
+name = "kod-dynasty"
+version = "0.1.0"
+description = "F-09 dynasties, succession and biographies: family trees, marriages, titles, succession laws, regency, abdication, succession crises, ageing and death."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
