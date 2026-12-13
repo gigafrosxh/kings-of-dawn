@@ -257,6 +257,15 @@ bool FKodOpinionGameTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("state in the new year"), V.Year, 1900);
 	TestEqual(TEXT("free press again"), V.Freedom, static_cast<uint8>(FKodOpinionRegistry::Free));
 	TestEqual(TEXT("newspapers only"), V.Outlets.Num(), 3);
+	TestEqual(TEXT("unions from"), V.UnionsSince, 1824);
+	TestTrue(TEXT("unions in 1900"), V.Unions > 0);
+	// Antiquity: no unions, no strike risk, workers not unionised.
+	TestTrue(TEXT("new game 476"), F.Game->NewGame(true, 0, 476, 1, 1, false));
+	V = O.View();
+	TestEqual(TEXT("no unions in 476"), V.Unions, 0);
+	TestEqual(TEXT("no strike risk in 476"), V.StrikeRisk, 0);
+	TestFalse(TEXT("workers cannot strike in 476"), V.Groups.ContainsByPredicate([](const FKodOpinionGroup& G) { return G.bStrike; }));
+	TestTrue(TEXT("no strikes in 476"), !V.Protests.ContainsByPredicate([](const FKodOpinionProtest& P) { return P.Kind == FKodOpinionRegistry::Strike; }));
 	return true;
 }
 

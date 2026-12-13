@@ -630,3 +630,39 @@ fn save_round_trip() {
         OpinionAnswer::Check(Vec::new())
     );
 }
+
+#[test]
+fn no_unions_or_strikes_before_their_time() {
+    // Realism before UNIONS_SINCE: discontented organised workers demonstrate
+    // but never strike, and there are no unions and no strike risk.
+    let mut s = state(
+        [100, 100, 150, 500, 500, 500],
+        &[("Arbeiter", GroupKind::Workers, 400, 400)],
+    );
+    s.year = 1700;
+    assert!(!s.may_strike(GroupKind::Workers));
+    let i = s.indicators();
+    assert_eq!((i.unions, i.strike_risk), (0, 0), "{i:?}");
+    let organisation = s.groups[&GroupId(1)].organisation;
+    advance(&mut s, 40, 7);
+    assert!(s.year < UNIONS_SINCE);
+    assert!(!s.protests.is_empty(), "discontent still leads to protests");
+    assert!(
+        s.protests
+            .values()
+            .all(|p| p.kind == ProtestKind::Demonstration)
+    );
+    assert!(s.groups[&GroupId(1)].organisation <= organisation);
+    // From UNIONS_SINCE the same workers may organise and strike.
+    s.year = UNIONS_SINCE;
+    assert!(s.may_strike(GroupKind::Workers));
+    assert!(s.indicators().unions > 0);
+    // The sandbox ignores the threshold.
+    s.year = 1700;
+    sandbox(&mut s);
+    assert!(s.may_strike(GroupKind::Workers));
+    // The example state of antiquity has no unions.
+    let old = seed_fixture_at(476);
+    assert_eq!(old.indicators().unions, 0);
+    assert_eq!(old.indicators().strike_risk, 0);
+}
