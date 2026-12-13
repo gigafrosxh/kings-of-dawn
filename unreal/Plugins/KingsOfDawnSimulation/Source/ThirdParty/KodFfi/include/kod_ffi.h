@@ -3239,6 +3239,94 @@ enum KodStatus kod_environment_set_crop(struct KodEnvironment *h,
                                         uint32_t *out_code);
 
 /**
+ * Sets the irrigated share of the fields (‰).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_irrigation(struct KodEnvironment *h,
+                                              uint32_t region,
+                                              uint16_t value,
+                                              uint32_t *out_code);
+
+/**
+ * Sets the fertiliser level (‰; realism from 1913).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_fertiliser(struct KodEnvironment *h,
+                                              uint32_t region,
+                                              uint16_t value,
+                                              uint32_t *out_code);
+
+/**
+ * Sets the protected share of the forest (‰; logging is cut to the rest).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_protected(struct KodEnvironment *h,
+                                             uint32_t region,
+                                             uint16_t value,
+                                             uint32_t *out_code);
+
+/**
+ * Practises crop rotation (1) or not (0; realism from 1730).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_rotation(struct KodEnvironment *h,
+                                            uint32_t region,
+                                            uint8_t on,
+                                            uint32_t *out_code);
+
+/**
+ * Fits (1) or removes (0) emission filters (realism from 1960).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_filters(struct KodEnvironment *h,
+                                           uint32_t region,
+                                           uint8_t on,
+                                           uint32_t *out_code);
+
+/**
+ * Sets the logging per year (hectares, at most the unprotected forest).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_logging(struct KodEnvironment *h,
+                                           uint32_t region,
+                                           uint64_t value,
+                                           uint32_t *out_code);
+
+/**
+ * Sets the planting per year (hectares).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_set_planting(struct KodEnvironment *h,
+                                            uint32_t region,
+                                            uint64_t value,
+                                            uint32_t *out_code);
+
+/**
+ * Builds a reservoir of `value` thousand m³ (realism from 1900).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_environment_build_reservoir(struct KodEnvironment *h,
+                                               uint32_t region,
+                                               uint64_t value,
+                                               uint32_t *out_code);
+
+/**
  * Adds a deposit of resource `kind` (0..=4) with `reserve` kt and
  * `extraction` kt per year; `out_id` receives its id.
  *

@@ -32,6 +32,7 @@ class FKodJusticeRegistry;
 class FKodCultureRegistry;
 class FKodWelfareRegistry;
 class FKodOpinionRegistry;
+class FKodEnvironmentRegistry;
 struct FKodSettlementSeed;
 
 /** Which territory layer the map colours. */
@@ -261,6 +262,13 @@ public:
 	void SyncOpinion();
 	/** Sets the opinion state and ties it to the game: example state in the game year, save module "opinion", a simulated year per game year, restart on a new game. Needs the game registry. */
 	bool AttachOpinion(TSharedPtr<FKodOpinionRegistry> Registry);
+	/** F-25 environment, climate and agriculture (#35). */
+	void SetEnvironmentRegistry(TSharedPtr<FKodEnvironmentRegistry> Registry);
+	FKodEnvironmentRegistry* GetEnvironmentRegistry() const { return EnvironmentRegistry.Get(); }
+	/** Moves the environment to the game year (one simulated year per game year). */
+	void SyncEnvironment();
+	/** Sets the environment and ties it to the game: example state in the game year, save module "environment", a simulated year per game year, restart on a new game. Needs the game registry. */
+	bool AttachEnvironment(TSharedPtr<FKodEnvironmentRegistry> Registry);
 	/** Settlements to found for a polity: its population regions, else its provinces. */
 	TArray<FKodSettlementSeed> SettlementSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
@@ -405,6 +413,8 @@ private:
 	FDelegateHandle WelfareChangedHandle;
 	TSharedPtr<FKodOpinionRegistry> OpinionRegistry;
 	FDelegateHandle OpinionChangedHandle;
+	TSharedPtr<FKodEnvironmentRegistry> EnvironmentRegistry;
+	FDelegateHandle EnvironmentChangedHandle;
 	/** Renders without the F-42 colour mode. */
 	void RenderMapRaw(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const;
 	bool RenderDetailRaw(const FKodAtlasWindow& Window, TArray<FColor>& OutPixels) const;

@@ -290,121 +290,157 @@ pub unsafe extern "C" fn kod_environment_set_crop(
     unsafe { submit(h, c, out_code) }
 }
 
-macro_rules! region_permille {
-    ($(#[$m:meta])* $fname:ident, $variant:ident, $field:ident) => {
-        $(#[$m])*
-        ///
-        /// # Safety
-        /// `h` live handle; `out_code` null or valid.
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $fname(
-            h: *mut KodEnvironment,
-            region: u32,
-            value: u16,
-            out_code: *mut u32,
-        ) -> KodStatus {
-            let c = EnvironmentCommand::$variant {
-                region: RegionId(region),
-                $field: value,
-            };
-            // SAFETY: forwarded.
-            unsafe { submit(h, c, out_code) }
-        }
+/// Sets the irrigated share of the fields (‰).
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_environment_set_irrigation(
+    h: *mut KodEnvironment,
+    region: u32,
+    value: u16,
+    out_code: *mut u32,
+) -> KodStatus {
+    let c = EnvironmentCommand::SetIrrigation {
+        region: RegionId(region),
+        share: value,
     };
+    // SAFETY: forwarded.
+    unsafe { submit(h, c, out_code) }
 }
 
-macro_rules! region_flag {
-    ($(#[$m:meta])* $fname:ident, $variant:ident) => {
-        $(#[$m])*
-        ///
-        /// # Safety
-        /// `h` live handle; `out_code` null or valid.
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $fname(
-            h: *mut KodEnvironment,
-            region: u32,
-            on: u8,
-            out_code: *mut u32,
-        ) -> KodStatus {
-            let c = EnvironmentCommand::$variant {
-                region: RegionId(region),
-                on: on != 0,
-            };
-            // SAFETY: forwarded.
-            unsafe { submit(h, c, out_code) }
-        }
+/// Sets the fertiliser level (‰; realism from 1913).
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_environment_set_fertiliser(
+    h: *mut KodEnvironment,
+    region: u32,
+    value: u16,
+    out_code: *mut u32,
+) -> KodStatus {
+    let c = EnvironmentCommand::SetFertiliser {
+        region: RegionId(region),
+        level: value,
     };
+    // SAFETY: forwarded.
+    unsafe { submit(h, c, out_code) }
 }
 
-macro_rules! region_amount {
-    ($(#[$m:meta])* $fname:ident, $variant:ident, $field:ident) => {
-        $(#[$m])*
-        ///
-        /// # Safety
-        /// `h` live handle; `out_code` null or valid.
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $fname(
-            h: *mut KodEnvironment,
-            region: u32,
-            value: u64,
-            out_code: *mut u32,
-        ) -> KodStatus {
-            let c = EnvironmentCommand::$variant {
-                region: RegionId(region),
-                $field: value,
-            };
-            // SAFETY: forwarded.
-            unsafe { submit(h, c, out_code) }
-        }
+/// Sets the protected share of the forest (‰; logging is cut to the rest).
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_environment_set_protected(
+    h: *mut KodEnvironment,
+    region: u32,
+    value: u16,
+    out_code: *mut u32,
+) -> KodStatus {
+    let c = EnvironmentCommand::SetProtected {
+        region: RegionId(region),
+        share: value,
     };
+    // SAFETY: forwarded.
+    unsafe { submit(h, c, out_code) }
 }
 
-region_permille!(
-    /// Sets the irrigated share of the fields (‰).
-    kod_environment_set_irrigation,
-    SetIrrigation,
-    share
-);
-region_permille!(
-    /// Sets the fertiliser level (‰; realism from 1913).
-    kod_environment_set_fertiliser,
-    SetFertiliser,
-    level
-);
-region_permille!(
-    /// Sets the protected share of the forest (‰; logging is cut to the rest).
-    kod_environment_set_protected,
-    SetProtected,
-    share
-);
-region_flag!(
-    /// Practises crop rotation (1) or not (0; realism from 1730).
-    kod_environment_set_rotation,
-    SetRotation
-);
-region_flag!(
-    /// Fits (1) or removes (0) emission filters (realism from 1960).
-    kod_environment_set_filters,
-    SetFilters
-);
-region_amount!(
-    /// Sets the logging per year (hectares, at most the unprotected forest).
-    kod_environment_set_logging,
-    SetLogging,
-    hectares
-);
-region_amount!(
-    /// Sets the planting per year (hectares).
-    kod_environment_set_planting,
-    SetPlanting,
-    hectares
-);
-region_amount!(
-    /// Builds a reservoir of `value` thousand m³ (realism from 1900).
-    kod_environment_build_reservoir,
-    BuildReservoir,
-    capacity
-);
+/// Practises crop rotation (1) or not (0; realism from 1730).
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_environment_set_rotation(
+    h: *mut KodEnvironment,
+    region: u32,
+    on: u8,
+    out_code: *mut u32,
+) -> KodStatus {
+    let c = EnvironmentCommand::SetRotation {
+        region: RegionId(region),
+        on: on != 0,
+    };
+    // SAFETY: forwarded.
+    unsafe { submit(h, c, out_code) }
+}
+
+/// Fits (1) or removes (0) emission filters (realism from 1960).
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_environment_set_filters(
+    h: *mut KodEnvironment,
+    region: u32,
+    on: u8,
+    out_code: *mut u32,
+) -> KodStatus {
+    let c = EnvironmentCommand::SetFilters {
+        region: RegionId(region),
+        on: on != 0,
+    };
+    // SAFETY: forwarded.
+    unsafe { submit(h, c, out_code) }
+}
+
+/// Sets the logging per year (hectares, at most the unprotected forest).
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_environment_set_logging(
+    h: *mut KodEnvironment,
+    region: u32,
+    value: u64,
+    out_code: *mut u32,
+) -> KodStatus {
+    let c = EnvironmentCommand::SetLogging {
+        region: RegionId(region),
+        hectares: value,
+    };
+    // SAFETY: forwarded.
+    unsafe { submit(h, c, out_code) }
+}
+
+/// Sets the planting per year (hectares).
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_environment_set_planting(
+    h: *mut KodEnvironment,
+    region: u32,
+    value: u64,
+    out_code: *mut u32,
+) -> KodStatus {
+    let c = EnvironmentCommand::SetPlanting {
+        region: RegionId(region),
+        hectares: value,
+    };
+    // SAFETY: forwarded.
+    unsafe { submit(h, c, out_code) }
+}
+
+/// Builds a reservoir of `value` thousand m³ (realism from 1900).
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_environment_build_reservoir(
+    h: *mut KodEnvironment,
+    region: u32,
+    value: u64,
+    out_code: *mut u32,
+) -> KodStatus {
+    let c = EnvironmentCommand::BuildReservoir {
+        region: RegionId(region),
+        capacity: value,
+    };
+    // SAFETY: forwarded.
+    unsafe { submit(h, c, out_code) }
+}
 
 /// Adds a deposit of resource `kind` (0..=4) with `reserve` kt and
 /// `extraction` kt per year; `out_id` receives its id.

@@ -413,6 +413,42 @@ public:
 	bool TriggerOpinionEvent(uint8 Kind);
 	/** Details (mockup): Zufriedenheit, Gewerkschaften, Unternehmer, Streikrisiko, Pressefreiheit. */
 	TArray<TPair<FText, FText>> GetOpinionDetails() const;
+	/** F-25 (#35): environment and agriculture panel (mockup f25); tabs 0 Ernte, 1 Klima, 2 Ressourcen. */
+	void SetEnvironmentOpen(bool bOpen);
+	bool IsEnvironmentOpen() const { return bEnvironment; }
+	void SetEnvironmentTab(uint8 Tab);
+	uint8 GetEnvironmentTab() const { return EnvironmentTab; }
+	/** Selected region (first region if none). */
+	uint32 GetEnvironmentRegion() const;
+	void SelectEnvironmentRegion(uint32 Region);
+	void CycleEnvironmentRegion();
+	/** "Maßnahmen planen": the measures of the selected region. */
+	void SetEnvironmentPlanOpen(bool bOpen);
+	bool IsEnvironmentPlanOpen() const { return bEnvironmentPlan; }
+	/** "Landwirtschaft": crop rotation, else more fertiliser (epoch permitting). */
+	bool RunEnvironmentAgriculture();
+	/** "Wasser": irrigate 10 % more of the fields. */
+	bool RunEnvironmentWater();
+	/** "Klima": emission filters (from 1960 in realism). */
+	bool RunEnvironmentClimate();
+	/** "Wald": protect 10 % more forest and plant 1 000 ha a year more. */
+	bool RunEnvironmentForest();
+	bool StepEnvironmentIrrigation(int32 Sign);
+	bool StepEnvironmentFertiliser(int32 Sign);
+	bool StepEnvironmentLogging(int32 Sign);
+	bool StepEnvironmentProtected(int32 Sign);
+	bool ToggleEnvironmentRotation();
+	bool ToggleEnvironmentFilters();
+	bool BuildEnvironmentReservoir();
+	bool StepEnvironmentExtraction(uint32 Deposit, int32 Sign);
+	/** F-16: the monthly harvest supply goes to the first market of the active state; returns the grain (0: none). */
+	int64 DeliverEnvironmentHarvest();
+	/** Sandbox: a disaster in the selected region; returns its id (0: rejected). */
+	uint32 TriggerEnvironmentDisaster(uint8 Kind);
+	/** Details (mockup): Ernteprognose, Bodenfeuchte, Wasserreserve, Dürregefahr, Emissionen. */
+	TArray<TPair<FText, FText>> GetEnvironmentDetails() const;
+	/** The twelve months of the chart of the current tab (forecast, temperature or water). */
+	TArray<double> GetEnvironmentChart() const;
 	/** Runs a shortcut action (kod-ux tags). */
 	void RunAction(uint8 Action);
 	/** The next key press is bound to `Action` (255 = cancel). */
@@ -581,6 +617,12 @@ private:
 	TSharedRef<SWidget> BuildCulturePanel();
 	TSharedRef<SWidget> BuildWelfarePanel();
 	TSharedRef<SWidget> BuildOpinionPanel();
+	TSharedRef<SWidget> BuildEnvironmentPanel();
+	bool bEnvironment = false;
+	uint8 EnvironmentTab = 0;
+	uint32 EnvironmentRegion = 0;
+	bool bEnvironmentPlan = false;
+	FText EnvironmentNote;
 	bool bOpinion = false;
 	uint8 OpinionTab = 0;
 	uint32 OpinionGroup = 0;

@@ -53,7 +53,7 @@ void SKodAtlasPanel::CloseAllPanels()
 {
 	bGamePanel = bAiPanel = bDiplomacy = bNetwork = bCurrency = bFirm = bSettlement = bMarket = false;
 	bPersonEditor = bConstitution = bAdministration = bLegislation = bBudget = bPopulation = false;
-	bSettings = bNotes = bSearch = bStats = bDynasty = bElections = bJustice = bCulture = bWelfare = bOpinion = false;
+	bSettings = bNotes = bSearch = bStats = bDynasty = bElections = bJustice = bCulture = bWelfare = bOpinion = bEnvironment = false;
 	CaptureAction = 255;
 }
 
@@ -573,6 +573,10 @@ TArray<SKodAtlasPanel::FKodCommand> SKodAtlasPanel::SearchCommands() const
 	if (ViewModel->GetOpinionRegistry())
 	{
 		All.Add({LOCTEXT("UxCmdOpinion", "Öffentliche Meinung"), FText::GetEmpty(), [Self]() { Self->SetOpinionOpen(true); }});
+	}
+	if (ViewModel->GetEnvironmentRegistry())
+	{
+		All.Add({LOCTEXT("UxCmdEnvironment", "Umwelt & Landwirtschaft"), FText::GetEmpty(), [Self]() { Self->SetEnvironmentOpen(true); }});
 	}
 	if (ViewModel->GetGameRegistry() && ViewModel->GetGameRegistry()->IsValid())
 	{
