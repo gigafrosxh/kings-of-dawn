@@ -24,6 +24,7 @@
 #include "KodStatsRegistry.h"
 #include "KodDynastyRegistry.h"
 #include "KodElectionsRegistry.h"
+#include "KodJusticeRegistry.h"
 #include "KodUxRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -272,6 +273,10 @@ bool FKodAtlasViewModel::HasEconomyData() const
 
 FKodAtlasViewModel::~FKodAtlasViewModel()
 {
+	if (JusticeRegistry)
+	{
+		JusticeRegistry->OnChanged().Remove(JusticeChangedHandle);
+	}
 	if (ElectionsRegistry)
 	{
 		ElectionsRegistry->OnChanged().Remove(ElectionsChangedHandle);
@@ -580,6 +585,45 @@ bool FKodAtlasViewModel::AttachElections(TSharedPtr<FKodElectionsRegistry> Regis
 		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
 	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
 	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncElections);
+	return true;
+}
+
+void FKodAtlasViewModel::SetJusticeRegistry(TSharedPtr<FKodJusticeRegistry> Registry)
+{
+	if (JusticeRegistry)
+	{
+		JusticeRegistry->OnChanged().Remove(JusticeChangedHandle);
+	}
+	JusticeRegistry = MoveTemp(Registry);
+	if (JusticeRegistry)
+	{
+		JusticeChangedHandle = JusticeRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SyncJustice()
+{
+	FKodJusticeRegistry* Justice = JusticeRegistry.Get();
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (Justice && Game && Game->IsValid())
+	{
+		Justice->SyncToYear(Game->View().Year);
+	}
+}
+
+bool FKodAtlasViewModel::AttachJustice(TSharedPtr<FKodJusticeRegistry> Registry)
+{
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (!Registry || !Game || !Registry->Create(Game->IsValid() ? Game->View().Year : 1936))
+	{
+		return false;
+	}
+	SetJusticeRegistry(Registry);
+	Game->AddSaveModule({TEXT("justice"), [Registry](TArray<uint8>& Out) { return Registry->SaveState(Out); },
+		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
+	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
+	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncJustice);
 	return true;
 }
 

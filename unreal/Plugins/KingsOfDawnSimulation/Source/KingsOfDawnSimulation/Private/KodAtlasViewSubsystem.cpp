@@ -26,6 +26,7 @@
 #include "KodStatsRegistry.h"
 #include "KodDynastyRegistry.h"
 #include "KodElectionsRegistry.h"
+#include "KodJusticeRegistry.h"
 #include "KodUxRegistry.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -82,7 +83,7 @@ namespace
 				TEXT("KodAdministrationCheck"), TEXT("KodLegislationCheck"), TEXT("KodBudgetCheck"),
 				TEXT("KodPopulationCheck"), TEXT("KodMarketCheck"), TEXT("KodSettlementCheck"),
 				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck"), TEXT("KodNetworkCheck"),
-				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck"), TEXT("KodDynastyCheck"), TEXT("KodElectionsCheck")
+				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck"), TEXT("KodDynastyCheck"), TEXT("KodElectionsCheck"), TEXT("KodJusticeCheck")
 			};
 			for (const TCHAR* Name : Names)
 			{
@@ -1404,6 +1405,50 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		}
 		Checks.Record(TEXT("KodElectionsCheck"), bOk);
 	}
+	// F-13 (#23): courts, rights and police; the example judiciary starts in the game
+	// year, simulates one year per game year and travels with the game save.
+	if (!ViewModel->AttachJustice(MakeShared<FKodJusticeRegistry>()))
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("Justice registry could not be created: %s"), *FKodSimulationHandle::LastError());
+	}
+	if (Checks.IsRequested(TEXT("KodJusticeCheck")))
+	{
+		// Packaged-game check of F-13: the game's judiciary, then constitutional review,
+		// capacity, crime without cultural attribution and a save round trip on a probe.
+		const FKodJusticeRegistry* Live = ViewModel->GetJusticeRegistry();
+		const FKodJusticeView V = Live ? Live->View() : FKodJusticeView();
+		bool bOk = PackageStep(TEXT("KodJusticeCheck"), TEXT("judiciary"), Live && V.Error.IsEmpty() && V.Errors == 0
+			&& V.Courts.Num() == (V.Year >= 1920 ? 3 : 2) && V.Houses() == (V.Year >= 1920 ? 84 : 83) && V.Conflicts() == 1 && V.bHasLast && V.Pending > 0 && V.bHasDays);
+		FKodJusticeRegistry Probe;
+		bOk = bOk && PackageStep(TEXT("KodJusticeCheck"), TEXT("create"), Probe.Create(1936));
+		const uint32 Court = Probe.View().ConstitutionalCourt;
+		bOk = bOk && PackageStep(TEXT("KodJusticeCheck"), TEXT("no capacity"), Probe.SetJudges(Court, 0) && Probe.Challenge(3) != 0
+			&& Probe.View().PendingCases == 1 && Probe.View().FindRule(3)->Status == FKodJusticeRegistry::InForce, Probe.GetMessage());
+		bOk = bOk && PackageStep(TEXT("KodJusticeCheck"), TEXT("annulled"), Probe.SetJudges(Court, 1) && Probe.View().PendingCases == 0
+			&& Probe.View().FindRule(3)->Status == FKodJusticeRegistry::Annulled && Probe.View().Conflicts() == 0, Probe.GetMessage());
+		bOk = bOk && PackageStep(TEXT("KodJusticeCheck"), TEXT("upheld"), Probe.Challenge(2) != 0 && Probe.View().CaseOf(2)->Verdict == FKodJusticeRegistry::Upheld,
+			Probe.GetMessage());
+		bOk = bOk && PackageStep(TEXT("KodJusticeCheck"), TEXT("no crime by culture"), V.Groups.Num() == 4
+			&& V.Groups.ContainsByPredicate([](const FKodJusticeGroup& G) { return !G.Culture.IsEmpty() && !G.Religion.IsEmpty(); }));
+		TArray<uint8> Bytes;
+		bOk = bOk && PackageStep(TEXT("KodJusticeCheck"), TEXT("save"), Probe.SaveState(Bytes));
+		bOk = bOk && PackageStep(TEXT("KodJusticeCheck"), TEXT("year"), Probe.SyncToYear(1937) && Probe.View().Year == 1937 && Probe.View().Last.Year == 1937,
+			Probe.GetMessage());
+		TFunction<void()> Restore = bOk ? Probe.PrepareRestore(&Bytes) : TFunction<void()>();
+		bOk = bOk && PackageStep(TEXT("KodJusticeCheck"), TEXT("load"), static_cast<bool>(Restore));
+		if (bOk)
+		{
+			Restore();
+			const FKodJusticeView Back = Probe.View();
+			bOk = PackageStep(TEXT("KodJusticeCheck"), TEXT("loaded state"), Back.Year == 1936 && Back.Decisions.Num() == 2 && Back.Errors == 0);
+		}
+		if (bOk)
+		{
+			UE_LOG(LogKodSimulation, Display, TEXT("KodJusticeCheck: %d courts, %lld open cases, %d days in %d, review by capacity, save/load"),
+				V.Houses(), V.Pending, V.Days, V.Year);
+		}
+		Checks.Record(TEXT("KodJusticeCheck"), bOk);
+	}
 	// F-42 (#52): the player's preferences, shortcuts, tutorial and notifications
 	// (Saved/KingsOfDawn/settings.kodux), applied before the first frame.
 	{
@@ -1523,6 +1568,21 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		}
 		Panel->SetElectionsTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
 		Panel->SetElectionsConfig(FParse::Param(FCommandLine::Get(), TEXT("KodElectionsConfig")));
+	}
+	if (Checks.IsRequested(TEXT("KodJusticeCheck")))
+	{
+		Panel->SetJusticeOpen(true);
+		// -KodJusticeTab=1 shows the rights, 2 the police; -KodJusticeReform the reform;
+		// -KodJusticeChallenge challenges the first rule in conflict with the constitution.
+		int32 Tab = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("KodJusticeTab="), Tab);
+		Panel->SetJusticeTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
+		Panel->SetJusticeReform(FParse::Param(FCommandLine::Get(), TEXT("KodJusticeReform")));
+		if (FParse::Param(FCommandLine::Get(), TEXT("KodJusticeChallenge")))
+		{
+			Panel->OpenJusticeRemedies();
+			Panel->ChallengeJusticeRule();
+		}
 	}
 	if (Checks.IsRequested(TEXT("KodConstitutionCheck")))
 	{

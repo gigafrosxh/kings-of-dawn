@@ -533,3 +533,17 @@ Tests:
 2. Neue Ideologien, Wahlkreise und Wählergruppen gibt es über die C-ABI, im Panel noch nicht. Eine im Panel gegründete Partei trägt einen erzeugten Namen.
 3. Es gibt keine Direktkandidaten, Stichwahlen, Zweitstimmen oder Überhangmandate. Die Wahlbeteiligung jeder Gruppe ist fest.
 4. Eine Regierung ohne Mehrheit (Minderheitsregierung), Misstrauensvoten und Parteispaltungen fehlen.
+
+## Justiz, Sicherheit und Bürgerrechte (F-13)
+
+Das Panel **Justiz & Sicherheit** (Staatsaktion oder Befehlszentrale) zeigt die Justiz des Spiels. Die Regeln liegen im Rust-Crate `kod-justice`; Unreal stellt nur dar und leitet weiter.
+
+- **Gerichte:** Indikatoren I–IV (Grundrechte in Kraft, Normen ohne Verfassungskonflikt, Verfahrensdauer, Aufklärungsquote). Der Rechtsstaat ist ihr Mittelwert. Die Details zeigen Gerichtsorte, offene Fälle, Durchschnittsdauer, Polizeikräfte und Rechtsstaat. Der Fallbestand listet jede Instanz mit Eingängen, Erledigungen und offenen Straf- und Zivilfällen. Richter lassen sich in Schritten von 10 % ändern.
+- **Kapazität:** Ein Richter entscheidet im Jahr 200 Fälle in erster Instanz, 60 in der Berufung und 20 am Verfassungsgericht. Was die Kapazität übersteigt, bleibt offen. Strafsachen gehen vor Zivilsachen. Die Durchschnittsdauer ergibt sich aus dem Rückstand im Verhältnis zur Erledigung, mindestens 60 Tage. Ohne erstinstanzliches Gericht bleiben Fälle ungehört.
+- **Grundrechte und Rechtsmittel:** Sieben Grundrechte sind garantiert, einschränkbar oder ausgesetzt. Eine Norm, die ein garantiertes Recht einschränkt, steht im Verfassungskonflikt. „Rechtsmittel“ wählt sie aus, „Rechtsmittel einlegen“ legt sie dem Verfassungsgericht vor. Hat das Gericht in diesem Jahr Kapazität, entscheidet es sofort; sonst bleibt der Fall anhängig, bis Richter oder ein neues Jahr Kapazität schaffen. Verfassungswidrige Normen werden für nichtig erklärt, alle anderen bestätigt.
+- **Polizei und Kriminalität:** Die Aufklärungsquote folgt den Beamten je Einwohner (höchstens 80 %). Kriminalität ist ein Aggregat je Region aus Arbeitslosigkeit, Armut, Anteil junger Erwachsener, Verstädterung, Aufklärungsquote und Rechtsstaat. Kultur und Religion der Regionen werden gespeichert, fließen aber nicht ein und werden im Panel nicht gezeigt.
+- **Reform vorlegen:** Richter der gewählten Instanz, Berufungsquote (höchstens 50 %) und eine neue Norm, die das gewählte Grundrecht einschränkt.
+- **Spiel:** Die Beispieljustiz startet im Spieljahr und simuliert je Spieljahr ein Jahr. Sie wird mit dem Spielstand gespeichert und geladen. Im Realismusmodus gibt es ein Verfassungsgericht erst ab 1920; im Sandbox-Modus darf es jederzeit gegründet werden.
+- **Paketprüfung:** `-KodJusticeCheck` prüft im gepackten Spiel Justiz, Normenkontrolle nach Kapazität, Speichern und Laden. `-KodJusticeTab=0|1|2`, `-KodJusticeChallenge` und `-KodJusticeReform` öffnen das Panel für Screenshots.
+
+**Grenzen:** Die Justiz ist ein Beispielstaat mit vier Regionen, nicht an die Provinzen des Atlas gebunden. Einzelne Strafverfahren, Richterpersonen und Gerichtsorte auf der Karte gibt es noch nicht. Die Zahlen sind Spielmodelle, keine historischen Daten.

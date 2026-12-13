@@ -279,6 +279,37 @@ public:
 	bool StepElectionsTerm(int32 Delta);
 	/** Details for tests: Sitze, Mehrheit, Wahltermin, Legitimität, Wahlrecht. */
 	TArray<FText> GetElectionsDetails() const;
+	/** F-13 (#23): justice and security panel (mockup f13); tabs 0 Gerichte, 1 Grundrechte, 2 Polizei. */
+	void SetJusticeOpen(bool bOpen);
+	bool IsJusticeOpen() const { return bJustice; }
+	void SetJusticeTab(uint8 Tab);
+	uint8 GetJusticeTab() const { return JusticeTab; }
+	void SelectJusticeCourt(uint32 Court);
+	/** Selected court (default: the local courts). */
+	uint32 GetJusticeCourt() const;
+	/** Judges of the selected court ±Percent (at least one judge per step). */
+	bool StepJusticeJudges(int32 Percent);
+	void SelectJusticeRight(uint8 Right);
+	uint8 GetJusticeRight() const { return JusticeRight; }
+	/** Next status of the selected right (garantiert, einschränkbar, ausgesetzt). */
+	bool CycleJusticeRight();
+	void SelectJusticeRule(uint32 Rule);
+	/** Selected rule (default: the first rule in conflict, else the first rule). */
+	uint32 GetJusticeRule() const;
+	/** Rechtsmittel (mockup): opens the rights tab on the first rule in conflict with the constitution. */
+	void OpenJusticeRemedies();
+	/** Challenges the selected rule before the constitutional court; true when filed. */
+	bool ChallengeJusticeRule();
+	bool RepealJusticeRule();
+	/** Enacts a rule restricting the selected right; returns its id (0: rejected). */
+	uint32 EnactJusticeRule();
+	/** Polizeibudget: officers of the first agency ±Percent. */
+	bool StepJusticeOfficers(int32 Percent);
+	bool StepJusticeAppealRate(int32 DeltaPermille);
+	void SetJusticeReform(bool bOpen);
+	bool IsJusticeReformOpen() const { return bJusticeReform; }
+	/** Details for tests: Gerichte, Offene Fälle, Durchschnittsdauer, Polizeikräfte, Rechtsstaat. */
+	TArray<FText> GetJusticeDetails() const;
 	/** Runs a shortcut action (kod-ux tags). */
 	void RunAction(uint8 Action);
 	/** The next key press is bound to `Action` (255 = cancel). */
@@ -443,6 +474,14 @@ private:
 	TArray<TPair<uint32, int32>> ElectionsPoll;
 	uint64 ElectionsPollSeed = 0;
 	FText ElectionsNote;
+	TSharedRef<SWidget> BuildJusticePanel();
+	bool bJustice = false;
+	uint8 JusticeTab = 0;
+	uint32 JusticeCourt = 0;
+	uint8 JusticeRight = 0;
+	uint32 JusticeRule = 0;
+	bool bJusticeReform = false;
+	FText JusticeNote;
 	TSharedRef<SWidget> BuildNotesPanel();
 	TSharedRef<SWidget> BuildSearchPanel();
 	TSharedRef<SWidget> BuildTutorialHint();
