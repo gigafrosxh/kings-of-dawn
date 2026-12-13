@@ -535,6 +535,29 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildEnvironmentPanel()
 	};
 	const bool bSandbox = V.Mode == 1;
 
+	// Measures of the region (opened by "Maßnahmen planen"), shown on top.
+	if (bEnvironmentPlan && Region)
+	{
+		const TSharedRef<SVerticalBox> Plan = SNew(SVerticalBox);
+		Plan->AddSlot().AutoHeight()[KodEnvRow(LOCTEXT("EnvPlanRegion", "Region"), FText::FromString(Region->Name))];
+		StepRow(Plan, LOCTEXT("EnvPlanIrrigation", "Bewässerung"), KodEnvPercent(Region->Irrigation),
+			[this]() { StepEnvironmentIrrigation(-1); }, [this]() { StepEnvironmentIrrigation(1); });
+		StepRow(Plan, LOCTEXT("EnvPlanFertiliser", "Dünger"), KodEnvPercent(Region->Fertiliser),
+			[this]() { StepEnvironmentFertiliser(-1); }, [this]() { StepEnvironmentFertiliser(1); }, bSandbox || V.Year >= V.FertiliserSince);
+		ButtonRow(Plan, LOCTEXT("EnvPlanRotation", "Fruchtwechsel"), Region->bRotation ? LOCTEXT("EnvYes", "ja") : LOCTEXT("EnvNo", "nein"),
+			Region->bRotation ? LOCTEXT("EnvStop", "beenden") : LOCTEXT("EnvStart", "einführen"), [this]() { ToggleEnvironmentRotation(); },
+			bSandbox || Region->bRotation || V.Year >= V.RotationSince);
+		StepRow(Plan, LOCTEXT("EnvPlanLogging", "Rodung je Jahr"), KodEnvHa(Region->Logging),
+			[this]() { StepEnvironmentLogging(-1); }, [this]() { StepEnvironmentLogging(1); });
+		StepRow(Plan, LOCTEXT("EnvPlanProtected", "Schutzgebiete"), KodEnvPercent(Region->Protected),
+			[this]() { StepEnvironmentProtected(-1); }, [this]() { StepEnvironmentProtected(1); });
+		ButtonRow(Plan, LOCTEXT("EnvPlanReservoir", "Wasserspeicher"), KodEnvWater(Region->Capacity), LOCTEXT("EnvBuildReservoir", "Talsperre bauen"),
+			[this]() { BuildEnvironmentReservoir(); }, bSandbox || V.Year >= V.ReservoirSince);
+		Plan->AddSlot().AutoHeight().Padding(2.f, 3.f)[KodEnvNote(LOCTEXT("EnvPlanNote",
+			"Maßnahmen wirken ab dem nächsten Jahr. Fruchtwechsel und Wald halten den Boden fruchtbar; viel Dünger belastet das Wasser. Schutzgebiete werden nie gerodet."))];
+		Box->AddSlot().AutoHeight()[Section(LOCTEXT("EnvPlan", "Nachhaltige Maßnahmen"), Plan)];
+	}
+
 	if (EnvironmentTab == 0)
 	{
 		const TSharedRef<SVerticalBox> Harvest = SNew(SVerticalBox);
@@ -655,10 +678,11 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildEnvironmentPanel()
 		{
 			const FText Left = D.bExhausted ? FText::Format(LOCTEXT("EnvExhausted", "erschöpft seit {0}"), KodEnvYear(D.Exhausted))
 				: D.YearsLeft < 0 ? LOCTEXT("EnvNotMined", "keine Förderung")
-				: FText::Format(LOCTEXT("EnvYearsLeft", "reicht {0} Jahre"), FText::AsNumber(D.YearsLeft));
+				: FText::Format(LOCTEXT("EnvYearsLeft", "reicht {0} {0}|plural(one=Jahr,other=Jahre)"), FText::AsNumber(D.YearsLeft));
 			const bool bEpoch = bSandbox || !V.ResourceSince.IsValidIndex(D.Kind) || V.Year >= V.ResourceSince[D.Kind];
-			StepRow(Deposits, FText::Format(LOCTEXT("EnvDepositName", "{0} ({1})"), FText::FromString(D.Name), FKodEnvironmentRegistry::ResourceName(D.Kind)),
-				FText::Format(LOCTEXT("EnvDepositValue", "{0} · {1} im Jahr · {2}"), KodEnvKt(D.Reserve), KodEnvKt(D.Extraction), Left),
+			Deposits->AddSlot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)[KodEnvRow(FText::Format(LOCTEXT("EnvDepositName", "{0} ({1})"), FText::FromString(D.Name), FKodEnvironmentRegistry::ResourceName(D.Kind)),
+				FText::Format(LOCTEXT("EnvDepositValue", "{0} · {1}"), KodEnvKt(D.Reserve), Left), D.bExhausted || (D.YearsLeft >= 0 && D.YearsLeft < 10), 200.f)];
+			StepRow(Deposits, LOCTEXT("EnvExtraction", "Förderung je Jahr"), KodEnvKt(D.Extraction),
 				[this, Id = D.Id]() { StepEnvironmentExtraction(Id, -1); }, [this, Id = D.Id]() { StepEnvironmentExtraction(Id, 1); }, !D.bExhausted && bEpoch);
 		}
 		if (V.Deposits.Num() == 0)
@@ -680,29 +704,6 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildEnvironmentPanel()
 	Actions->AddSlot(1, 1)[MakeButton(LOCTEXT("EnvActForest", "Wald"), [this]() { RunEnvironmentForest(); }, false, true,
 		LOCTEXT("EnvActForestTip", "10 % mehr Wald unter Schutz und 1.000 ha im Jahr aufforsten"))];
 	Box->AddSlot().AutoHeight()[Section(LOCTEXT("EnvActions", "Aktionen"), Actions)];
-
-	// Measures of the region (opened by "Maßnahmen planen").
-	if (bEnvironmentPlan && Region)
-	{
-		const TSharedRef<SVerticalBox> Plan = SNew(SVerticalBox);
-		Plan->AddSlot().AutoHeight()[KodEnvRow(LOCTEXT("EnvPlanRegion", "Region"), FText::FromString(Region->Name))];
-		StepRow(Plan, LOCTEXT("EnvPlanIrrigation", "Bewässerung"), KodEnvPercent(Region->Irrigation),
-			[this]() { StepEnvironmentIrrigation(-1); }, [this]() { StepEnvironmentIrrigation(1); });
-		StepRow(Plan, LOCTEXT("EnvPlanFertiliser", "Dünger"), KodEnvPercent(Region->Fertiliser),
-			[this]() { StepEnvironmentFertiliser(-1); }, [this]() { StepEnvironmentFertiliser(1); }, bSandbox || V.Year >= V.FertiliserSince);
-		ButtonRow(Plan, LOCTEXT("EnvPlanRotation", "Fruchtwechsel"), Region->bRotation ? LOCTEXT("EnvYes", "ja") : LOCTEXT("EnvNo", "nein"),
-			Region->bRotation ? LOCTEXT("EnvStop", "beenden") : LOCTEXT("EnvStart", "einführen"), [this]() { ToggleEnvironmentRotation(); },
-			bSandbox || Region->bRotation || V.Year >= V.RotationSince);
-		StepRow(Plan, LOCTEXT("EnvPlanLogging", "Rodung je Jahr"), KodEnvHa(Region->Logging),
-			[this]() { StepEnvironmentLogging(-1); }, [this]() { StepEnvironmentLogging(1); });
-		StepRow(Plan, LOCTEXT("EnvPlanProtected", "Schutzgebiete"), KodEnvPercent(Region->Protected),
-			[this]() { StepEnvironmentProtected(-1); }, [this]() { StepEnvironmentProtected(1); });
-		ButtonRow(Plan, LOCTEXT("EnvPlanReservoir", "Wasserspeicher"), KodEnvWater(Region->Capacity), LOCTEXT("EnvBuildReservoir", "Talsperre bauen"),
-			[this]() { BuildEnvironmentReservoir(); }, bSandbox || V.Year >= V.ReservoirSince);
-		Plan->AddSlot().AutoHeight().Padding(2.f, 3.f)[KodEnvNote(LOCTEXT("EnvPlanNote",
-			"Maßnahmen wirken ab dem nächsten Jahr. Fruchtwechsel und Wald halten den Boden fruchtbar; viel Dünger belastet das Wasser. Schutzgebiete werden nie gerodet."))];
-		Box->AddSlot().AutoHeight()[Section(LOCTEXT("EnvPlan", "Nachhaltige Maßnahmen"), Plan)];
-	}
 
 	const FText Message = !EnvironmentNote.IsEmpty() ? EnvironmentNote : Env->GetMessage();
 	if (!Message.IsEmpty())

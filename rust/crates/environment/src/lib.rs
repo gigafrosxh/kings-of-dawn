@@ -84,6 +84,8 @@ pub const MAX_LOG: usize = 500;
 pub const MONTHS: usize = 12;
 /// Growing months (April to September, 0-based).
 pub const GROWING: std::ops::RangeInclusive<usize> = 3..=8;
+/// Weather factor (‰) of a growing month at exactly its normal temperature.
+pub const WARMTH_BEST: u64 = 1000;
 /// Moisture (‰) below which crops suffer.
 pub const STRESS_MOISTURE: u64 = 400;
 /// Moisture (‰) irrigation aims at.
@@ -1560,7 +1562,10 @@ impl EnvironmentState {
                             .checked_div(need)
                             .unwrap_or(0);
                     }
-                    let mut f = stress(effective);
+                    // A month near its normal temperature grows best; heat
+                    // or cold beyond the normal costs yield (warming too).
+                    let off = (t - region.climate.temperature(m)).unsigned_abs() as u64;
+                    let mut f = stress(effective) * (WARMTH_BEST - (off * 3).min(210)) / 1000;
                     if p > region.climate.precipitation(m) * 5 / 2
                         && region.climate.precipitation(m) > 0
                     {
