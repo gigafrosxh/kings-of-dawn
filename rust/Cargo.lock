@@ -71,6 +71,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kod-dynasty"
+version = "0.1.0"
+dependencies = [
+ "kod-core",
+]
+
+[[package]]
 name = "kod-ffi"
 version = "0.1.0"
 dependencies = [
@@ -82,6 +89,7 @@ dependencies = [
  "kod-core",
  "kod-currency",
  "kod-diplomacy",
+ "kod-dynasty",
  "kod-ffi",
  "kod-firm",
  "kod-game",

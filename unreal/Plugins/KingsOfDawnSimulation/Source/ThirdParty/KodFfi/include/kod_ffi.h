@@ -70,6 +70,11 @@
 #define KOD_ATLAS_LAYER_DE_JURE 1
 
 /**
+ * Number of heirs listed per title in the view.
+ */
+#define VIEW_HEIRS 10
+
+/**
  * Share of the inhabitants of a settlement who work, basis points (game rule).
  */
 #define LABOUR_FORCE_BP 4000
@@ -194,6 +199,11 @@ typedef struct KodCurrency KodCurrency;
  * Opaque diplomacy registry handle.
  */
 typedef struct KodDiplomacy KodDiplomacy;
+
+/**
+ * Opaque handle of the dynasty registry.
+ */
+typedef struct KodDynasty KodDynasty;
 
 /**
  * Opaque firm registry handle.
@@ -485,6 +495,52 @@ typedef struct KodCurrencyDenomination {
   const uint8_t *reverse;
   size_t reverse_len;
 } KodCurrencyDenomination;
+
+/**
+ * Attributes of a new member. Strings are UTF-8 with explicit length.
+ */
+typedef struct KodDynastyMember {
+  /**
+   * Name bytes.
+   */
+  const uint8_t *name;
+  /**
+   * Name length in bytes.
+   */
+  size_t name_len;
+  /**
+   * Sex tag (0 male, 1 female).
+   */
+  uint8_t sex;
+  /**
+   * Year of birth.
+   */
+  int32_t birth;
+  /**
+   * Non-zero: the member is already dead (historical), see `death`.
+   */
+  uint8_t has_death;
+  /**
+   * Year of death when `has_death` is non-zero.
+   */
+  int32_t death;
+  /**
+   * Dynasty id (0: none).
+   */
+  uint32_t dynasty;
+  /**
+   * Father id (0: none).
+   */
+  uint32_t father;
+  /**
+   * Mother id (0: none).
+   */
+  uint32_t mother;
+  /**
+   * Non-zero: born in wedlock.
+   */
+  uint8_t legitimate;
+} KodDynastyMember;
 
 /**
  * One clause of a law.
@@ -2266,6 +2322,199 @@ enum KodStatus kod_diplomacy_load(uint32_t abi_version,
                                   const uint8_t *data,
                                   size_t len,
                                   struct KodDiplomacy **out);
+
+/**
+ * Creates an empty registry starting in `year`.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_dynasty_create(uint32_t abi_version, int32_t year, struct KodDynasty **out);
+
+/**
+ * Creates a registry with the fictional seed fixture (Haus Aurelian, 1800).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_dynasty_create_fixture(uint32_t abi_version, struct KodDynasty **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_dynasty_destroy(struct KodDynasty *h);
+
+/**
+ * Founds a dynasty in the current year; `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_dynasty_found(struct KodDynasty *h,
+                                 const uint8_t *name,
+                                 size_t name_len,
+                                 uint32_t *out_code,
+                                 uint32_t *out_id);
+
+/**
+ * Adds a member; `out_id` receives the new id.
+ *
+ * # Safety
+ * `h` live handle; `member` valid (its name valid for `name_len`); outputs null or valid.
+ */
+enum KodStatus kod_dynasty_add_member(struct KodDynasty *h,
+                                      const struct KodDynastyMember *member,
+                                      uint32_t *out_code,
+                                      uint32_t *out_id);
+
+/**
+ * Replaces the parents of a member (0: none); cycles are rejected.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_dynasty_set_parents(struct KodDynasty *h,
+                                       uint32_t member,
+                                       uint32_t father,
+                                       uint32_t mother,
+                                       uint32_t *out_code);
+
+/**
+ * Marries two living adults.
+ *
+ * # Safety
+ * As [`kod_dynasty_set_parents`].
+ */
+enum KodStatus kod_dynasty_marry(struct KodDynasty *h, uint32_t a, uint32_t b, uint32_t *out_code);
+
+/**
+ * A member dies in the current year (cause tag 0..=5); titles pass to heirs.
+ *
+ * # Safety
+ * As [`kod_dynasty_set_parents`].
+ */
+enum KodStatus kod_dynasty_die(struct KodDynasty *h,
+                               uint32_t member,
+                               uint8_t cause,
+                               uint32_t *out_code);
+
+/**
+ * Creates a vacant title (rank 0..=4, rule 0..=4, polity 0: none).
+ *
+ * # Safety
+ * As [`kod_dynasty_found`].
+ */
+enum KodStatus kod_dynasty_create_title(struct KodDynasty *h,
+                                        const uint8_t *name,
+                                        size_t name_len,
+                                        uint8_t rank,
+                                        uint32_t polity,
+                                        uint8_t rule_tag,
+                                        uint32_t *out_code,
+                                        uint32_t *out_id);
+
+/**
+ * Grants a vacant title to a living member.
+ *
+ * # Safety
+ * As [`kod_dynasty_set_parents`].
+ */
+enum KodStatus kod_dynasty_grant(struct KodDynasty *h,
+                                 uint32_t title,
+                                 uint32_t member,
+                                 uint32_t *out_code);
+
+/**
+ * The holder of a title abdicates; the heir inherits.
+ *
+ * # Safety
+ * As [`kod_dynasty_set_parents`].
+ */
+enum KodStatus kod_dynasty_abdicate(struct KodDynasty *h, uint32_t title, uint32_t *out_code);
+
+/**
+ * Changes the succession law of a title (rule 0..=4).
+ *
+ * # Safety
+ * As [`kod_dynasty_set_parents`].
+ */
+enum KodStatus kod_dynasty_set_rule(struct KodDynasty *h,
+                                    uint32_t title,
+                                    uint8_t rule_tag,
+                                    uint32_t *out_code);
+
+/**
+ * Appoints the regent of a minor holder.
+ *
+ * # Safety
+ * As [`kod_dynasty_set_parents`].
+ */
+enum KodStatus kod_dynasty_set_regent(struct KodDynasty *h,
+                                      uint32_t title,
+                                      uint32_t regent,
+                                      uint32_t *out_code);
+
+/**
+ * Moves the year forward without mortality (follows the game clock).
+ *
+ * # Safety
+ * As [`kod_dynasty_set_parents`].
+ */
+enum KodStatus kod_dynasty_sync_year(struct KodDynasty *h, int32_t year, uint32_t *out_code);
+
+/**
+ * Ages everyone by one year with the seeded mortality table.
+ *
+ * # Safety
+ * As [`kod_dynasty_set_parents`].
+ */
+enum KodStatus kod_dynasty_advance_year(struct KodDynasty *h, uint64_t seed, uint32_t *out_code);
+
+/**
+ * Copies the JSON view (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_dynasty_view_json(struct KodDynasty *h,
+                                     uint8_t *buf,
+                                     size_t cap,
+                                     size_t *out_len);
+
+/**
+ * Copies the biography of a member as a JSON array (two-call pattern;
+ * unknown members give `[]`).
+ *
+ * # Safety
+ * As [`kod_dynasty_view_json`].
+ */
+enum KodStatus kod_dynasty_biography_json(struct KodDynasty *h,
+                                          uint32_t member,
+                                          uint8_t *buf,
+                                          size_t cap,
+                                          size_t *out_len);
+
+/**
+ * Writes the state (schema `kod.dynasty` 1, checksummed save file).
+ *
+ * # Safety
+ * As [`kod_dynasty_view_json`].
+ */
+enum KodStatus kod_dynasty_save(struct KodDynasty *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a state written by `kod_dynasty_save` (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_dynasty_load(uint32_t abi_version,
+                                const uint8_t *data,
+                                size_t len,
+                                struct KodDynasty **out);
 
 /**
  * Creates an empty firm registry (first period January 1936).
