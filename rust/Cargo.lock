@@ -114,6 +114,7 @@ dependencies = [
  "kod-legislation",
  "kod-market",
  "kod-network",
+ "kod-opinion",
  "kod-person",
  "kod-polity",
  "kod-population",
@@ -178,6 +179,13 @@ dependencies = [
 
 [[package]]
 name = "kod-network"
+version = "0.1.0"
+dependencies = [
+ "kod-core",
+]
+
+[[package]]
+name = "kod-opinion"
 version = "0.1.0"
 dependencies = [
  "kod-core",

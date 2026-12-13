@@ -381,6 +381,38 @@ public:
 	uint32 StartWelfareEpidemic();
 	/** Details (mockup): Alphabetisierung, Schulplätze, Lebenserwartung, Krankenhausbetten, Rentenbudget. */
 	TArray<TPair<FText, FText>> GetWelfareDetails() const;
+	/** F-24 (#34): public opinion panel (mockup f24); tabs 0 Stimmung, 1 Medien, 2 Unruhen. */
+	void SetOpinionOpen(bool bOpen);
+	bool IsOpinionOpen() const { return bOpinion; }
+	void SetOpinionTab(uint8 Tab);
+	uint8 GetOpinionTab() const { return OpinionTab; }
+	/** Selected interest group (first group if none). */
+	uint32 GetOpinionGroup() const;
+	void SelectOpinionGroup(uint32 Group);
+	/** "Gruppen": the next interest group. */
+	void CycleOpinionGroup();
+	/** "Forderungen": the open demands. */
+	void SetOpinionDemandsOpen(bool bOpen);
+	bool IsOpinionDemandsOpen() const { return bOpinionDemands; }
+	/** "Ereignisse": the chronicle of changes and their causes. */
+	void SetOpinionEventsOpen(bool bOpen);
+	bool IsOpinionEventsOpen() const { return bOpinionEvents; }
+	bool GrantOpinionDemand(uint32 Demand);
+	bool RejectOpinionDemand(uint32 Demand);
+	/** "Zeitungen": founds a balanced newspaper; returns its id (0: rejected). */
+	uint32 FoundOpinionNewspaper();
+	bool CloseOpinionOutlet(uint32 Outlet);
+	bool SetOpinionFreedom(uint8 Freedom);
+	/** "Dialog eröffnen": dialogue with the most severe protest. */
+	bool OpenOpinionDialogue();
+	bool DialogueOpinionProtest(uint32 Protest);
+	bool RepressOpinionProtest(uint32 Protest);
+	/** Sandbox: a protest of the selected group; returns its id (0: rejected). */
+	uint32 StartOpinionProtest();
+	/** Sandbox: an event happens now. */
+	bool TriggerOpinionEvent(uint8 Kind);
+	/** Details (mockup): Zufriedenheit, Gewerkschaften, Unternehmer, Streikrisiko, Pressefreiheit. */
+	TArray<TPair<FText, FText>> GetOpinionDetails() const;
 	/** Runs a shortcut action (kod-ux tags). */
 	void RunAction(uint8 Action);
 	/** The next key press is bound to `Action` (255 = cancel). */
@@ -548,6 +580,13 @@ private:
 	TSharedRef<SWidget> BuildJusticePanel();
 	TSharedRef<SWidget> BuildCulturePanel();
 	TSharedRef<SWidget> BuildWelfarePanel();
+	TSharedRef<SWidget> BuildOpinionPanel();
+	bool bOpinion = false;
+	uint8 OpinionTab = 0;
+	uint32 OpinionGroup = 0;
+	bool bOpinionDemands = false;
+	bool bOpinionEvents = false;
+	FText OpinionNote;
 	bool bWelfare = false;
 	uint8 WelfareTab = 0;
 	uint32 WelfareRegion = 0;

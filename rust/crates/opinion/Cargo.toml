@@ -1,0 +1,10 @@
+[package]
+name = "kod-opinion"
+version = "0.1.0"
+description = "F-24 public opinion, media and unrest: interest groups with opinion vectors over living conditions, unions, media outlets and press freedom, trust, demands, protests and strikes that escalate or calm down, legitimacy and political crises."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }

@@ -812,6 +812,13 @@ void SKodAtlasPanel::Rebuild()
 		return;
 	}
 
+	// F-24: the public opinion panel replaces the side panel (mockup f24).
+	if (bOpinion && VM.GetOpinionRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildOpinionPanel()];
+		return;
+	}
+
 	// F-23: the welfare state panel replaces the side panel (mockup f23).
 	if (bWelfare && VM.GetWelfareRegistry())
 	{
@@ -1506,6 +1513,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		if (VM.GetWelfareRegistry())
 		{
 			Actions->AddSlot(1, 10)[MakeButton(LOCTEXT("POpenWelfare", "Sozialstaat"), [Self]() { Self->SetWelfareOpen(true); })];
+		}
+		if (VM.GetOpinionRegistry())
+		{
+			Actions->AddSlot(0, 11)[MakeButton(LOCTEXT("POpenOpinion", "Öffentliche Meinung"), [Self]() { Self->SetOpinionOpen(true); })];
 		}
 		break;
 	case EKodPolityTab::Identity:
@@ -6990,7 +7001,7 @@ void SKodAtlasPanel::SetGameOpen(bool bOpen)
 {
 	if (bOpen)
 	{
-		bSettings = bNotes = bSearch = bStats = bDynasty = bElections = bJustice = bCulture = bWelfare = false;
+		bSettings = bNotes = bSearch = bStats = bDynasty = bElections = bJustice = bCulture = bWelfare = bOpinion = false;
 	}
 	bGamePanel = bOpen;
 	bAiPanel = bAiPanel && !bOpen;
