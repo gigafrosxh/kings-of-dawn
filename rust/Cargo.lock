@@ -102,6 +102,7 @@ dependencies = [
  "kod-firm",
  "kod-game",
  "kod-geography",
+ "kod-justice",
  "kod-legislation",
  "kod-market",
  "kod-network",

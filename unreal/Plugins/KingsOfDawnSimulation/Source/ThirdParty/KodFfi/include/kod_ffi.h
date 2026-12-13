@@ -221,6 +221,11 @@ typedef struct KodFirm KodFirm;
 typedef struct KodGeo KodGeo;
 
 /**
+ * Opaque handle of the justice registry.
+ */
+typedef struct KodJustice KodJustice;
+
+/**
  * Opaque legislation registry handle.
  */
 typedef struct KodLegislation KodLegislation;
@@ -576,6 +581,45 @@ typedef struct KodElectionsGroup {
    */
   uint64_t ages[4];
 } KodElectionsGroup;
+
+/**
+ * Attributes of a new population group. Culture and religion are display
+ * labels; the simulation never reads them.
+ */
+typedef struct KodJusticeGroup {
+  /**
+   * Name (UTF-8, not terminated).
+   */
+  const uint8_t *name;
+  /**
+   * Bytes of `name`.
+   */
+  size_t name_len;
+  /**
+   * Culture label (may be empty).
+   */
+  const uint8_t *culture;
+  /**
+   * Bytes of `culture`.
+   */
+  size_t culture_len;
+  /**
+   * Religion label (may be empty).
+   */
+  const uint8_t *religion;
+  /**
+   * Bytes of `religion`.
+   */
+  size_t religion_len;
+  /**
+   * People.
+   */
+  uint64_t people;
+  /**
+   * Unemployment, poverty, young adults, urban share in per mille.
+   */
+  uint16_t social[4];
+} KodJusticeGroup;
 
 /**
  * One clause of a law.
@@ -3458,6 +3502,216 @@ enum KodStatus kod_geo_load(uint32_t abi_version,
                             const uint8_t *data,
                             size_t len,
                             struct KodGeo **out);
+
+/**
+ * Creates an empty registry starting in `year` (every right guaranteed).
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_justice_create(uint32_t abi_version, int32_t year, struct KodJustice **out);
+
+/**
+ * Creates a registry with the fictional example judiciary in `year`.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_justice_create_fixture(uint32_t abi_version,
+                                          int32_t year,
+                                          struct KodJustice **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_justice_destroy(struct KodJustice *h);
+
+/**
+ * Switches realism (0) and sandbox (1).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_justice_set_mode(struct KodJustice *h, uint8_t mode, uint32_t *out_code);
+
+/**
+ * Adds a court level entry; `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_justice_add_court(struct KodJustice *h,
+                                     const uint8_t *name,
+                                     size_t name_len,
+                                     uint8_t level,
+                                     uint32_t houses,
+                                     uint32_t judges,
+                                     uint32_t *out_code,
+                                     uint32_t *out_id);
+
+/**
+ * Changes the judges of a court (pending constitutional cases are decided
+ * as far as the new capacity allows).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_justice_set_judges(struct KodJustice *h,
+                                      uint32_t court,
+                                      uint32_t judges,
+                                      uint32_t *out_code);
+
+/**
+ * Sets the status of a right.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_justice_set_right(struct KodJustice *h,
+                                     uint8_t right,
+                                     uint8_t status,
+                                     uint32_t *out_code);
+
+/**
+ * Enacts a rule restricting `rights` (tags); `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; `rights` valid for
+ * `rights_len`; outputs null or valid.
+ */
+enum KodStatus kod_justice_enact_rule(struct KodJustice *h,
+                                      const uint8_t *name,
+                                      size_t name_len,
+                                      const uint8_t *rights,
+                                      size_t rights_len,
+                                      uint32_t *out_code,
+                                      uint32_t *out_id);
+
+/**
+ * Repeals a rule in force.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_justice_repeal_rule(struct KodJustice *h, uint32_t rule, uint32_t *out_code);
+
+/**
+ * Challenges a rule before the constitutional court; `out_id` receives the
+ * case id. The court decides at once if it has capacity left this year.
+ *
+ * # Safety
+ * `h` live handle; outputs null or valid.
+ */
+enum KodStatus kod_justice_challenge(struct KodJustice *h,
+                                     uint32_t rule,
+                                     uint32_t *out_code,
+                                     uint32_t *out_id);
+
+/**
+ * Adds a police agency; `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_justice_add_agency(struct KodJustice *h,
+                                      const uint8_t *name,
+                                      size_t name_len,
+                                      uint64_t officers,
+                                      uint32_t *out_code,
+                                      uint32_t *out_id);
+
+/**
+ * Changes the officers of an agency.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_justice_set_officers(struct KodJustice *h,
+                                        uint32_t agency,
+                                        uint64_t officers,
+                                        uint32_t *out_code);
+
+/**
+ * Adds a population group; `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `group` valid, its strings valid for their lengths;
+ * outputs null or valid.
+ */
+enum KodStatus kod_justice_add_group(struct KodJustice *h,
+                                     const struct KodJusticeGroup *group,
+                                     uint32_t *out_code,
+                                     uint32_t *out_id);
+
+/**
+ * Changes the social factors of a group (4 values in per mille).
+ *
+ * # Safety
+ * `h` live handle; `values` valid for 4 values; `out_code` null or valid.
+ */
+enum KodStatus kod_justice_set_social(struct KodJustice *h,
+                                      uint32_t group,
+                                      const uint16_t *values,
+                                      uint32_t *out_code);
+
+/**
+ * Sets the appeal rate in per mille (0..=500).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_justice_set_appeal_rate(struct KodJustice *h,
+                                           uint16_t permille,
+                                           uint32_t *out_code);
+
+/**
+ * Moves to `year` without simulating the years between.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_justice_sync_year(struct KodJustice *h, int32_t year, uint32_t *out_code);
+
+/**
+ * Simulates one year (crime, filings, decisions, appeals, challenges).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_justice_advance_year(struct KodJustice *h, uint64_t seed, uint32_t *out_code);
+
+/**
+ * Copies the JSON view (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_justice_view_json(struct KodJustice *h,
+                                     uint8_t *buf,
+                                     size_t cap,
+                                     size_t *out_len);
+
+/**
+ * Writes the state (schema `kod.justice` 1, checksummed save file).
+ *
+ * # Safety
+ * As [`kod_justice_view_json`].
+ */
+enum KodStatus kod_justice_save(struct KodJustice *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a state written by `kod_justice_save` (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_justice_load(uint32_t abi_version,
+                                const uint8_t *data,
+                                size_t len,
+                                struct KodJustice **out);
 
 /**
  * Creates an empty legislation registry (realism mode).

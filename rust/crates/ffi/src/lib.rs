@@ -31,6 +31,7 @@ pub mod elections;
 pub mod firm;
 pub mod game;
 pub mod geography;
+pub mod justice;
 pub mod legislation;
 pub mod market;
 pub mod network;
