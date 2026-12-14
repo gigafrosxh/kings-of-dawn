@@ -24,6 +24,7 @@ kod-diplomacy = { path = "../diplomacy" }
 kod-dynasty = { path = "../dynasty" }
 kod-environment = { path = "../environment" }
 kod-research = { path = "../research" }
+kod-treaty = { path = "../treaty" }
 kod-elections = { path = "../elections" }
 kod-culture = { path = "../culture" }
 kod-opinion = { path = "../opinion" }

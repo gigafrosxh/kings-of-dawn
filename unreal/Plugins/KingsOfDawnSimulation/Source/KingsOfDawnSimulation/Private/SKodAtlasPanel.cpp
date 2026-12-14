@@ -812,6 +812,13 @@ void SKodAtlasPanel::Rebuild()
 		return;
 	}
 
+	// F-28: the treaty panel replaces the side panel (mockup f28).
+	if (bTreaty && VM.GetTreatyRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildTreatyPanel()];
+		return;
+	}
+
 	// F-26: the research panel replaces the side panel (mockup f26).
 	if (bResearch && VM.GetResearchRegistry())
 	{
@@ -1539,6 +1546,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		if (VM.GetResearchRegistry())
 		{
 			Actions->AddSlot(0, 12)[MakeButton(LOCTEXT("POpenResearch", "Forschung"), [Self]() { Self->SetResearchOpen(true); })];
+		}
+		if (VM.GetTreatyRegistry())
+		{
+			Actions->AddSlot(1, 12)[MakeButton(LOCTEXT("POpenTreaty", "Verträge & Bündnisse"), [Self]() { Self->SetTreatyOpen(true); })];
 		}
 		break;
 	case EKodPolityTab::Identity:
@@ -7023,7 +7034,7 @@ void SKodAtlasPanel::SetGameOpen(bool bOpen)
 {
 	if (bOpen)
 	{
-		bSettings = bNotes = bSearch = bStats = bDynasty = bElections = bJustice = bCulture = bWelfare = bOpinion = bEnvironment = bResearch = false;
+		bSettings = bNotes = bSearch = bStats = bDynasty = bElections = bJustice = bCulture = bWelfare = bOpinion = bEnvironment = bResearch = bTreaty = false;
 	}
 	bGamePanel = bOpen;
 	bAiPanel = bAiPanel && !bOpen;

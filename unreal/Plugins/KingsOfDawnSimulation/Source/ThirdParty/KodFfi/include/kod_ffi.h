@@ -131,6 +131,21 @@
 #define KOD_SCENARIO_RUN_ID_STRIDE 16777216
 
 /**
+ * Most ended treaties in the JSON view (the newest).
+ */
+#define TREATY_VIEW_ENDED 30
+
+/**
+ * Most breaches in the JSON view (the newest).
+ */
+#define TREATY_VIEW_BREACHES 20
+
+/**
+ * Most log entries in the JSON view (the newest).
+ */
+#define TREATY_VIEW_LOG 20
+
+/**
  * Status code of every ABI function.
  */
 typedef enum KodStatus {
@@ -344,6 +359,11 @@ typedef struct KodStats KodStats;
  * Opaque symbol-registry handle.
  */
 typedef struct KodSymbol KodSymbol;
+
+/**
+ * Opaque handle of the treaty registry.
+ */
+typedef struct KodTreaty KodTreaty;
 
 /**
  * Opaque handle of the player's UX state.
@@ -6713,6 +6733,290 @@ enum KodStatus kod_symbol_load(uint32_t abi_version,
                                const uint8_t *data,
                                size_t len,
                                struct KodSymbol **out);
+
+/**
+ * Creates a registry with only the own country (`name`) in `year`.
+ *
+ * # Safety
+ * `name` valid for `name_len`; `out` valid for writes.
+ */
+enum KodStatus kod_treaty_create(uint32_t abi_version,
+                                 int32_t year,
+                                 const uint8_t *name,
+                                 size_t name_len,
+                                 struct KodTreaty **out);
+
+/**
+ * Creates a registry with the fictional example world in `year`.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_treaty_create_fixture(uint32_t abi_version,
+                                         int32_t year,
+                                         struct KodTreaty **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_treaty_destroy(struct KodTreaty *h);
+
+/**
+ * Switches realism (0) and sandbox (1).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_set_mode(struct KodTreaty *h, uint8_t mode, uint32_t *out_code);
+
+/**
+ * Adds a state; `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_treaty_add_party(struct KodTreaty *h,
+                                    const uint8_t *name,
+                                    size_t name_len,
+                                    uint32_t *out_code,
+                                    uint32_t *out_id);
+
+/**
+ * Sandbox: sets the relation of a pair (opinion −100..=100, trust 0..=100).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_set_relation(struct KodTreaty *h,
+                                       uint32_t a,
+                                       uint32_t b,
+                                       int32_t opinion,
+                                       uint32_t trust,
+                                       uint32_t *out_code);
+
+/**
+ * Drafts a treaty of the own country with `count` parties and a term in
+ * years (0 = indefinite); `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `title` valid for `title_len`; `parties` valid for
+ * `count`; outputs null or valid.
+ */
+enum KodStatus kod_treaty_draft(struct KodTreaty *h,
+                                const uint8_t *title,
+                                size_t title_len,
+                                const uint32_t *parties,
+                                size_t count,
+                                uint32_t years,
+                                uint32_t *out_code,
+                                uint32_t *out_id);
+
+/**
+ * Renames a draft.
+ *
+ * # Safety
+ * `h` live handle; `title` valid for `title_len`; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_set_title(struct KodTreaty *h,
+                                    uint32_t treaty,
+                                    const uint8_t *title,
+                                    size_t title_len,
+                                    uint32_t *out_code);
+
+/**
+ * Adds a clause (kind 0..=6, value, years 0 = the whole treaty) to a draft.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_add_clause(struct KodTreaty *h,
+                                     uint32_t treaty,
+                                     uint8_t kind,
+                                     uint32_t value,
+                                     uint32_t years,
+                                     uint32_t *out_code);
+
+/**
+ * Changes value and years of clause `index` of a draft.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_set_clause(struct KodTreaty *h,
+                                     uint32_t treaty,
+                                     uint32_t index,
+                                     uint32_t value,
+                                     uint32_t years,
+                                     uint32_t *out_code);
+
+/**
+ * Removes clause `index` from a draft.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_remove_clause(struct KodTreaty *h,
+                                        uint32_t treaty,
+                                        uint32_t index,
+                                        uint32_t *out_code);
+
+/**
+ * Invites a party to a draft.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_invite(struct KodTreaty *h,
+                                 uint32_t treaty,
+                                 uint32_t party,
+                                 uint32_t *out_code);
+
+/**
+ * Sets the term of a draft (0 = indefinite).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_set_term(struct KodTreaty *h,
+                                   uint32_t treaty,
+                                   uint32_t years,
+                                   uint32_t *out_code);
+
+/**
+ * Proposes a draft; foreign parties answer at once.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_propose(struct KodTreaty *h, uint32_t treaty, uint32_t *out_code);
+
+/**
+ * A party ratifies (`approve` 1) or refuses (0) a proposal.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_ratify(struct KodTreaty *h,
+                                 uint32_t treaty,
+                                 uint32_t party,
+                                 uint8_t approve,
+                                 uint32_t *out_code);
+
+/**
+ * A party gives notice; it leaves after the notice period.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_withdraw(struct KodTreaty *h,
+                                   uint32_t treaty,
+                                   uint32_t party,
+                                   uint32_t *out_code);
+
+/**
+ * A party breaks a treaty in force (recorded; arbitration if agreed).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_breach(struct KodTreaty *h,
+                                 uint32_t treaty,
+                                 uint32_t party,
+                                 uint32_t *out_code);
+
+/**
+ * Founds an organization (purpose 0..=4, yearly fee in thousand, majority
+ * for accessions in per mille); `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_treaty_found_organization(struct KodTreaty *h,
+                                             const uint8_t *name,
+                                             size_t name_len,
+                                             uint8_t purpose,
+                                             uint32_t fee,
+                                             uint32_t majority,
+                                             uint32_t founder,
+                                             uint32_t *out_code,
+                                             uint32_t *out_id);
+
+/**
+ * A state applies to join; `out_id` receives the accession treaty.
+ *
+ * # Safety
+ * `h` live handle; outputs null or valid.
+ */
+enum KodStatus kod_treaty_apply_membership(struct KodTreaty *h,
+                                           uint32_t organization,
+                                           uint32_t party,
+                                           uint32_t *out_code,
+                                           uint32_t *out_id);
+
+/**
+ * A member leaves an organization at once.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_leave_organization(struct KodTreaty *h,
+                                             uint32_t organization,
+                                             uint32_t party,
+                                             uint32_t *out_code);
+
+/**
+ * Throws a draft away.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_discard(struct KodTreaty *h, uint32_t treaty, uint32_t *out_code);
+
+/**
+ * Simulates one year: notices, expiry, lapsed proposals, fees, trust.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_advance_year(struct KodTreaty *h, uint32_t *out_code);
+
+/**
+ * Moves to a later year without simulating the years between.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_sync_year(struct KodTreaty *h, int32_t year, uint32_t *out_code);
+
+/**
+ * Copies the JSON view (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_treaty_view_json(struct KodTreaty *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Writes the state (schema `kod.treaty` 1, checksummed save file).
+ *
+ * # Safety
+ * As [`kod_treaty_view_json`].
+ */
+enum KodStatus kod_treaty_save(struct KodTreaty *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a state written by `kod_treaty_save` (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_treaty_load(uint32_t abi_version,
+                               const uint8_t *data,
+                               size_t len,
+                               struct KodTreaty **out);
 
 /**
  * Creates the default state (German, 1920 × 1080, 100 %, tutorial on).

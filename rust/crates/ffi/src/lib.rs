@@ -46,6 +46,7 @@ pub mod scenario;
 pub mod settlement;
 pub mod stats;
 pub mod symbol;
+pub mod treaty;
 pub mod ux;
 pub mod welfare;
 

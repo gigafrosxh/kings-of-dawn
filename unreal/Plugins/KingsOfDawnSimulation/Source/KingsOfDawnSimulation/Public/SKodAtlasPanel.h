@@ -476,6 +476,46 @@ public:
 	TArray<TPair<FText, FText>> GetResearchDetails() const;
 	/** Technologies of the field in the list: the newest known, every open one and the next locked ones. */
 	TArray<uint32> GetResearchList() const;
+	/** F-28 (#38): treaty panel (mockup f28); tabs 0 Verträge, 1 Bündnisse, 2 Organisationen. */
+	void SetTreatyOpen(bool bOpen);
+	bool IsTreatyOpen() const { return bTreaty; }
+	void SetTreatyTab(uint8 Tab);
+	uint8 GetTreatyTab() const { return TreatyTab; }
+	/** Selected treaty of the own country: the chosen one, else one waiting for the own answer, else a draft, else one in force. */
+	uint32 GetTreatySelected() const;
+	void SelectTreaty(uint32 Treaty);
+	/** Selected alliance (first active one by default). */
+	uint32 GetTreatyAlliance() const;
+	void SelectTreatyAlliance(uint32 Alliance);
+	uint32 GetTreatyOrganization() const;
+	void SelectTreatyOrganization(uint32 Organization);
+	/** Picker under the draft: 1 "Klausel hinzufügen", 2 "Partei einladen" (the same again closes it). */
+	void SetTreatyPicker(uint8 Picker);
+	uint8 GetTreatyPicker() const { return TreatyPicker; }
+	/** New draft with the best-liked state; `Kind` < 7 adds that clause. Returns its id (0: rejected). */
+	uint32 NewTreatyDraft(uint8 Kind);
+	bool AddTreatyClause(uint8 Kind);
+	/** Value of a clause: tariff ±1 %, fee ±100 Tsd., the next right. */
+	bool StepTreatyClause(int32 Index, int32 Sign);
+	bool StepTreatyClauseYears(int32 Index, int32 Sign);
+	bool RemoveTreatyClause(int32 Index);
+	bool InviteTreatyParty(uint32 Party);
+	bool StepTreatyTerm(int32 Sign);
+	bool SetTreatyTitle(const FString& Title);
+	/** "Vertrag vorschlagen": the partners answer at once. */
+	bool ProposeTreaty();
+	/** "Ratifizieren" (or refuse) the selected treaty. */
+	bool RatifyTreaty(bool bApprove);
+	/** "Austritt": notice on the selected treaty (tab Bündnisse: the alliance's treaty). */
+	bool WithdrawTreaty();
+	/** The own country breaks the selected treaty (recorded). */
+	bool BreakTreaty();
+	bool DiscardTreaty();
+	bool ApplyTreatyMembership();
+	bool LeaveTreatyOrganization();
+	uint32 FoundTreatyOrganization();
+	/** Details (mockup): Vertrag, Parteien, Laufzeit, a row per clause, Status. */
+	TArray<TPair<FText, FText>> GetTreatyDetails() const;
 	/** Runs a shortcut action (kod-ux tags). */
 	void RunAction(uint8 Action);
 	/** The next key press is bound to `Action` (255 = cancel). */
@@ -646,6 +686,14 @@ private:
 	TSharedRef<SWidget> BuildOpinionPanel();
 	TSharedRef<SWidget> BuildEnvironmentPanel();
 	TSharedRef<SWidget> BuildResearchPanel();
+	TSharedRef<SWidget> BuildTreatyPanel();
+	bool bTreaty = false;
+	uint8 TreatyTab = 0;
+	uint32 TreatySelected = 0;
+	uint32 TreatyAllianceSelected = 0;
+	uint32 TreatyOrganizationSelected = 0;
+	uint8 TreatyPicker = 0;
+	FText TreatyNote;
 	bool bResearch = false;
 	uint8 ResearchTab = 0;
 	uint8 ResearchField = 1;
