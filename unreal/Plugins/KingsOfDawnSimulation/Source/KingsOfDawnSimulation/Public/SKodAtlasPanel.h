@@ -449,6 +449,33 @@ public:
 	TArray<TPair<FText, FText>> GetEnvironmentDetails() const;
 	/** The twelve months of the chart of the current tab (forecast, temperature or water). */
 	TArray<double> GetEnvironmentChart() const;
+	/** F-26 (#36): research panel (mockup f26); tabs 0 Technologien, 1 Institute, 2 Patente. */
+	void SetResearchOpen(bool bOpen);
+	bool IsResearchOpen() const { return bResearch; }
+	void SetResearchTab(uint8 Tab);
+	uint8 GetResearchTab() const { return ResearchTab; }
+	/** Field of the technology list and of "Forschung starten" (actions Industrie, Medizin, Verkehr, Grundlagen); shows the Technologien tab. */
+	void SetResearchField(uint8 Field);
+	uint8 GetResearchField() const { return ResearchField; }
+	/** Selected institution (first with a project, else the first). */
+	uint32 GetResearchInstitution() const;
+	void SelectResearchInstitution(uint32 Institution);
+	/** "Forschung starten": the earliest available technology of the field on the least capable idle institution that can take it. */
+	bool StartResearchInField();
+	/** Researches a technology on the least capable idle institution that can take it. */
+	bool StartResearchTech(uint32 Tech);
+	bool CancelResearchProject(uint32 Institution);
+	bool BuyResearchLicence(uint32 Tech);
+	/** Sandbox: the technology is known at once. */
+	bool GrantResearchTech(uint32 Tech);
+	/** Founds an institution of `Kind`; returns its id (0: rejected). */
+	uint32 FoundResearchInstitution(uint8 Kind);
+	bool StepResearchBudget(int32 Sign);
+	bool StepResearchEducation(int32 Sign);
+	/** Details (mockup): Forschungsplätze, Budget, Aktiv, Fortschritt, Restzeit. */
+	TArray<TPair<FText, FText>> GetResearchDetails() const;
+	/** Technologies of the field in the list: the newest known, every open one and the next locked ones. */
+	TArray<uint32> GetResearchList() const;
 	/** Runs a shortcut action (kod-ux tags). */
 	void RunAction(uint8 Action);
 	/** The next key press is bound to `Action` (255 = cancel). */
@@ -618,6 +645,12 @@ private:
 	TSharedRef<SWidget> BuildWelfarePanel();
 	TSharedRef<SWidget> BuildOpinionPanel();
 	TSharedRef<SWidget> BuildEnvironmentPanel();
+	TSharedRef<SWidget> BuildResearchPanel();
+	bool bResearch = false;
+	uint8 ResearchTab = 0;
+	uint8 ResearchField = 1;
+	uint32 ResearchInstitution = 0;
+	FText ResearchNote;
 	bool bEnvironment = false;
 	uint8 EnvironmentTab = 0;
 	uint32 EnvironmentRegion = 0;

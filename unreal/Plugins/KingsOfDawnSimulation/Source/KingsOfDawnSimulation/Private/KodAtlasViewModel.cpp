@@ -29,6 +29,7 @@
 #include "KodWelfareRegistry.h"
 #include "KodOpinionRegistry.h"
 #include "KodEnvironmentRegistry.h"
+#include "KodResearchRegistry.h"
 #include "KodUxRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -277,6 +278,10 @@ bool FKodAtlasViewModel::HasEconomyData() const
 
 FKodAtlasViewModel::~FKodAtlasViewModel()
 {
+	if (ResearchRegistry)
+	{
+		ResearchRegistry->OnChanged().Remove(ResearchChangedHandle);
+	}
 	if (EnvironmentRegistry)
 	{
 		EnvironmentRegistry->OnChanged().Remove(EnvironmentChangedHandle);
@@ -800,6 +805,45 @@ bool FKodAtlasViewModel::AttachEnvironment(TSharedPtr<FKodEnvironmentRegistry> R
 		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
 	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
 	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncEnvironment);
+	return true;
+}
+
+void FKodAtlasViewModel::SetResearchRegistry(TSharedPtr<FKodResearchRegistry> Registry)
+{
+	if (ResearchRegistry)
+	{
+		ResearchRegistry->OnChanged().Remove(ResearchChangedHandle);
+	}
+	ResearchRegistry = MoveTemp(Registry);
+	if (ResearchRegistry)
+	{
+		ResearchChangedHandle = ResearchRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SyncResearch()
+{
+	FKodResearchRegistry* Research = ResearchRegistry.Get();
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (Research && Game && Game->IsValid())
+	{
+		Research->SyncToYear(Game->View().Year);
+	}
+}
+
+bool FKodAtlasViewModel::AttachResearch(TSharedPtr<FKodResearchRegistry> Registry)
+{
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (!Registry || !Game || !Registry->Create(Game->IsValid() ? Game->View().Year : 1936))
+	{
+		return false;
+	}
+	SetResearchRegistry(Registry);
+	Game->AddSaveModule({TEXT("research"), [Registry](TArray<uint8>& Out) { return Registry->SaveState(Out); },
+		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
+	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
+	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncResearch);
 	return true;
 }
 

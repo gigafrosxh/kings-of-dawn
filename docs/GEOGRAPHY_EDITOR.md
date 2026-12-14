@@ -613,3 +613,20 @@ Das Panel **Umwelt & Landwirtschaft** (Staatsaktion oder Befehlszentrale) zeigt 
 - **Paketprüfung:** `-KodEnvironmentCheck` prüft im gepackten Spiel den Zustand, die Epochenregeln, deterministisches Wetter, eine Sandbox-Dürre mit Ernteschock, das Marktangebot und den Preis, eine erschöpfte Lagerstätte, Speichern und Laden. `-KodEnvironmentTab=0|1|2` und `-KodEnvironmentPlan` öffnen das Panel für Screenshots.
 
 **Grenzen:** Umwelt und Landwirtschaft gehören zu einem Beispielstaat mit vier Regionen, nicht zu den Provinzen des Atlas. Wetter, Erträge und Emissionen sind Spielmodelle, keine historischen Daten. Die Industrie des Spiels erzeugt noch keine Emissionen; sie stammen aus Lagerstätten und Holzeinschlag.
+
+## Forschung, Erfindungen und Wissenstransfer (F-26)
+
+Das Panel **Forschung** (Staatsaktion oder Befehlszentrale) zeigt Technologien, Institute und Patente des Spiels. Die Regeln liegen im Rust-Crate `kod-research`; Unreal stellt nur dar und leitet weiter.
+
+- **Technologiebaum:** 43 Technologien in vier Bereichen (Grundlagen, Industrie, Medizin, Verkehr) von der Schrift bis zur Fusion. Jede Technologie hat ein historisches Jahr, Kosten in Forschungspunkten, Voraussetzungen und ein Mindestinstitut. Der Voraussetzungsgraph ist immer kreisfrei: Auch in der Sandbox lehnt das Spiel Voraussetzungen ab, die einen Kreis bilden würden.
+- **Freischaltung:** Erforschen lässt sich nur, was alle Voraussetzungen erfüllt. Gesperrte Technologien zeigen, was noch fehlt.
+- **Alternativgeschichte:** Sind die Voraussetzungen bekannt, darf auch vor dem historischen Jahr geforscht werden. Jedes Jahr Vorsprung kostet 0,5 % mehr, höchstens 300 %. In der Sandbox entfällt der Aufschlag, und Technologien lassen sich direkt gewähren.
+- **Institute:** Werkstatt, Klosterschule, Universität, Akademie, Industrielabor und Forschungszentrum leisten unterschiedlich viele Punkte und kosten Unterhalt. Im Realismus brauchen Klosterschulen und Universitäten die Schrift, Akademien den Buchdruck, Industrielabore die Elektrizität und Forschungszentren den Computer. Jedes Institut ist ein Forschungsplatz mit einem Projekt. Budget und Bildung beschleunigen alle Institute.
+- **Wissenstransfer:** Was das Ausland schon kennt, wird billiger und verbreitet sich mit der Zeit von selbst, schneller mit mehr Bildung und mehr Staaten, die es kennen. Ein ausländisches Patent halbiert die Verbreitung.
+- **Patente:** Im Realismus gibt es Patente ab 1474; sie gelten 20 Jahre. Wer eine Technologie zuerst erfindet, erhält das Patent. Ein ausländisches Patent lässt sich mit einer Lizenz umgehen. Nutzt das Ausland eigene Patente, fließen Lizenzgebühren.
+- **Ausland:** Drei Staaten (Nordreich, Westbund, Südliga) liegen dem historischen Pfad voraus oder hinterher und lernen jedes Jahr hinzu.
+- **Bedienung:** Die Aktionen Industrie, Medizin, Verkehr und Grundlagen wählen den Bereich; „Forschung starten“ beginnt die früheste erforschbare Technologie des Bereichs auf dem kleinsten freien Institut, das sie erforschen kann. „Hierarchie / Struktur“ zeigt die Forschungsplätze und woran jeder arbeitet.
+- **Spiel:** Das Beispielland startet im Spieljahr und simuliert je Spieljahr ein Jahr. Es wird mit dem Spielstand gespeichert und geladen.
+- **Paketprüfung:** `-KodResearchCheck` prüft im gepackten Spiel den Zustand, fehlende Voraussetzungen, abgelehnte Kreise, eine Lizenz, frühe Erfindung im Jahr 476, keine Patente vor 1474, deterministischen Fortschritt, Speichern und Laden. `-KodResearchTab=0|1|2` und `-KodResearchField=0..3` öffnen das Panel für Screenshots.
+
+**Grenzen:** Forschung gehört zu einem fiktiven Beispielland mit drei fiktiven Nachbarn, nicht zu den Staaten des Atlas. Die Jahre der Technologien folgen grob der Geschichte; Kosten, Leistungen und Verbreitung sind Spielmodelle, keine historischen Daten. Erforschte Technologien schalten in anderen Systemen (Industrie, Militär, Gesundheit) noch nichts frei.

@@ -110,6 +110,21 @@
 #define VIEW_DONE 20
 
 /**
+ * Most yearly research records in the JSON view (the newest).
+ */
+#define RESEARCH_VIEW_HISTORY 60
+
+/**
+ * Most research log entries in the JSON view (the newest).
+ */
+#define RESEARCH_VIEW_LOG 20
+
+/**
+ * Most patents in the JSON view (those in force and the newest expired).
+ */
+#define RESEARCH_VIEW_PATENTS 30
+
+/**
  * Offset between scenario ids of separate data runs of one atlas polity
  * (`scenario_id % KOD_SCENARIO_RUN_ID_STRIDE` = atlas polity id, #79).
  */
@@ -299,6 +314,11 @@ typedef struct KodPolity KodPolity;
  * Opaque population registry handle.
  */
 typedef struct KodPopulation KodPopulation;
+
+/**
+ * Opaque handle of the research registry.
+ */
+typedef struct KodResearch KodResearch;
 
 /**
  * Opaque scenario-setup handle.
@@ -5734,6 +5754,235 @@ enum KodStatus kod_population_load(uint32_t abi_version,
                                    const uint8_t *data,
                                    size_t len,
                                    struct KodPopulation **out);
+
+/**
+ * Creates an empty registry (no technologies) starting in `year`.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_research_create(uint32_t abi_version, int32_t year, struct KodResearch **out);
+
+/**
+ * Creates a registry with the built-in technology graph and nothing known.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_research_create_catalogue(uint32_t abi_version,
+                                             int32_t year,
+                                             struct KodResearch **out);
+
+/**
+ * Creates a registry with the fictional example country in `year`.
+ *
+ * # Safety
+ * `out` valid for writes.
+ */
+enum KodStatus kod_research_create_fixture(uint32_t abi_version,
+                                           int32_t year,
+                                           struct KodResearch **out);
+
+/**
+ * Releases a handle (null ignored).
+ *
+ * # Safety
+ * `h` null or a live handle, destroyed at most once.
+ */
+void kod_research_destroy(struct KodResearch *h);
+
+/**
+ * Switches realism (0) and sandbox (1).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_research_set_mode(struct KodResearch *h, uint8_t mode, uint32_t *out_code);
+
+/**
+ * Adds a technology (field 0..=3, least institution 0..=5 or -1 for none,
+ * `count` prerequisite ids); `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `key`, `name` valid for their lengths; `prerequisites`
+ * valid for `count`; outputs null or valid.
+ */
+enum KodStatus kod_research_add_technology(struct KodResearch *h,
+                                           const uint8_t *key,
+                                           size_t key_len,
+                                           const uint8_t *name,
+                                           size_t name_len,
+                                           uint8_t field,
+                                           int32_t year,
+                                           uint64_t cost,
+                                           const uint32_t *prerequisites,
+                                           size_t count,
+                                           int32_t institution,
+                                           uint8_t patentable,
+                                           uint32_t *out_code,
+                                           uint32_t *out_id);
+
+/**
+ * Replaces the prerequisites of a technology (sandbox; refused with code 4
+ * if they would form a cycle).
+ *
+ * # Safety
+ * `h` live handle; `prerequisites` valid for `count`; `out_code` null or
+ * valid.
+ */
+enum KodStatus kod_research_set_prerequisites(struct KodResearch *h,
+                                              uint32_t tech,
+                                              const uint32_t *prerequisites,
+                                              size_t count,
+                                              uint32_t *out_code);
+
+/**
+ * Founds an institution of `kind` (0..=5); `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_research_found_institution(struct KodResearch *h,
+                                              const uint8_t *name,
+                                              size_t name_len,
+                                              uint8_t kind,
+                                              uint32_t *out_code,
+                                              uint32_t *out_id);
+
+/**
+ * Closes an institution (its project is lost).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_research_close_institution(struct KodResearch *h,
+                                              uint32_t institution,
+                                              uint32_t *out_code);
+
+/**
+ * Sets the research budget (‰ of normal, 0..=2000).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_research_set_budget(struct KodResearch *h, uint16_t level, uint32_t *out_code);
+
+/**
+ * Sets the education of the population (‰, 0..=1000).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_research_set_education(struct KodResearch *h,
+                                          uint16_t level,
+                                          uint32_t *out_code);
+
+/**
+ * Starts researching `tech` at an idle `institution` (prerequisites needed).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_research_start(struct KodResearch *h,
+                                  uint32_t institution,
+                                  uint32_t tech,
+                                  uint32_t *out_code);
+
+/**
+ * Cancels the project of an institution.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_research_cancel(struct KodResearch *h, uint32_t institution, uint32_t *out_code);
+
+/**
+ * Grants a technology at once (sandbox; prerequisites still needed).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_research_grant(struct KodResearch *h, uint32_t tech, uint32_t *out_code);
+
+/**
+ * Buys a licence of a foreign patent (prerequisites needed).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_research_buy_licence(struct KodResearch *h, uint32_t tech, uint32_t *out_code);
+
+/**
+ * Adds a foreign state `lead` years ahead (negative: behind) of the
+ * historical path; `out_id` receives its id.
+ *
+ * # Safety
+ * `h` live handle; `name` valid for `name_len`; outputs null or valid.
+ */
+enum KodStatus kod_research_add_foreign(struct KodResearch *h,
+                                        const uint8_t *name,
+                                        size_t name_len,
+                                        int32_t lead,
+                                        uint32_t *out_code,
+                                        uint32_t *out_id);
+
+/**
+ * A foreign state learns a technology (its prerequisites needed there).
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_research_foreign_learns(struct KodResearch *h,
+                                           uint32_t foreign,
+                                           uint32_t tech,
+                                           uint32_t *out_code);
+
+/**
+ * Moves to a later year without simulating the years between.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_research_sync_year(struct KodResearch *h, int32_t year, uint32_t *out_code);
+
+/**
+ * Simulates one year: research, knowledge transfer, foreign progress,
+ * patents and licence fees.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_research_advance_year(struct KodResearch *h, uint64_t seed, uint32_t *out_code);
+
+/**
+ * Copies the JSON view (two-call pattern).
+ *
+ * # Safety
+ * `h` live handle; `buf` null or valid for `cap`; `out_len` valid.
+ */
+enum KodStatus kod_research_view_json(struct KodResearch *h,
+                                      uint8_t *buf,
+                                      size_t cap,
+                                      size_t *out_len);
+
+/**
+ * Writes the state (schema `kod.research` 1, checksummed save file).
+ *
+ * # Safety
+ * As [`kod_research_view_json`].
+ */
+enum KodStatus kod_research_save(struct KodResearch *h, uint8_t *buf, size_t cap, size_t *out_len);
+
+/**
+ * Restores a state written by `kod_research_save` (invariants checked).
+ *
+ * # Safety
+ * `data` valid for `len`; `out` valid for writes.
+ */
+enum KodStatus kod_research_load(uint32_t abi_version,
+                                 const uint8_t *data,
+                                 size_t len,
+                                 struct KodResearch **out);
 
 /**
  * Creates a setup against the synthetic M0 fixture atlas (tests only).

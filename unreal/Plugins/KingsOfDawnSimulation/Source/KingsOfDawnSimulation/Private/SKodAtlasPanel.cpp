@@ -812,6 +812,13 @@ void SKodAtlasPanel::Rebuild()
 		return;
 	}
 
+	// F-26: the research panel replaces the side panel (mockup f26).
+	if (bResearch && VM.GetResearchRegistry())
+	{
+		Side->AddSlot().AutoHeight()[BuildResearchPanel()];
+		return;
+	}
+
 	// F-25: the environment panel replaces the side panel (mockup f25).
 	if (bEnvironment && VM.GetEnvironmentRegistry())
 	{
@@ -1528,6 +1535,10 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildPolityPanel() const
 		if (VM.GetEnvironmentRegistry())
 		{
 			Actions->AddSlot(1, 11)[MakeButton(LOCTEXT("POpenEnvironment", "Umwelt & Landwirtschaft"), [Self]() { Self->SetEnvironmentOpen(true); })];
+		}
+		if (VM.GetResearchRegistry())
+		{
+			Actions->AddSlot(0, 12)[MakeButton(LOCTEXT("POpenResearch", "Forschung"), [Self]() { Self->SetResearchOpen(true); })];
 		}
 		break;
 	case EKodPolityTab::Identity:
@@ -7012,7 +7023,7 @@ void SKodAtlasPanel::SetGameOpen(bool bOpen)
 {
 	if (bOpen)
 	{
-		bSettings = bNotes = bSearch = bStats = bDynasty = bElections = bJustice = bCulture = bWelfare = bOpinion = bEnvironment = false;
+		bSettings = bNotes = bSearch = bStats = bDynasty = bElections = bJustice = bCulture = bWelfare = bOpinion = bEnvironment = bResearch = false;
 	}
 	bGamePanel = bOpen;
 	bAiPanel = bAiPanel && !bOpen;

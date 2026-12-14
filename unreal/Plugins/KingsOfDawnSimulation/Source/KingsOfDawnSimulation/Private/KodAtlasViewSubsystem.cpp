@@ -31,6 +31,7 @@
 #include "KodWelfareRegistry.h"
 #include "KodOpinionRegistry.h"
 #include "KodEnvironmentRegistry.h"
+#include "KodResearchRegistry.h"
 #include "KodUxRegistry.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -88,7 +89,7 @@ namespace
 				TEXT("KodPopulationCheck"), TEXT("KodMarketCheck"), TEXT("KodSettlementCheck"),
 				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck"), TEXT("KodNetworkCheck"),
 				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck"), TEXT("KodDynastyCheck"), TEXT("KodElectionsCheck"), TEXT("KodJusticeCheck"), TEXT("KodCultureCheck"),
-				TEXT("KodWelfareCheck"), TEXT("KodOpinionCheck"), TEXT("KodEnvironmentCheck")
+				TEXT("KodWelfareCheck"), TEXT("KodOpinionCheck"), TEXT("KodEnvironmentCheck"), TEXT("KodResearchCheck")
 			};
 			for (const TCHAR* Name : Names)
 			{
@@ -1695,6 +1696,70 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		}
 		Checks.Record(TEXT("KodEnvironmentCheck"), bOk);
 	}
+	// F-26 (#36): research, inventions and knowledge transfer; the example country starts in
+	// the game year, simulates one year per game year and travels with the game save.
+	if (!ViewModel->AttachResearch(MakeShared<FKodResearchRegistry>()))
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("Research registry could not be created: %s"), *FKodSimulationHandle::LastError());
+	}
+	if (Checks.IsRequested(TEXT("KodResearchCheck")))
+	{
+		// Packaged-game check of F-26: the game's research, prerequisites, refused cycles, early
+		// invention (alternative history), no patents before 1474, seeded progress, a licence
+		// and a save round trip on probes.
+		const FKodResearchRegistry* Live = ViewModel->GetResearchRegistry();
+		const FKodResearchView V = Live ? Live->View() : FKodResearchView();
+		bool bOk = PackageStep(TEXT("KodResearchCheck"), TEXT("research state"), Live && V.Error.IsEmpty() && V.Errors == 0 && V.Total == 43
+			&& V.Slots == 3 && V.Foreign.Num() == 3 && V.Kinds.Num() == 6);
+		FKodResearchRegistry Probe;
+		bOk = bOk && PackageStep(TEXT("KodResearchCheck"), TEXT("create"), Probe.Create(1936) && Probe.View().Active == 3 && Probe.View().OwnPatents == 1
+			&& Probe.View().ForeignPatents == 3 && Probe.View().Known == 30);
+		const FKodResearchView P = Probe.View();
+		const FKodResTech* Ai = P.FindKey(TEXT("ai"));
+		const FKodResTech* Writing = P.FindKey(TEXT("writing"));
+		const FKodResTech* Computer = P.FindKey(TEXT("computer"));
+		bOk = bOk && PackageStep(TEXT("KodResearchCheck"), TEXT("catalogue"), Ai && Writing && Computer && Ai->Status == FKodResearchRegistry::Locked
+			&& Computer->Status == FKodResearchRegistry::Available && Computer->PatentHolder > 0);
+		// Unlocking needs the prerequisites.
+		const uint32 Lab = bOk ? Probe.FoundInstitution(TEXT("Prüflabor"), FKodResearchRegistry::IndustrialLab) : 0;
+		bOk = bOk && PackageStep(TEXT("KodResearchCheck"), TEXT("prerequisites"), Lab != 0 && !Probe.StartResearch(Lab, Ai->Id)
+			&& Probe.GetMessage().ToString().Contains(TEXT("Voraussetzungen")), Probe.GetMessage());
+		bOk = bOk && PackageStep(TEXT("KodResearchCheck"), TEXT("realism"), !Probe.GrantTechnology(Ai->Id) && Probe.GetMessage().ToString().Contains(TEXT("Sandbox")), Probe.GetMessage());
+		// A licence bypasses the foreign patent.
+		bOk = bOk && PackageStep(TEXT("KodResearchCheck"), TEXT("licence"), Probe.BuyLicence(Computer->Id)
+			&& Probe.View().FindTech(Computer->Id)->Status == FKodResearchRegistry::Known && Probe.View().Licences > 0, Probe.GetMessage());
+		// No cycles in the prerequisite graph, even in the sandbox.
+		const uint32 Telescope = bOk && Probe.SetMode(1) ? Probe.AddTechnology(TEXT("telescope"), TEXT("Fernrohr"), FKodResearchRegistry::Basics, 1608, 500, {Writing->Id}, -1, true) : 0;
+		const uint32 Microscope = Telescope ? Probe.AddTechnology(TEXT("microscope"), TEXT("Mikroskop"), FKodResearchRegistry::Medicine, 1620, 500, {Telescope}, -1, false) : 0;
+		bOk = bOk && PackageStep(TEXT("KodResearchCheck"), TEXT("cycle"), Microscope != 0 && !Probe.SetPrerequisites(Telescope, {Microscope})
+			&& Probe.GetMessage().ToString().Contains(TEXT("Kreis")), Probe.GetMessage());
+		// Alternative history: early invention with the prerequisites known, at a surcharge.
+		FKodResearchRegistry Early;
+		bOk = bOk && PackageStep(TEXT("KodResearchCheck"), TEXT("early invention"), Early.Create(476)
+			&& Early.View().Technologies.ContainsByPredicate([](const FKodResTech& T) { return T.Status == FKodResearchRegistry::Researching && T.Early > 0 && T.Surcharge > 0; }));
+		FKodResearchRegistry Medieval;
+		bOk = bOk && PackageStep(TEXT("KodResearchCheck"), TEXT("no patents before 1474"), Medieval.Create(1400) && Medieval.SyncToYear(1460) && Medieval.View().Patents.Num() == 0);
+		// The same game years bring the same progress.
+		FKodResearchRegistry Twin, Other;
+		bOk = bOk && PackageStep(TEXT("KodResearchCheck"), TEXT("seeded progress"), Twin.Create(1936) && Other.Create(1936) && Twin.SyncToYear(1945) && Other.SyncToYear(1945)
+			&& Twin.View().Known == Other.View().Known && Twin.View().Known > 30 && Twin.View().Spent == Other.View().Spent);
+		TArray<uint8> Bytes;
+		bOk = bOk && PackageStep(TEXT("KodResearchCheck"), TEXT("save"), Twin.SaveState(Bytes) && Twin.SetBudget(1500));
+		TFunction<void()> Restore = bOk ? Twin.PrepareRestore(&Bytes) : TFunction<void()>();
+		bOk = bOk && PackageStep(TEXT("KodResearchCheck"), TEXT("load"), static_cast<bool>(Restore));
+		if (bOk)
+		{
+			Restore();
+			const FKodResearchView Back = Twin.View();
+			bOk = PackageStep(TEXT("KodResearchCheck"), TEXT("loaded state"), Back.Year == 1945 && Back.Budget == 1000 && Back.Errors == 0 && Back.Known == Other.View().Known);
+		}
+		if (bOk)
+		{
+			UE_LOG(LogKodSimulation, Display, TEXT("KodResearchCheck: %d of %d technologies in %d, %d slots, %lld points, %d own and %d foreign patents, licence, no cycle, save/load"),
+				V.Known, V.Total, V.Year, V.Slots, V.Points, V.OwnPatents, V.ForeignPatents);
+		}
+		Checks.Record(TEXT("KodResearchCheck"), bOk);
+	}
 	// F-42 (#52): the player's preferences, shortcuts, tutorial and notifications
 	// (Saved/KingsOfDawn/settings.kodux), applied before the first frame.
 	{
@@ -1872,6 +1937,17 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		FParse::Value(FCommandLine::Get(), TEXT("KodEnvironmentTab="), Tab);
 		Panel->SetEnvironmentTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
 		Panel->SetEnvironmentPlanOpen(FParse::Param(FCommandLine::Get(), TEXT("KodEnvironmentPlan")));
+	}
+	if (Checks.IsRequested(TEXT("KodResearchCheck")))
+	{
+		Panel->SetResearchOpen(true);
+		// -KodResearchTab=1 shows the institutes, 2 the patents; -KodResearchField=0..3 the field.
+		int32 Field = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("KodResearchField="), Field);
+		Panel->SetResearchField(static_cast<uint8>(FMath::Clamp(Field, 0, 3)));
+		int32 Tab = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("KodResearchTab="), Tab);
+		Panel->SetResearchTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
 	}
 	if (Checks.IsRequested(TEXT("KodConstitutionCheck")))
 	{
