@@ -589,6 +589,27 @@ fn validation_of_drafts() {
             years: 0,
         },
     );
+    assert!(
+        refused(
+            &s,
+            TreatyCommand::SetClause {
+                treaty: id,
+                index: 0,
+                value: 0,
+                years: 0
+            }
+        )
+        .contains("range")
+    );
+    run(
+        &mut s,
+        TreatyCommand::SetClause {
+            treaty: id,
+            index: 0,
+            value: 400,
+            years: 0,
+        },
+    );
     run(&mut s, TreatyCommand::Propose { treaty: id });
     assert!(
         refused(
@@ -609,9 +630,9 @@ fn validation_of_drafts() {
         },
     );
     assert_eq!(s.treaties[&id].title, "Dreierabkommen");
-    assert_eq!(s.indicators().fees, 300);
+    assert_eq!(s.indicators().fees, 400);
     advance(&mut s, 2);
-    assert_eq!(s.fees_paid, 600);
+    assert_eq!(s.fees_paid, 800);
     let gone = draft(&mut s, &[1, 3], 0, &[]);
     run(&mut s, TreatyCommand::DiscardDraft { treaty: gone });
     assert!(!s.treaties.contains_key(&gone));

@@ -574,6 +574,17 @@ pub enum TreatyCommand {
         /// Years, 0: the whole treaty.
         years: u16,
     },
+    /// Change value and years of a clause of a draft.
+    SetClause {
+        /// Draft.
+        treaty: TreatyId,
+        /// Index.
+        index: u8,
+        /// Value.
+        value: u32,
+        /// Years, 0: the whole treaty.
+        years: u16,
+    },
     /// Remove a clause from a draft.
     RemoveClause {
         /// Draft.
@@ -1252,6 +1263,34 @@ impl TreatyState {
                 }
                 Ok(())
             }
+            C::SetClause {
+                treaty,
+                index,
+                value,
+                years,
+            } => {
+                let t = self.draft(*treaty)?;
+                let c = t
+                    .clauses
+                    .get(usize::from(*index))
+                    .ok_or_else(|| unknown("unknown clause"))?;
+                if !c.kind.values().contains(value) {
+                    return Err(invalid("clause value out of range"));
+                }
+                if *years > MAX_TERM || (t.years > 0 && *years > t.years) {
+                    return Err(invalid("a clause cannot run longer than the treaty"));
+                }
+                if c.kind == ClauseKind::Rights
+                    && t.clauses.iter().enumerate().any(|(i, x)| {
+                        i != usize::from(*index)
+                            && x.kind == ClauseKind::Rights
+                            && x.value == *value
+                    })
+                {
+                    return Err(conflict("clause already in the treaty"));
+                }
+                Ok(())
+            }
             C::RemoveClause { treaty, index } => {
                 let t = self.draft(*treaty)?;
                 if usize::from(*index) >= t.clauses.len() {
@@ -1503,6 +1542,22 @@ impl TreatyState {
                         ends: None,
                         ended: false,
                     });
+                }
+                ev.push(TreatyEvent::DraftChanged { treaty: *treaty });
+            }
+            C::SetClause {
+                treaty,
+                index,
+                value,
+                years,
+            } => {
+                if let Some(c) = self
+                    .treaties
+                    .get_mut(treaty)
+                    .and_then(|t| t.clauses.get_mut(usize::from(*index)))
+                {
+                    c.value = *value;
+                    c.years = *years;
                 }
                 ev.push(TreatyEvent::DraftChanged { treaty: *treaty });
             }
@@ -2294,6 +2349,7 @@ variant_codec!(TreatyCommand {
     16 => DiscardDraft { treaty },
     17 => AdvanceYear {},
     18 => SyncYear { year },
+    19 => SetClause { treaty, index, value, years },
 });
 variant_codec!(TreatyEvent {
     0 => ModeChanged { mode },

@@ -6840,6 +6840,19 @@ enum KodStatus kod_treaty_add_clause(struct KodTreaty *h,
                                      uint32_t *out_code);
 
 /**
+ * Changes value and years of clause `index` of a draft.
+ *
+ * # Safety
+ * `h` live handle; `out_code` null or valid.
+ */
+enum KodStatus kod_treaty_set_clause(struct KodTreaty *h,
+                                     uint32_t treaty,
+                                     uint32_t index,
+                                     uint32_t value,
+                                     uint32_t years,
+                                     uint32_t *out_code);
+
+/**
  * Removes clause `index` from a draft.
  *
  * # Safety

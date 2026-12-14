@@ -386,6 +386,33 @@ pub unsafe extern "C" fn kod_treaty_add_clause(
     unsafe { submit(h, c, out_code) }
 }
 
+/// Changes value and years of clause `index` of a draft.
+///
+/// # Safety
+/// `h` live handle; `out_code` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kod_treaty_set_clause(
+    h: *mut KodTreaty,
+    treaty: u32,
+    index: u32,
+    value: u32,
+    years: u32,
+    out_code: *mut u32,
+) -> KodStatus {
+    let Ok(index) = u8::try_from(index) else {
+        return bad("unknown clause");
+    };
+    let years = try_status!(years16(years));
+    let c = TreatyCommand::SetClause {
+        treaty: TreatyId(treaty),
+        index,
+        value,
+        years,
+    };
+    // SAFETY: forwarded.
+    unsafe { submit(h, c, out_code) }
+}
+
 /// Removes clause `index` from a draft.
 ///
 /// # Safety
