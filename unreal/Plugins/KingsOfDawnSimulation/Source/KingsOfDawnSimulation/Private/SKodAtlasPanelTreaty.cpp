@@ -127,7 +127,7 @@ uint32 SKodAtlasPanel::GetTreatySelected() const
 	{
 		for (const FKodTrTreaty& T : V.Treaties)
 		{
-			if (T.Status == Status && T.Includes(V.Own) && (Status != FKodTreatyRegistry::Ratifying || KodTrAwaiting(V, T)))
+			if (T.Status == Status && T.Organization == 0 && T.Includes(V.Own) && (Status != FKodTreatyRegistry::Ratifying || KodTrAwaiting(V, T)))
 			{
 				return T.Id;
 			}
@@ -655,12 +655,13 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildTreatyPanel()
 	{
 		const uint32 Selected = GetTreatySelected();
 		const FKodTrTreaty* T = V.FindTreaty(Selected);
-		// Overview: open treaties of the own country, the newest ended ones below.
+		// Overview: open treaties of the own country, the newest ended ones below. Accession treaties
+		// belong to the organizations tab and are not counted as treaties.
 		const TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
 		int32 Ended = 0;
 		for (const FKodTrTreaty& X : V.Treaties)
 		{
-			if (!X.Includes(V.Own) || (!KodTrOpen(X) && Ended++ >= KodTrEndedShown))
+			if (X.Organization != 0 || !X.Includes(V.Own) || (!KodTrOpen(X) && Ended++ >= KodTrEndedShown))
 			{
 				continue;
 			}
@@ -953,8 +954,8 @@ TSharedRef<SWidget> SKodAtlasPanel::BuildTreatyPanel()
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[KodTrRow(FText::FromString(X.Title), FText::GetEmpty())]
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4.f, 0.f)[MakeButton(LOCTEXT("TrYes", "Zustimmen"), [this, Id = X.Id]() { TreatySelected = Id; RatifyTreaty(true); })]
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[MakeButton(LOCTEXT("TrNo", "Ablehnen"), [this, Id = X.Id]() { TreatySelected = Id; RatifyTreaty(false); })]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4.f, 0.f)[MakeButton(LOCTEXT("TrYes", "Zustimmen"), [this, Id = X.Id]() { const uint32 Prev = TreatySelected; TreatySelected = Id; RatifyTreaty(true); TreatySelected = Prev; })]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[MakeButton(LOCTEXT("TrNo", "Ablehnen"), [this, Id = X.Id]() { const uint32 Prev = TreatySelected; TreatySelected = Id; RatifyTreaty(false); TreatySelected = Prev; })]
 				];
 			}
 		}
