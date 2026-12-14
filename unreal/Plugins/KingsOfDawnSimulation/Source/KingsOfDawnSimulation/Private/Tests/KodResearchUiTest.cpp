@@ -264,6 +264,13 @@ bool FKodResearchPanelTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("selected lab"), P.GetResearchInstitution(), Lab);
 	TestTrue(TEXT("started note"), KodResHasText(Root, TEXT("wird jetzt erforscht")));
 	TestTrue(TEXT("cancel"), P.CancelResearchProject(Lab));
+	// No licence bought yet: the costs read "0", not "0 Tsd." (#411).
+	P.SetResearchTab(2);
+	TestFalse(TEXT("no zero thousands (#411)"), KodSlateTest::FindWidget(Root, [](const TSharedRef<SWidget>& Widget)
+	{
+		return Widget->GetType() == TEXT("STextBlock") && StaticCastSharedRef<STextBlock>(Widget)->GetText().ToString() == TEXT("0 Tsd.");
+	}).IsValid());
+	P.SetResearchTab(0);
 	// Licence for computers from the patent abroad.
 	TestTrue(TEXT("licence button"), KodResHasButton(Root, TEXT("Lizenz kaufen")));
 	TestTrue(TEXT("licence"), P.BuyResearchLicence(V.FindKey(TEXT("computer"))->Id));
