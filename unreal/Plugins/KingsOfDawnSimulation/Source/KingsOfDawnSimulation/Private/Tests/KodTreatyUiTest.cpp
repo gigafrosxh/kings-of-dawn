@@ -241,6 +241,9 @@ bool FKodTreatyPanelTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(FString::Printf(TEXT("text %s"), Text), KodTrHasText(Root, Text));
 	}
+	// Accession treaties belong to the organizations, not to the treaty list (#414).
+	TestFalse(TEXT("accession hidden"), KodTrHasButton(Root, TEXT("Beitritt Westbund zu Liga der Staaten")));
+	TestTrue(TEXT("own treaty listed"), KodTrHasButton(Root, TEXT("Nichtangriffspakt mit dem Nordreich")));
 	// The offer waiting for the own answer comes first: "Ratifizieren".
 	const FKodTreatyView V0 = R.View();
 	const uint32 Offer = V0.FindTitle(TEXT("Schiedsabkommen mit dem Westbund"))->Id;
