@@ -30,6 +30,7 @@
 #include "KodOpinionRegistry.h"
 #include "KodEnvironmentRegistry.h"
 #include "KodResearchRegistry.h"
+#include "KodTreatyRegistry.h"
 #include "KodUxRegistry.h"
 #include "KodPersonRegistry.h"
 #include "KodSymbolRegistry.h"
@@ -278,6 +279,10 @@ bool FKodAtlasViewModel::HasEconomyData() const
 
 FKodAtlasViewModel::~FKodAtlasViewModel()
 {
+	if (TreatyRegistry)
+	{
+		TreatyRegistry->OnChanged().Remove(TreatyChangedHandle);
+	}
 	if (ResearchRegistry)
 	{
 		ResearchRegistry->OnChanged().Remove(ResearchChangedHandle);
@@ -844,6 +849,45 @@ bool FKodAtlasViewModel::AttachResearch(TSharedPtr<FKodResearchRegistry> Registr
 		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
 	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
 	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncResearch);
+	return true;
+}
+
+void FKodAtlasViewModel::SetTreatyRegistry(TSharedPtr<FKodTreatyRegistry> Registry)
+{
+	if (TreatyRegistry)
+	{
+		TreatyRegistry->OnChanged().Remove(TreatyChangedHandle);
+	}
+	TreatyRegistry = MoveTemp(Registry);
+	if (TreatyRegistry)
+	{
+		TreatyChangedHandle = TreatyRegistry->OnChanged().AddLambda([this]() { Changed.Broadcast(); });
+	}
+	Changed.Broadcast();
+}
+
+void FKodAtlasViewModel::SyncTreaty()
+{
+	FKodTreatyRegistry* Treaty = TreatyRegistry.Get();
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (Treaty && Game && Game->IsValid())
+	{
+		Treaty->SyncToYear(Game->View().Year);
+	}
+}
+
+bool FKodAtlasViewModel::AttachTreaty(TSharedPtr<FKodTreatyRegistry> Registry)
+{
+	FKodGameRegistry* Game = GameRegistry.Get();
+	if (!Registry || !Game || !Registry->Create(Game->IsValid() ? Game->View().Year : 1936))
+	{
+		return false;
+	}
+	SetTreatyRegistry(Registry);
+	Game->AddSaveModule({TEXT("treaty"), [Registry](TArray<uint8>& Out) { return Registry->SaveState(Out); },
+		[Registry](const TArray<uint8>* Bytes) { return Registry->PrepareRestore(Bytes); }});
+	Game->OnNewGame().AddLambda([Registry]() { Registry->Reset(); });
+	Game->OnChanged().AddSP(this, &FKodAtlasViewModel::SyncTreaty);
 	return true;
 }
 

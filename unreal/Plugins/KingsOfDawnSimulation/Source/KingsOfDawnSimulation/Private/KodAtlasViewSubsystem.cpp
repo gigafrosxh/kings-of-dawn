@@ -32,6 +32,7 @@
 #include "KodOpinionRegistry.h"
 #include "KodEnvironmentRegistry.h"
 #include "KodResearchRegistry.h"
+#include "KodTreatyRegistry.h"
 #include "KodUxRegistry.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -89,7 +90,7 @@ namespace
 				TEXT("KodPopulationCheck"), TEXT("KodMarketCheck"), TEXT("KodSettlementCheck"),
 				TEXT("KodFirmCheck"), TEXT("KodCurrencyCheck"), TEXT("KodNetworkCheck"),
 				TEXT("KodDiplomacyCheck"), TEXT("KodAiCheck"), TEXT("KodGameCheck"), TEXT("KodDynastyCheck"), TEXT("KodElectionsCheck"), TEXT("KodJusticeCheck"), TEXT("KodCultureCheck"),
-				TEXT("KodWelfareCheck"), TEXT("KodOpinionCheck"), TEXT("KodEnvironmentCheck"), TEXT("KodResearchCheck")
+				TEXT("KodWelfareCheck"), TEXT("KodOpinionCheck"), TEXT("KodEnvironmentCheck"), TEXT("KodResearchCheck"), TEXT("KodTreatyCheck")
 			};
 			for (const TCHAR* Name : Names)
 			{
@@ -1760,6 +1761,66 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		}
 		Checks.Record(TEXT("KodResearchCheck"), bOk);
 	}
+	// F-28 (#38): treaties, alliances and international organizations; the example world starts
+	// in the game year, simulates one year per game year and travels with the game save.
+	if (!ViewModel->AttachTreaty(MakeShared<FKodTreatyRegistry>()))
+	{
+		UE_LOG(LogKodSimulation, Warning, TEXT("Treaty registry could not be created: %s"), *FKodSimulationHandle::LastError());
+	}
+	if (Checks.IsRequested(TEXT("KodTreatyCheck")))
+	{
+		// Packaged-game check of F-28: the game's treaties, ratification before entry into force,
+		// expiring clauses, documented breaches with and without arbitration that act on
+		// relations, epoch rules and a save round trip on probes.
+		const FKodTreatyRegistry* Live = ViewModel->GetTreatyRegistry();
+		const FKodTreatyView V = Live ? Live->View() : FKodTreatyView();
+		bool bOk = PackageStep(TEXT("KodTreatyCheck"), TEXT("treaty state"), Live && V.Error.IsEmpty() && V.Errors == 0 && V.Parties.Num() == 5
+			&& V.InForce == 3 && V.Awaiting == 1 && V.Drafts == 1);
+		FKodTreatyRegistry Probe;
+		bOk = bOk && PackageStep(TEXT("KodTreatyCheck"), TEXT("create"), Probe.Create(1936) && Probe.View().Organizations.Num() == 2 && Probe.View().Alliances == 1);
+		const FKodTreatyView P = Probe.View();
+		const FKodTrTreaty* Draft = P.FindTitle(TEXT("Handelsabkommen mit der Ostmark"));
+		const FKodTrTreaty* Trade = P.FindTitle(TEXT("Handelsabkommen mit dem Westbund"));
+		const FKodTrTreaty* Pact = P.FindTitle(TEXT("Nichtangriffspakt mit dem Nordreich"));
+		const FKodTrTreaty* South = P.FindTitle(TEXT("Bündnis des Südens"));
+		bOk = bOk && PackageStep(TEXT("KodTreatyCheck"), TEXT("fixture"), Draft && Trade && Pact && South && Draft->Status == FKodTreatyRegistry::Draft
+			&& Trade->Status == FKodTreatyRegistry::InForce && South->Clauses.Num() == 2 && South->Clauses[1].bEnded);
+		// Proposed is not in force: the own ratification is still needed.
+		bOk = bOk && PackageStep(TEXT("KodTreatyCheck"), TEXT("propose"), Probe.Propose(Draft->Id) && Probe.View().FindTreaty(Draft->Id)->Status == FKodTreatyRegistry::Ratifying
+			&& Probe.View().InForce == 3, Probe.GetMessage());
+		bOk = bOk && PackageStep(TEXT("KodTreatyCheck"), TEXT("ratify"), Probe.Ratify(Draft->Id, true) && Probe.View().FindTreaty(Draft->Id)->Status == FKodTreatyRegistry::InForce
+			&& Probe.View().InForce == 4, Probe.GetMessage());
+		// Arbitration keeps the pact; a breach without it voids the alliance and costs opinion.
+		const uint32 North = Pact ? Pact->Parties[1] : 0;
+		bOk = bOk && PackageStep(TEXT("KodTreatyCheck"), TEXT("arbitrated breach"), Probe.Breach(Pact->Id, North) && Probe.View().FindTreaty(Pact->Id)->Status == FKodTreatyRegistry::InForce
+			&& Probe.View().BreachList.Num() == 2 && Probe.View().BreachList.Last().bArbitrated, Probe.GetMessage());
+		const uint32 Ally = South ? South->Parties[1] : 0;
+		const int32 Before = Probe.View().FindParty(Ally) ? Probe.View().FindParty(Ally)->Opinion : 0;
+		bOk = bOk && PackageStep(TEXT("KodTreatyCheck"), TEXT("breach"), Probe.Breach(South->Id, Probe.View().Own) && Probe.View().FindTreaty(South->Id)->Status == FKodTreatyRegistry::Broken
+			&& Probe.View().FindParty(Ally)->Opinion < Before && Probe.View().Alliances == 0, Probe.GetMessage());
+		// The trade agreement of 1933 for five years expires in 1938.
+		bOk = bOk && PackageStep(TEXT("KodTreatyCheck"), TEXT("expiry"), Probe.SyncToYear(1938) && Probe.View().FindTreaty(Trade->Id)->Status == FKodTreatyRegistry::Expired);
+		FKodTreatyRegistry Early;
+		const uint32 Old = Early.Create(1800) ? Early.DraftTreaty(TEXT("Münzvertrag"), {Early.View().Own, 2u}, 5) : 0;
+		bOk = bOk && PackageStep(TEXT("KodTreatyCheck"), TEXT("epoch"), Old != 0 && Early.View().Organizations.Num() == 0
+			&& !Early.AddClause(Old, FKodTreatyRegistry::CommonCurrency, 0, 0) && Early.GetMessage().ToString().Contains(TEXT("Epoche")), Early.GetMessage());
+		TArray<uint8> Bytes;
+		bOk = bOk && PackageStep(TEXT("KodTreatyCheck"), TEXT("save"), Probe.SaveState(Bytes) && Probe.SetMode(1));
+		TFunction<void()> Restore = bOk ? Probe.PrepareRestore(&Bytes) : TFunction<void()>();
+		bOk = bOk && PackageStep(TEXT("KodTreatyCheck"), TEXT("load"), static_cast<bool>(Restore));
+		if (bOk)
+		{
+			Restore();
+			const FKodTreatyView Back = Probe.View();
+			bOk = PackageStep(TEXT("KodTreatyCheck"), TEXT("loaded state"), Back.Year == 1938 && Back.Mode == 0 && Back.Errors == 0 && Back.BreachList.Num() == 3);
+		}
+		if (bOk)
+		{
+			UE_LOG(LogKodSimulation, Display, TEXT("KodTreatyCheck: %d treaties in force, %d awaiting, %d alliances, %d organizations in %d; ratification, expiry, breach, epoch, save/load"),
+				V.InForce, V.Awaiting, V.Alliances, V.Organizations.Num(), V.Year);
+		}
+		Checks.Record(TEXT("KodTreatyCheck"), bOk);
+	}
 	// F-42 (#52): the player's preferences, shortcuts, tutorial and notifications
 	// (Saved/KingsOfDawn/settings.kodux), applied before the first frame.
 	{
@@ -1948,6 +2009,24 @@ bool UKodAtlasViewSubsystem::Show(APlayerController* PC, int32 Year, uint32 High
 		int32 Tab = 0;
 		FParse::Value(FCommandLine::Get(), TEXT("KodResearchTab="), Tab);
 		Panel->SetResearchTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
+	}
+	if (Checks.IsRequested(TEXT("KodTreatyCheck")))
+	{
+		Panel->SetTreatyOpen(true);
+		// -KodTreatyTab=1 shows the alliances, 2 the organizations; -KodTreatyPicker=1|2 the clause or party list.
+		int32 Tab = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("KodTreatyTab="), Tab);
+		Panel->SetTreatyTab(static_cast<uint8>(FMath::Clamp(Tab, 0, 2)));
+		int32 Picker = 0;
+		if (FParse::Value(FCommandLine::Get(), TEXT("KodTreatyPicker="), Picker) && Picker > 0)
+		{
+			const FKodTreatyView TV = ViewModel->GetTreatyRegistry()->View();
+			if (const FKodTrTreaty* Draft = TV.FindTitle(TEXT("Handelsabkommen mit der Ostmark")))
+			{
+				Panel->SelectTreaty(Draft->Id);
+			}
+			Panel->SetTreatyPicker(static_cast<uint8>(FMath::Clamp(Picker, 1, 2)));
+		}
 	}
 	if (Checks.IsRequested(TEXT("KodConstitutionCheck")))
 	{

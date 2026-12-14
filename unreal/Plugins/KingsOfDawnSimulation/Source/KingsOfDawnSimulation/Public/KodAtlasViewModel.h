@@ -34,6 +34,7 @@ class FKodWelfareRegistry;
 class FKodOpinionRegistry;
 class FKodEnvironmentRegistry;
 class FKodResearchRegistry;
+class FKodTreatyRegistry;
 struct FKodSettlementSeed;
 
 /** Which territory layer the map colours. */
@@ -277,6 +278,13 @@ public:
 	void SyncResearch();
 	/** Sets research and ties it to the game: example country in the game year, save module "research", a simulated year per game year, restart on a new game. Needs the game registry. */
 	bool AttachResearch(TSharedPtr<FKodResearchRegistry> Registry);
+	/** F-28 treaties, alliances and international organizations (#38). */
+	void SetTreatyRegistry(TSharedPtr<FKodTreatyRegistry> Registry);
+	FKodTreatyRegistry* GetTreatyRegistry() const { return TreatyRegistry.Get(); }
+	/** Moves the treaties to the game year (one simulated year per game year). */
+	void SyncTreaty();
+	/** Sets the treaties and ties them to the game: example world in the game year, save module "treaty", a simulated year per game year, restart on a new game. Needs the game registry. */
+	bool AttachTreaty(TSharedPtr<FKodTreatyRegistry> Registry);
 	/** Settlements to found for a polity: its population regions, else its provinces. */
 	TArray<FKodSettlementSeed> SettlementSeeds(uint32 Polity) const;
 	/** Top-level province of an F-04 unit (the unit itself for provinces), 0 = none. */
@@ -425,6 +433,8 @@ private:
 	FDelegateHandle EnvironmentChangedHandle;
 	TSharedPtr<FKodResearchRegistry> ResearchRegistry;
 	FDelegateHandle ResearchChangedHandle;
+	TSharedPtr<FKodTreatyRegistry> TreatyRegistry;
+	FDelegateHandle TreatyChangedHandle;
 	/** Renders without the F-42 colour mode. */
 	void RenderMapRaw(TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight) const;
 	bool RenderDetailRaw(const FKodAtlasWindow& Window, TArray<FColor>& OutPixels) const;
