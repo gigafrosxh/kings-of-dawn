@@ -33,9 +33,13 @@ namespace
 		return FText::Format(LOCTEXT("ResPct", "{0} %"), FText::AsNumber(FMath::RoundToDouble(static_cast<double>(Permille) / 10.0), &O));
 	}
 
-	/** Thousands as "14,0 Mio." or "820 Tsd.". */
+	/** Thousands as "14,0 Mio." or "820 Tsd."; nothing as "0" (#411). */
 	FText KodResMoney(int64 Thousand)
 	{
+		if (Thousand == 0)
+		{
+			return FText::AsNumber(0);
+		}
 		if (Thousand >= 1000)
 		{
 			FNumberFormattingOptions O;
