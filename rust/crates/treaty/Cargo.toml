@@ -1,0 +1,10 @@
+[package]
+name = "kod-treaty"
+version = "0.1.0"
+description = "F-28 treaties, alliances and international organizations: individual clauses (trade, alliance, non-aggression, rights, membership fees, common currency, arbitration), term, ratification, withdrawal with notice and documented breaches that act on relations."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+kod-core = { path = "../core" }
