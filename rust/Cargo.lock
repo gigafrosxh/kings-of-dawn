@@ -132,6 +132,7 @@ dependencies = [
  "kod-settlement",
  "kod-stats",
  "kod-symbol",
+ "kod-treaty",
  "kod-ux",
  "kod-welfare",
 ]
